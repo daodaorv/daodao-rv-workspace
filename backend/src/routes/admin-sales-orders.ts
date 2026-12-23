@@ -6,6 +6,7 @@ import { success } from '../lib/response.js'
 import { createHttpError, ensurePlatformStaffPermission, getAdminDataScope } from './admin-helpers.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { resolveActiveCommissionPlan } from '../services/commission-plan-service.js'
+import { calculateExcludedFeeSummary, type CommissionFeeItem } from '../services/commission-calculation.js'
 import { applyCommissionRefundAdjustment, settleOrderCommission } from '../services/commission-settlement-service.js'
 import { recoverInviteRewardForRefund } from '../services/invite-reward-recovery-service.js'
 import { resolveDistributionChannel } from '../services/distribution-channel-service.js'
@@ -18,6 +19,18 @@ const statuses = ['draft', 'pending_payment', 'paid', 'delivered', 'completed', 
 const stockVehicleSelect = { id: true, name: true, licensePlate: true, store: { select: { name: true } } } as const
 const salesReceiptSchema = z.object({ reference: z.string().trim().min(3).max(120), amountCents: z.number().int().positive().max(2147483647), evidence: z.record(z.unknown()).default({}) }).strict()
 const salesReceipts = ['payment', 'refund'] as const
+
+// 退款只抵可分润收入，不改写订单冻结的收费项和排除项。
+function salesCommissionFees(snapshot: Prisma.JsonValue, refundedCents: number) {
+  let remaining = refundedCents
+  return (snapshot as unknown as CommissionFeeItem[]).map(item => {
+    if (item.excludeFromCommission || !remaining) return item
+    const deducted = Math.min(remaining, item.amountCents)
+    remaining -= deducted
+    return { ...item, amountCents: item.amountCents - deducted }
+  })
+}
+
 const mobileSalesOrderSelect = {
   id: true, orderNo: true, businessType: true, saleMode: true, status: true,
   totalAmountCents: true, paidAmountCents: true, refundedAmountCents: true,
@@ -297,7 +310,13 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
       try { await tx.salesTransactionFinancialEvent.create({ data: { orderId: order.id, eventType: 'payment', reference: body.reference, amountCents: body.amountCents, evidence: body.evidence as Prisma.InputJsonValue, createdById: request.user.sub } }) } catch (error) { if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw createHttpError(409, '支付流水号已登记') ; throw error }
       const paid = order.paidAmountCents + body.amountCents
       const updated = await tx.salesTransactionOrder.update({ where: { id: order.id }, data: { paidAmountCents: paid, status: paid === order.totalAmountCents ? 'paid' : 'pending_payment' }, select: mobile ? mobileSalesOrderSelect : undefined })
-      if (paid === order.totalAmountCents) await settleOrderCommission(tx, { id: order.id, orderNo: order.orderNo, actualAmount: paid, commissionPlanId: order.commissionPlanId, commissionFeeSnapshot: order.feeSnapshot, attributionSnapshot: order.attributionSnapshot }, new Date())
+      if (paid === order.totalAmountCents && order.commissionPlanId) {
+        await settleOrderCommission(tx, {
+          id: order.id, orderNo: order.orderNo, actualAmount: paid - order.refundedAmountCents,
+          commissionPlanId: order.commissionPlanId, attributionSnapshot: order.attributionSnapshot,
+          commissionFeeSnapshot: salesCommissionFees(order.feeSnapshot, order.refundedAmountCents)
+        }, new Date())
+      }
       await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.payment.record', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, reason: body.reference, after: { amountCents: body.amountCents, paidAmountCents: paid } } })
       return updated
     })
@@ -335,7 +354,12 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
           await tx.consignmentMandate.update({ where: { id: mandate.id }, data: { status: 'sold', settlement: invalidated as Prisma.InputJsonValue } })
         }
       }
-      if (order.commissionPlanId) await applyCommissionRefundAdjustment(tx, order.id, body.reference, body.amountCents, request.user.sub)
+      if (order.commissionPlanId && order.paidAmountCents === order.totalAmountCents) {
+        const remainingBasisCents = refunded === order.paidAmountCents ? 0
+          : calculateExcludedFeeSummary(salesCommissionFees(order.feeSnapshot, refunded)).distributableCents
+        await applyCommissionRefundAdjustment(tx, order.id, body.reference, body.amountCents, request.user.sub,
+          body.amountCents, { remainingBasisCents })
+      }
       await recoverInviteRewardForRefund(tx, {
         orderType: 'sales',
         orderId: order.id,

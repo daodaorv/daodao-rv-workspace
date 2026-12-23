@@ -146,7 +146,7 @@ export async function settleOrderCommission(tx: Prisma.TransactionClient, order:
   return { created: true, distributableCents: result.distributableCents, allocationCount: result.allocations.length }
 }
 
-export async function applyCommissionRefundAdjustment(tx: Prisma.TransactionClient, orderId: string, refundId: string, refundCents: number, actorId: string, commissionableRefundCents = refundCents) {
+export async function applyCommissionRefundAdjustment(tx: Prisma.TransactionClient, orderId: string, refundId: string, refundCents: number, actorId: string, commissionableRefundCents = refundCents, sale?: { remainingBasisCents: number }) {
   if (!Number.isSafeInteger(refundCents) || refundCents <= 0) return { created: 0 }
   if (!Number.isSafeInteger(commissionableRefundCents) || commissionableRefundCents < 0 || commissionableRefundCents > refundCents) throw new Error('退款可分润金额无效')
   // Serialize refund adjustments before reading remaining balances or idempotency records.
@@ -160,7 +160,13 @@ export async function applyCommissionRefundAdjustment(tx: Prisma.TransactionClie
     const refundableAllocationCents = Math.max(0, allocation.amountCents - alreadyAdjustedCents)
     const usesOrderBasis = hasOrderDistributionBasis(allocation.planSnapshot)
     let proportionalCents = Number(BigInt(allocation.amountCents) * BigInt(commissionableRefundCents) / BigInt(Math.max(allocation.basisCents, 1)))
-    if (usesOrderBasis) {
+    if (sale) {
+      // 首次计提基数已扣此前退款。只按计提后减少的基数计算每方累计目标，最后一笔补齐尾差。
+      if (!allocation.basisCents) continue
+      const refundedBasis = Math.max(0, allocation.basisCents - sale.remainingBasisCents)
+      const target = Number(BigInt(allocation.amountCents) * BigInt(refundedBasis) / BigInt(allocation.basisCents))
+      proportionalCents = Math.max(0, target - alreadyAdjustedCents)
+    } else if (usesOrderBasis) {
       if (!commissionableRefundCents || !allocation.basisCents) continue
       const previous = await tx.commissionAdjustment.aggregate({
         where: { allocationId: allocation.id, kind: 'refund', status: 'approved', refundBasisCents: { not: null } },
