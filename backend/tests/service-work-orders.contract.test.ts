@@ -424,6 +424,9 @@ describe('整备维修服务工单', () => {
     const repeatRefund = await app.inject({ method: 'POST', url: `/api/admin/v1/service-work-orders/${workOrderId}/commission-refund-adjustment`, headers: adminHeaders, payload: { refundId, refundCents: 500, commissionableRefundCents: 400, reason: '重复退款编号幂等' } })
     expect(repeatRefund.statusCode, repeatRefund.body).toBe(200)
     expect(repeatRefund.json().data.created).toBe(false)
+    const adjusted = await prisma.commissionAllocation.findMany({ where: { orderId: workOrderId }, orderBy: { partyRole: 'asc' } })
+    expect(adjusted.map(item => item.adjustmentCents)).toEqual([120, 280])
+    expect(await prisma.commissionAdjustment.count({ where: { orderId: workOrderId, sourceReference: refundId } })).toBe(2)
   })
 
   it('拒绝收费项快照与发布金额不一致，避免分润基数被篡改', async () => {
