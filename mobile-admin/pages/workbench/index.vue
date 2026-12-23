@@ -94,7 +94,7 @@
           <button v-if="identity?.permissions.includes('mall.listings.view')" class="action" @tap="openMallListings">商城车源管理</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('mall.consignments.view')" class="action" @tap="openConsignments">商城寄售与结算</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('finance.view')" class="action" @tap="openMallSales">商城销售交易</button>
-          <button v-if="identity?.permissions.includes('vehicles.manage')" class="action" @tap="openIntakes">车辆入场验收</button><button class="action" @tap="openHostingVerification">自有车托管核验</button>
+          <button v-if="acceptanceEnabled && identity?.permissions.includes('vehicles.manage')" class="action" @tap="openIntakes">车辆入场验收</button><button class="action" @tap="openHostingVerification">自有车托管核验</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.purchase.review')" class="action" @tap="openHostingPurchase">托管购车审核</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.owner_car.review')" class="action" @tap="openOwnerCarReview">自有车托管审核</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.operations.manage')" class="action" @tap="openParkingManagement">静态停放管理</button>
@@ -132,6 +132,7 @@ import { onShow } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
 import { useStaffIdentity, canAccessParkingCustody } from '../../utils/staff-identity.js'
 
+const acceptanceEnabled = import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 function openIntakes(){uni.navigateTo({url:'/pages/vehicles/acceptance'})}
 const summary = ref(null)
 const { identity, identityError, loadIdentity } = useStaffIdentity({ loadOnShow: false })

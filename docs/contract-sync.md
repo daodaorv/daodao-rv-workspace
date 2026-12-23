@@ -1,3 +1,10 @@
+## 2026-12-23 · 纯租赁对账与合作摘要
+
+- 分润开关开启时，持 `commission.manage` 且数据范围为平台的人员可访问 `/finance/rental-settlements/reconciliation`。合作关闭时不注册方案、订单分账和默认面板。分润关闭时不注册对账路由，已授权人员直调总表、导出和专用批次详情返回 503。独立取还车服务不依赖此入口。
+- `GET /api/admin/v1/commission/rental-reconciliation` 的 `keyword` 查询订单、车辆和可见批次，`subject` 只过滤列表，`total` 在范围与科目过滤后、分页前计算。`page` 默认 1，`pageSize` 默认 50、最大 100。`/export` 按关键词导出全部可见科目。范围由服务端开关和权限确定，不接受客户端扩权。
+- 合作关闭时仅展示托管、个人推广、平台、冻结门店快照中同 ID 且 `storeType=direct` 的门店分润，以及订单原费用对照。科目为 `hosting`、`promotion`、`platform`、`store_commission` 和 `excluded_*`。不返回合作分录、服务应收和专属导出列。合作开启时保留原合作分润，取还与停车服务另需统一验收开启。
+- `GET /api/admin/v1/commission/rental-reconciliation/batches/:id` 为平台只读详情。整批非空、无合作结算账户，每条分录与批次同一 `user` 收款主体、对应已完成或已结算且有入账标记的租赁订单及其冻结租赁方案。无法证明或混批返回 404。纯租赁列表与导出对该类不可见批次保留原可见分录金额，以订单号代替批次号，`settlementBatchId` 为空，按隐藏批次号不能命中。详情返回批次原金额和完整分录，不重算、不返回合作账户或内部快照。通用批次和账务写入不变。
+
 ## 2026-12-21 · 企业主单确认金额
 
 - POST /api/v1/enterprise-master-orders/:id/pay-wallet 提交 paymentPassword（字符串）和 confirmedAmount（正安全整数，分）。POST 同一路径下的 /transfer-proofs 提交 assetIds（1 至 9 个字符串）、confirmedAmount 及可选 remark（字符串）。缺少金额、字符串金额、非正数或小数返回 400。单纯上传图片无需金额。
@@ -699,7 +706,7 @@ PC分润结算页现在同时检查合作业务与分润两个前端开关，任
 
 移动管理端整备/维修执行链路已覆盖：按 `service_cleaning_executor` 与 `service_repair_executor` 角色及所属门店过滤工单，支持接单、本人证据上传、提交完成和整改后重新接单；维修执行人员不能看到整备工单，整备执行人员不能看到或接取维修工单。专项数据库测试和移动端198项单元测试通过。该项不等同合作方自助提交服务订单或真实供应商付款完成。
 
-合作方自助服务预约新增 `POST/GET /api/v1/cooperation/my-services`：仅允许绑定有效合作方账号使用其适用门店和已批准临时规则，服务端自动保存 `source=partner`、合作方/规则/车辆归因快照；同一 `requestId` 完整资料重复提交幂等，篡改资料返回409；列表只返回本人合作方服务单，并返回本人可选门店和规则，不返回底价或成本。平台承担的临时收费规则和明确包含该合作方的规则均可作为预约选项，但规则内部配置不下发。后端接口测试已覆盖创建、重复、篡改和本人列表隔离；小程序“我的→合作服务预约”及移动管理端“合作车辆现场服务”执行入口已接入，协议、调度、正式履约结算和自助对账仍待接入。
+合作方 `GET /api/v1/cooperation/my-services` 保留本人服务单和已批准报价选项。原同路径 POST 已移除，申请从电脑端或移动管理端办理。
 
 本节用于校正下方早期合作服务记录中的历史状态。早期记录中的 `37500` 分和 `1000` 分仍是合作服务规则的历史示例，不是统一分润系统的固定值；当前取还车服务费、停车费和各方分润比例均应读取已批准的版本化规则或收费项配置。
 
@@ -2200,7 +2207,7 @@ PC 与微信平台资源管理员按原收款记录申请营地退款，提交�
 - 普通租赁和特惠的创单快照排除门店服务费、异地还车费和保险费。订单完成后才入账，退款按比例冲减。先按既有托管链路或车辆合作方式计算供车方锁定额，再从平台剩余分给获客及其他参与方。分享与渠道互斥。门店服务费和可选门店剩余分润分科目。
 - `GET /api/admin/v1/commission/rental-reconciliation` 返回分页总表。科目筛选只作用于页面列表，`/export` 保留关键词范围内所有科目并在一个 CSV 文件中分列。合作服务应收、车主应付、合作商应付和租客费用对照分别显示。分润及结算总表使用 `commission.manage`，合作档案与 PC 服务使用 `cooperation.partners.manage`。合作服务的账单、调整和复核沿用各自的 `cooperation.finance.*` 权限。已有自定义角色的权限记录需单独配置。
 - `GET /api/v1/commission/my-earnings?rentalPromotion=true` 按登录账号隔离，仅列本人分享所得的租赁订单分润。小程序托管收益复用既有入账链路并展示订单快照中的锁定比例。移动端现场交接经开关与门店范围校验。
-- `/api/v1/cooperation/my-handover` 用于档案已绑定的合作商查询本方车辆和服务单，以及提交代交接。开单须选择已入库的车辆，提供外部订单号、预计起止时间与服务项目，可同时选择取还与停车。PC 通过 `POST /api/admin/v1/cooperation/services` 开单，外部订单号及平台订单 ID 两者只填一项。费用按批准规则快照计算。待确认的新服务单可按 `expectedVersion` 修改预计起止时间、联系人、电话和备注，费用快照及关联继续沿用开单记录。
+- `GET /api/v1/cooperation/my-handover` 仅查询有效绑定档案的合作服务与租赁摘要。`rental[].posted` 要求订单状态为 `completed` 或 `settled`，且保留原 `rentalCommissionPostedAt` 入账标记。PC 通过 `POST /api/admin/v1/cooperation/services` 开单，外部订单号及平台订单 ID 两者只填一项。费用按批准规则快照计算。待确认的新服务单可按 `expectedVersion` 修改预计起止时间、联系人、电话和备注，费用快照及关联继续沿用开单记录。
 - 现场端从 `/api/ops/v1/cooperation/parking-services` 办理双签、停车进出场和入库。入库请求的 `disposition` 取 `relist` 或 `standby`，同一事务更新服务单与车辆库状态。本店分账使用 `/api/ops/v1/cooperation/store-reconciliation`。
 - 本记录对应未合入隔离分支的已确认页面结构。生产及示例开关默认关闭。小程序和移动管理端需在 HBuilderX 中人工编译验证。
 

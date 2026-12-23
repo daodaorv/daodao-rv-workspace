@@ -99,6 +99,7 @@ const details = reactive({ insuranceExpireAt: '', inspectionExpireAt: '', nextMa
 const ready = ref(false), busy = ref(false), error = ref('')
 let actor = '', query = ''
 let applicationId = ''
+const cooperationIntakeEnabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' && import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 const application = ref(null)
 const applicationPath = () => '/ops/v1/vehicles/cooperation-intakes/' + encodeURIComponent(applicationId)
 
@@ -115,6 +116,10 @@ async function findProfiles(next) {
   } catch (cause) { error.value = cause.message } finally { busy.value = false }
 }
 async function initialize() {
+  if (applicationId && !cooperationIntakeEnabled) {
+    error.value = '合作车辆入库暂未开放'
+    return
+  }
   if (!requireSession()) return
   busy.value = true; ready.value = false; error.value = ''
   try {

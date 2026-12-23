@@ -74,6 +74,31 @@ export const listRentalReconciliation = (filters: Record<string, string | number
 export const exportRentalReconciliation = (keyword: string) =>
   requestText(base + '/rental-reconciliation/export?' + encodeOptionalQuery({ keyword }))
 
+export interface RentalReconciliationBatch {
+  id: string
+  statementNo: string
+  partyId: string
+  partyRole: 'user'
+  status: string
+  totalCents: number
+  settlementDueAt: string | null
+  createdAt: string
+  paidAt: string | null
+  allocations: Array<{
+    id: string
+    orderId: string
+    orderNo: string | null
+    partyId: string
+    partyRole: 'user'
+    amountCents: number
+    adjustmentCents: number
+    status: string
+  }>
+}
+
+export const getRentalReconciliationBatch = (id: string) =>
+  request<RentalReconciliationBatch>(base + '/rental-reconciliation/batches/' + encodeURIComponent(id))
+
 export function listRentalParties(purpose: 'plan' | 'filter') {
   return request<{ items: Array<{ id: string; name: string; label: string; roles: string[] }> }>(
     '/admin/v1/commission/rental-parties?' + encodeOptionalQuery({ purpose })

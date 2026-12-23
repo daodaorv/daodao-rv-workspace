@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import Fastify from 'fastify'
+import { Prisma } from '@prisma/client'
+import { describe, expect, it, vi } from 'vitest'
+import { registerCooperationPartnerServiceRoutes } from '../src/routes/v1/cooperation-partner-services.js'
 import { cooperationBookingSchema } from '../src/services/cooperation-service-booking.js'
 import { cooperationExecutionReady, matchesFrozenHandoverAmount, statusAfterCooperationExecution } from '../src/services/cooperation-parking.js'
+
+// 路由依赖的会话模块会导入全局客户端，单测只使用注入的合成数据。
+vi.mock('../src/lib/prisma.js', () => ({ prisma: {} }))
 
 describe('frozen handover charge validation', () => {
   const snapshot = (amount: number) => ({ id: 'rule', version: 2, config: { businessType: 'temporary', handoverPairCents: amount, parkingDayCents: 1500, longStayRule: 'calendar_boundary_eight_hours' } })
@@ -31,6 +37,68 @@ describe('combined partner handover', () => {
 
   it('allows both service items on one application with the required contact information', () => {
     expect(cooperationBookingSchema.parse(request).services).toEqual(['handover', 'parking'])
+  })
+
+  it('合作方摘要仅标记有入账记录的已完成或已结算订单，保留原金额和访问范围', async () => {
+    const cases = [
+      ['completed', true, true], ['completed', false, false],
+      ['settled', true, true], ['settled', false, false], ['cancelled', true, false]
+    ] as const
+    const rows = cases.map((_, index) => ({
+      id: `allocation-${index}`, orderId: `order-${index}`, amountCents: 37500 + index, adjustmentCents: 700
+    }))
+    const partner = { id: 'partner', status: 'active', storeScopeMode: 'selected_stores', stores: [{ storeId: request.storeId }] }
+    const account = { status: 'active', phone: request.contactPhone }
+    const services = vi.fn(async () => [{ externalOrderNo: request.externalOrderNo, handoverAmountCents: 21300 }])
+    const allocations = vi.fn(async () => rows)
+    const orders = vi.fn(async ({ where }: { where: { status: string | { in: string[] }; attributionSnapshot: unknown; id: { in: string[] } } }) => {
+      expect(where.attributionSnapshot).toEqual({ path: '$.rentalCommissionPostedAt', not: Prisma.AnyNull })
+      expect(where.id.in).toEqual(rows.map(row => row.orderId))
+      const statuses = typeof where.status === 'string' ? [where.status] : where.status.in
+      return cases.flatMap(([status, marked], index) => marked && statuses.includes(status) ? [{ id: rows[index].orderId }] : [])
+    })
+    const app = Fastify()
+    app.decorate('prisma', {
+      cooperationPartnerAccountBinding: { findUnique: async ({ where }: { where: { accountId: string } }) =>
+        where.accountId === 'member' ? { status: 'active', account, partner } : null },
+      account: { findUnique: async () => account },
+      cooperationServiceOrder: { findMany: services, count: async () => 1 },
+      commissionAllocation: { findMany: allocations }, order: { findMany: orders }
+    } as never)
+    app.decorate('authenticate', async req => { Object.assign(req, { user: { sub: req.headers.authorization } }) })
+    const read = (authorization = 'member') => app.inject({ url: '/v1/cooperation/my-handover', headers: { authorization } })
+    try {
+      await registerCooperationPartnerServiceRoutes(app)
+      vi.stubEnv('COOPERATION_MANAGEMENT_ENABLED', 'true')
+      vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'true')
+      vi.stubEnv('COMMISSION_MANAGEMENT_ENABLED', 'false')
+      expect((await read('unrelated')).statusCode).toBe(403)
+      expect(services).not.toHaveBeenCalled()
+      const disabled = (await read()).json().data
+      expect(disabled).toMatchObject({ items: [{ handoverAmountCents: 21300 }], rental: [] })
+      expect(allocations).not.toHaveBeenCalled()
+      expect(orders).not.toHaveBeenCalled()
+      vi.stubEnv('COMMISSION_MANAGEMENT_ENABLED', 'true')
+      const response = await read()
+      expect(response.statusCode, response.body).toBe(200)
+      expect(services).toHaveBeenLastCalledWith(expect.objectContaining({ where: {
+        partnerId: partner.id, orderType: 'external', storeId: { in: [request.storeId] }
+      } }))
+      expect(allocations).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ partyId: partner.id }) }))
+      expect(response.json().data.items).toEqual(disabled.items)
+      expect(response.json().data.rental).toEqual(cases.map(([, , posted], index) => ({
+        id: `allocation-${index}`, amountCents: 37500 + index, adjustmentCents: 700, posted
+      })))
+      for (const flag of ['COOPERATION_MANAGEMENT_ENABLED', 'UNIFIED_ACCEPTANCE_ENABLED']) {
+        vi.stubEnv(flag, 'false')
+        expect((await read()).statusCode).toBe(503)
+        vi.stubEnv(flag, 'true')
+      }
+      expect(allocations).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllEnvs()
+      await app.close()
+    }
   })
 
   it('rejects mixed order references, duplicate items, and reversed rental times', () => {

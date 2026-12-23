@@ -206,6 +206,7 @@ function backToList() {
 }
 
 function openVehicleIntake(item) {
+  if (!enabled) return
   uni.navigateTo({ url: '/pages/vehicles/acceptance?scene=cooperation_service&sourceId=' + encodeURIComponent(item.id) + '&storeId=' + encodeURIComponent(item.storeId || '') + '&licensePlate=' + encodeURIComponent(item.licensePlate || '') })
 }
 
