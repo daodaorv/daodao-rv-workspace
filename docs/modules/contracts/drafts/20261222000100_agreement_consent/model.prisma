@@ -1,0 +1,10 @@
+model AgreementConsent {
+  accountId    String
+  businessType String   @db.VarChar(32)
+  version      Int
+  action       String   @db.VarChar(16)
+  confirmedAt  DateTime @default(now())
+  source       String   @db.VarChar(16)
+
+  @@id([accountId, businessType, version])
+}
