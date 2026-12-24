@@ -596,9 +596,14 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
       if (batch.allocations.some(directStoreShare)) throw createHttpError(409, '直营门店服务分润不得通过个人钱包或合作方账户付款')
       if (batch.partyRole === 'hosting_owner') throw createHttpError(409, '托管车主收益请在托管订单收益中结算')
       if (batch.partyId === 'platform' || batch.partyRole === 'platform') throw createHttpError(409, '平台经营分录仅用于内部核算，不能付款')
+      // 同批中销售或工单已全退的行仅保留关联，按方案业务线核实，其他业务仍沿用原校验。
+      const zeroPlanIds = batch.allocations.filter(item => item.amountCents === item.adjustmentCents).map(item => item.planId)
+      const refundablePlans = new Set(zeroPlanIds.length ? (await tx.commissionPlan.findMany({
+        where: { id: { in: zeroPlanIds }, businessType: { in: ['new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale', 'service'] } }, select: { id: true }
+      })).map(plan => plan.id) : [])
       if (!batch.allocations.length || batch.allocations.some(item => item.status !== 'approved' || item.settledAt || item.partyId !== batch.partyId || item.partyRole !== batch.partyRole ||
         item.amountCents <= 0 || item.amountCents < item.adjustmentCents || item.adjustmentCents < 0 ||
-        (item.amountCents === item.adjustmentCents && !(item.attributionSnapshot as { rentalSource?: unknown } | null)?.rentalSource))) throw createHttpError(409, '结算单明细状态、主体或金额异常')
+        (item.amountCents === item.adjustmentCents && !refundablePlans.has(item.planId) && !(item.attributionSnapshot as { rentalSource?: unknown } | null)?.rentalSource))) throw createHttpError(409, '结算单明细状态、主体或金额异常')
       // 同批全退的分录保留关联，但不记付款时间或零额钱包流水。
       const payable = batch.allocations.filter(item => item.amountCents > item.adjustmentCents)
       const payableTotal = payable.reduce((sum, item) => sum + Math.max(0, item.amountCents - item.adjustmentCents), 0)

@@ -358,7 +358,7 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
         const remainingBasisCents = refunded === order.paidAmountCents ? 0
           : calculateExcludedFeeSummary(salesCommissionFees(order.feeSnapshot, refunded)).distributableCents
         await applyCommissionRefundAdjustment(tx, order.id, body.reference, body.amountCents, request.user.sub,
-          body.amountCents, { remainingBasisCents })
+          body.amountCents, { source: 'sale', remainingBasisCents })
       }
       await recoverInviteRewardForRefund(tx, {
         orderType: 'sales',
@@ -381,7 +381,7 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
       }
       await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.refund.record', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, reason: body.reference, after: { amountCents: body.amountCents, refundedAmountCents: refunded } } })
       return updated
-    })
+    }, { isolationLevel: 'ReadCommitted' })
     return success(result)
   })
   app.post('/v1/sales-orders/:id/transfer-evidence', { preHandler: [app.authenticate] }, async request => {
