@@ -309,16 +309,35 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
         ? feeItems.filter(item => item.excludeFromCommission !== true).reduce((sum, item) => sum + Number(item.amountCents ?? 0), 0)
         : workOrder.platformFeeCents
       if (body.refundCents > workOrder.publishedAmountCents) throw createHttpError(400, '退款金额不能超过工单发布金额')
-      const commissionableRefundCents = body.commissionableRefundCents ?? Math.min(body.refundCents, commissionableTotal)
-      if (commissionableRefundCents > commissionableTotal || commissionableRefundCents > body.refundCents) throw createHttpError(400, '退款可分润金额不能超过退款金额或工单可分润收费项')
+      // 工单锁内按每次登记的审计累计。零分冲减没有分录行，仍占用退款编号和退款额度。
+      const history = await tx.adminAuditLog.findMany({ where: {
+        module: 'commission', action: 'service_work_order.refund_adjustment', targetType: 'service_work_order', targetId: workOrder.id
+      }, select: { after: true } })
+      const recorded = new Map<string, { refundCents: number; commissionableRefundCents: number }>()
+      for (const row of history) {
+        const entry = z.object({ refundId: z.string(), refundCents: z.number().int().positive(), commissionableRefundCents: z.number().int().nonnegative() }).parse(row.after)
+        recorded.set(entry.refundId, entry)
+      }
       const existing = await tx.commissionAdjustment.findFirst({ where: { orderId: workOrder.id, sourceReference: body.refundId } })
       if (existing) return { created: false, adjustmentId: existing.id }
+      if (recorded.has(body.refundId)) return { created: false, adjustmentCount: 0 }
+      let remaining = workOrder.publishedAmountCents
+      let remainingBasis = commissionableTotal
+      for (const entry of recorded.values()) {
+        remaining -= entry.refundCents
+        remainingBasis -= entry.commissionableRefundCents
+      }
+      if (body.refundCents > remaining) throw createHttpError(400, '累计退款金额不能超过工单发布金额')
+      const commissionableRefundCents = body.commissionableRefundCents ?? Math.min(body.refundCents, remainingBasis)
+      if (commissionableRefundCents > remainingBasis || commissionableRefundCents > body.refundCents) throw createHttpError(400, '退款可分润金额不能超过退款金额或工单剩余可分润收费项')
+      // 剩余退款额度由可分润和排除费用两部分组成，不能通过少报可分润金额保留应付分润。
+      if (body.refundCents - commissionableRefundCents > remaining - remainingBasis) throw createHttpError(400, '退款中排除分润的金额不能超过工单剩余可排除费用')
       const allocations = await tx.commissionAllocation.count({ where: { orderId: workOrder.id } })
       if (allocations === 0) throw createHttpError(409, '该工单尚未生成分润分录')
-      const applied = await applyCommissionRefundAdjustment(tx, workOrder.id, body.refundId, body.refundCents, request.user.sub, commissionableRefundCents)
+      const applied = await applyCommissionRefundAdjustment(tx, workOrder.id, body.refundId, body.refundCents, request.user.sub, commissionableRefundCents, { source: 'service', remainingBasisCents: remainingBasis - commissionableRefundCents })
       await tx.adminAuditLog.create({ data: { module: 'commission', action: 'service_work_order.refund_adjustment', actorId: request.user.sub, targetType: 'service_work_order', targetId: workOrder.id, reason: body.reason, after: { refundId: body.refundId, refundCents: body.refundCents, commissionableRefundCents, created: applied.created } } })
       return { created: applied.created > 0, adjustmentCount: applied.created }
-    })
+    }, { isolationLevel: 'ReadCommitted' })
     return success(result)
   })
 }
