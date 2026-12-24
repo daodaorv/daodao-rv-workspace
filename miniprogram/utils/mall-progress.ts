@@ -1,3 +1,4 @@
+export type MallCancelledAppointment = { id: string; listingId: string; slotId: string; status: 'cancelled' }
 export type MallProgressRow = { id: string; label: string; time: string; canCancel: boolean }
 export type MallProgressState = {
   phase: 'loggedOut' | 'loading' | 'ready' | 'error'
@@ -13,6 +14,7 @@ type Dependencies = {
   session: () => string
   getMyMallProgress: () => Promise<{ leads: unknown; appointments: unknown; applications: unknown }>
   cancelViewingAppointment: (id: string) => Promise<unknown>
+  onCancelled?: (value: MallCancelledAppointment) => void
   confirm: () => Promise<boolean>
   onChange: (state: MallProgressState) => void
 }
@@ -72,12 +74,14 @@ function empty(phase: MallProgressState['phase'], message = ''): MallProgressSta
 }
 
 export function createMallProgress(deps: Dependencies) {
+  const slots = new Map<string, { listingId: string; slotId: string }>()
   let state = empty('loggedOut')
   let generation = 0
   let owner = ''
   let visible = false
   let disposed = false
   function publish(next: MallProgressState) {
+    if (next.phase !== 'ready') slots.clear()
     state = next
     deps.onChange(next)
   }
@@ -105,7 +109,15 @@ export function createMallProgress(deps: Dependencies) {
     publish(empty('loading'))
     try {
       const { leads, appointments, applications } = await deps.getMyMallProgress()
-      if (current(ticket)) publish({
+      if (!current(ticket)) return
+      if (Array.isArray(appointments)) {
+        for (const item of appointments) {
+          if (typeof item?.listingId === 'string' && /^\S+$/.test(item.listingId) && typeof item.slotId === 'string' && /^\S+$/.test(item.slotId)) {
+            slots.set(item.id, { listingId: item.listingId, slotId: item.slotId })
+          }
+        }
+      }
+      publish({
         ...empty('ready'), leads: project(leads, leadLabels), appointments: project(appointments, appointmentLabels),
         applications: project(applications, applicationLabels)
       })
@@ -121,7 +133,16 @@ export function createMallProgress(deps: Dependencies) {
       const confirmed = await deps.confirm()
       if (!current(ticket)) return
       if (!confirmed) return publish({ ...state, cancelling: false })
-      await deps.cancelViewingAppointment(id)
+      const receipt = await deps.cancelViewingAppointment(id)
+      if (!current(ticket)) return
+      if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) || !('id' in receipt) || receipt.id !== id ||
+        !('status' in receipt) || receipt.status !== 'cancelled') {
+        return publish(empty('error', '未能确认取消结果，请重新加载进度'))
+      }
+      const slot = slots.get(id)
+      if (slot && 'listingId' in receipt && 'slotId' in receipt && receipt.listingId === slot.listingId && receipt.slotId === slot.slotId) {
+        deps.onCancelled?.({ id, ...slot, status: 'cancelled' })
+      }
       if (current(ticket)) await show()
     } catch {
       if (current(ticket)) publish(empty('error', '未能确认取消结果，请重新加载进度'))

@@ -862,6 +862,13 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 - `GET /api/v1/mall/listings/:id`：公开车源详情和当前发布报价。
 - 登录后可调用 `POST /api/v1/mall/leads`、`POST /api/v1/mall/viewing-appointments`、`POST /api/v1/mall/sell-applications` 提交咨询、看车预约和卖车资料。
 
+## 2026-12-24 · v2026.12.24-mall-progress.2 · 取消后重约与卖车图片回执
+
+- `POST /api/v1/mall/me/viewing-appointments/:id/cancel` 的 `data.id`、`listingId`、`slotId` 须与本人记录一致且 `status` 为 `cancelled`，才通知原详情刷新余量。已知预约编号匹配时释放旧键，返回详情后须手动重选。失败、迟到、切号或其他预约不释放已知键。
+- 创建结果未知时，取消通知只提供核对依据。用户手动重选并确认后先用原键提交，回执须有有效编号、匹配的车源与时段，且状态为 `requested` 或 `confirmed` 才能提示预约成功。若原键重放 `cancelled`，仅在编号、车源、时段与取消证据完全匹配且页面和会话仍有效时，追加一次新键提交。新键结果不明时保留新键。错配、无效或已取消的回执均不能作为成功凭据。
+- `POST /api/v1/mall/sell-applications/:id/images` 使用 `multipart/form-data` 的 `file` 字段。小程序按每个图片位置生成独立的 `Idempotency-Key` 请求头，重传沿用原值。键为 8 至 100 个英文字母、数字、下划线或连字符，区分大小写。单图限 10 MiB，支持 JPEG、PNG、WebP，每份申请最多 20 张。
+- 仅本人可上传。成功响应 `data` 含 `applicationId` 和 `assetId`。同一申请同键同内容返回原编号，即使已满 20 张也能重放。同键异图返回 409，键格式错误或新增图片超限返回 400，申请不存在或非本人返回 404。响应丢失、申请编号不符或资产编号无效时不前移上传队列，用户可在原页面按原键重试。旧客户端不带键时仍逐次新增，不提供去重保证。
+
 ## 2026-12-24 · v2026.12.24-mall-progress · 商城本人进度
 
 商城首页「我的咨询进度」和提交后的进度入口共用 `/pages/mall-sub/progress`。以下 GET 均须登录，服务端按认证账号查询，成功时 `data` 为数组。

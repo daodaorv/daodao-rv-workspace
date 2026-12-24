@@ -6,6 +6,10 @@ import { runInNewContext } from 'node:vm'
 
 const progressUrl = '/pages/mall-sub/progress'
 const cleared = 'auth-session-cleared'
+const appointmentCancelled = 'mall:viewing-appointment-cancelled'
+const listingId = '车源-1'
+const slotId = 'slot-1'
+const cancelledReceipt = (id, fields = {}) => ({ id, listingId, slotId, status: 'cancelled', ...fields })
 const visitor = ''
 const accountA = 'session-sentinel-a'
 const accountB = 'session-sentinel-b'
@@ -15,12 +19,13 @@ const idleSell = { busy: false, message: '', success: false, locked: false, canR
 const emptyProgress = { phase: 'loggedOut', leads: [], appointments: [], applications: [], cancelling: false, message: '' }
 const flush = () => new Promise(resolve => setImmediate(resolve))
 
-function fixture(page, bindings, { api = {}, session = visitor, real = false } = {}) {
+function fixture(page, bindings, { api = {}, session = visitor, real = false, listing = '车源 1' } = {}) {
   const source = readFileSync(new URL(`../../pages/${page}.vue`, import.meta.url), 'utf8')
   const hooks = new Map()
   const events = new Map()
   const calls = []
   let publish
+  let dependencies
   let modal
   let picker
   let account = session
@@ -28,8 +33,9 @@ function fixture(page, bindings, { api = {}, session = visitor, real = false } =
   const methods = Object.fromEntries(
     ['show', 'hide', 'dispose', 'lead', 'appointment', 'submit', 'retryImages', 'retry', 'cancel'].map(name => [name, record(name)])
   )
-  const factory = dependencies => {
-    publish = dependencies.onChange
+  const factory = options => {
+    dependencies = options
+    publish = options.onChange
     return methods
   }
   const uni = {
@@ -40,6 +46,7 @@ function fixture(page, bindings, { api = {}, session = visitor, real = false } =
       if (key === 'userInfo') return account ? { id: account } : undefined
     },
     $on: (event, callback) => events.set(event, callback),
+    $emit: record('emit'),
     $off(event, callback) { assert.equal(events.get(event), callback); events.delete(event) }
   }
   const context = {
@@ -47,7 +54,7 @@ function fixture(page, bindings, { api = {}, session = visitor, real = false } =
     console: { log: record('log'), warn: record('warn'), error: record('error') },
     ref: value => ({ value }),
     computed: getter => ({ get value() { return getter() } }),
-    getCurrentPages: () => [{ options: { id: '车源 1' } }],
+    getCurrentPages: () => [{ options: { id: listing } }],
     requireLogin: route => { record('login')(route); return Boolean(account) },
     AUTH_SESSION_CLEARED_EVENT: cleared,
     createMallSession: () => () => account,
@@ -78,6 +85,7 @@ function fixture(page, bindings, { api = {}, session = visitor, real = false } =
     calls,
     events,
     change: value => publish(value),
+    get dependencies() { return dependencies },
     hook: name => hooks.get(name)?.(),
     switchTo: value => { account = value },
     clear: () => events.get(cleared)?.(),
@@ -88,6 +96,60 @@ function fixture(page, bindings, { api = {}, session = visitor, real = false } =
 
 function names(fixture) { return fixture.calls.map(([name]) => name) }
 function plain(value) { return JSON.parse(JSON.stringify(value)) }
+
+test('取消事件只传四个约定字段，详情按释放结果刷新选槽并在卸载时解绑', async () => {
+  const progress = fixture('mall-sub/progress', '', { session: accountA })
+  let accepted = false
+  let loads = 0
+  const detail = fixture('mall-sub/detail', 'selectedSlot, selectSlot, appointment, intent', {
+    session: accountA,
+    api: { getMallViewingSlots: async () => {
+      loads++
+      assert.equal(names(detail).at(-1), loads === 1 ? 'show' : 'release')
+      return { items: [{ id: 'slot', remaining: 1 }] }
+    } }
+  })
+  detail.intent.releaseCancelled = payload => { detail.calls.push(['release', payload]); return accepted }
+  detail.hook('onShow')
+  const deliver = id => {
+    progress.dependencies.onCancelled(cancelledReceipt(id, { accountId: accountA, session: accountA, idempotencyKey: 'private', extra: true }))
+    const event = progress.calls.at(-1)
+    assert.deepEqual(plain(event), ['emit', appointmentCancelled, cancelledReceipt(id)])
+    detail.events.get(appointmentCancelled)(event[2])
+    assert.equal(detail.calls.findLast(([name]) => name === 'release')[1], event[2])
+  }
+  detail.selectSlot({ detail: { value: 2 } })
+  deliver('unrelated')
+  assert.equal(detail.selectedSlot.value, 1)
+  assert.equal(loads, 0)
+  detail.hook('onHide')
+  accepted = true
+  deliver('appointment-1')
+  assert.equal(detail.selectedSlot.value, -1)
+  assert.equal(loads, 0)
+  detail.hook('onShow')
+  await flush()
+  assert.equal(loads, 1)
+  detail.appointment()
+  assert.equal(names(detail).includes('appointment'), false)
+  detail.selectSlot({ detail: { value: 1 } })
+  detail.appointment()
+  assert.deepEqual(detail.calls.at(-1), ['appointment', '车源 1', 'slot'])
+  deliver('appointment-2')
+  await flush()
+  assert.equal(loads, 2)
+  assert.equal(detail.selectedSlot.value, -1)
+  for (const clearSession of [false, true]) {
+    detail.hook('onHide')
+    deliver('appointment-old')
+    detail.switchTo(clearSession ? visitor : accountB)
+    if (clearSession) detail.clear()
+    detail.hook('onShow')
+    assert.equal(loads, 2)
+  }
+  detail.hook('onUnload')
+  assert.equal(detail.events.size, 0)
+})
 
 test('商城入口位于所有车源状态之前，直接导航并保留原入口', () => {
   for (const account of [visitor, accountA]) {
@@ -283,6 +345,176 @@ test('进度四态、三类最小字段、显式登录及取消接线', () => {
 })
 
 const realTools = ['mall-progress', 'mall-intent'].every(file => existsSync(new URL(`../../utils/${file}.ts`, import.meta.url)))
+const realCancellation = realTools && readFileSync(new URL('../../utils/mall-progress.ts', import.meta.url), 'utf8').includes('MallCancelledAppointment')
+if (realCancellation) {
+  for (const replayStatus of ['cancelled', 'confirmed']) {
+    test(`未知创建回执经取消后由用户重约，旧键重放状态为 ${replayStatus}`, async () => {
+      const keys = []
+      const cancellation = cancelledReceipt('appointment-unknown')
+      const appointment = { ...cancellation, startsAt: '2026-12-24T02:00:00Z', status: 'requested' }
+      let available = true
+      let loads = 0
+      const detail = fixture('mall-sub/detail', 'appointment, intentState, selectedSlot, selectSlot, showSlots', {
+        session: accountA, real: true, listing: listingId,
+        api: {
+          getMallViewingSlots: async () => {
+            loads++
+            return { items: available ? [{ id: slotId, remaining: 1 }] : [] }
+          },
+          submitViewingAppointment: async input => {
+            assert.equal(input.listingId, listingId)
+            assert.equal(input.slotId, slotId)
+            keys.push(input.idempotencyKey)
+            available = false
+            if (keys.length === 1) throw new Error('模拟已落库但回执丢失')
+            if (keys.length === 2) return {
+              ...appointment,
+              id: replayStatus === 'cancelled' ? appointment.id : 'appointment-still-active',
+              status: replayStatus
+            }
+            assert.equal(keys.length, 3)
+            return { ...appointment, id: 'appointment-rebooked' }
+          }
+        }
+      })
+      detail.hook('onShow')
+      await detail.showSlots()
+      detail.appointment()
+      await flush()
+      assert.deepEqual(plain(detail.intentState.value), uncertainIntent)
+      detail.hook('onHide')
+
+      const progress = fixture('mall-sub/progress', 'cancel', {
+        session: accountA, real: true,
+        api: {
+          getMyMallProgress: async () => ({ leads: [], appointments: available ? [] : [appointment], applications: [] }),
+          cancelViewingAppointment: async () => {
+            available = true
+            return { ...cancellation, session: accountA, idempotencyKey: keys[0], original: true }
+          }
+        }
+      })
+      progress.hook('onShow')
+      await flush()
+      progress.cancel(cancellation.id)
+      progress.modal.success({ confirm: true })
+      await flush()
+      assert.deepEqual(plain(progress.calls), [['emit', appointmentCancelled, cancellation]])
+      const deliver = detail.events.get(appointmentCancelled)
+      deliver({ ...cancellation, listingId: '另一车源' })
+      deliver({ ...cancellation, slotId: '另一时段' })
+      assert.equal(detail.selectedSlot.value, 0)
+      deliver(progress.calls[0][2])
+      assert.equal(detail.selectedSlot.value, -1)
+      assert.equal(loads, 1)
+      detail.hook('onShow')
+      await flush()
+      assert.equal(loads, 2)
+      detail.appointment()
+      assert.equal(keys.length, 1)
+
+      detail.selectSlot({ detail: { value: 1 } })
+      detail.appointment()
+      await flush()
+      assert.equal(keys[1], keys[0])
+      assert.equal(keys.length, replayStatus === 'cancelled' ? 3 : 2)
+      if (replayStatus === 'cancelled') assert.notEqual(keys[2], keys[0])
+      assert.equal(detail.intentState.value.success, 'appointment')
+    })
+  }
+
+  test('取消回执迟到时切号或退出，不发送事件', async () => {
+    const receipt = cancelledReceipt('late-cancel')
+    for (const nextSession of [accountB, visitor]) {
+      let finishCancel
+      const page = fixture('mall-sub/progress', 'cancel', {
+        session: accountA, real: true,
+        api: {
+          getMyMallProgress: async () => ({ leads: [], appointments: [{ ...receipt, status: 'requested', startsAt: '2026-12-24T02:00:00Z' }], applications: [] }),
+          cancelViewingAppointment: () => new Promise(resolve => { finishCancel = resolve })
+        }
+      })
+      page.hook('onShow')
+      await flush()
+      page.cancel(receipt.id)
+      page.modal.success({ confirm: true })
+      await flush()
+      page.switchTo(nextSession)
+      if (!nextSession) page.clear()
+      finishCancel(receipt)
+      await flush()
+      assert.equal(names(page).includes('emit'), false)
+    }
+  })
+
+  test('真实取消回执校验后才释放容量一的同槽预约，并使用新幂等键', async () => {
+    const keys = []
+    const slot = { id: 'slot-1', remaining: 1 }
+    const appointment = { id: 'appointment-1', listingId, slotId, status: 'requested', startsAt: '2026-12-24T02:00:00Z' }
+    let available = true
+    const detail = fixture('mall-sub/detail', 'appointment, selectedSlot, selectSlot, showSlots', {
+      session: accountA, real: true, listing: listingId,
+      api: {
+        getMallViewingSlots: async () => ({ items: available ? [slot] : [] }),
+        submitViewingAppointment: async ({ idempotencyKey }) => {
+          assert.equal(available, true)
+          available = false
+          keys.push(idempotencyKey)
+          return { ...appointment, id: `appointment-${keys.length}` }
+        }
+      }
+    })
+    detail.hook('onShow')
+    await detail.showSlots()
+    detail.appointment()
+    await flush()
+    assert.equal(keys.length, 1)
+    detail.hook('onHide')
+    const progress = fixture('mall-sub/progress', 'cancel, state', {
+      session: accountA, real: true,
+      api: {
+        getMyMallProgress: async () => ({ leads: [], appointments: available ? [] : [appointment], applications: [] }),
+        cancelViewingAppointment: async id => {
+          if (receipt instanceof Error) throw receipt
+          if (receipt?.id === id && receipt.status === 'cancelled') available = true
+          return receipt
+        }
+      }
+    })
+    let receipt
+    for (const invalid of [undefined, {}, cancelledReceipt('other'), cancelledReceipt(appointment.id, { status: 'confirmed' }), new Error('模拟取消失败')]) {
+      receipt = invalid
+      progress.hook('onShow')
+      await flush()
+      progress.cancel(appointment.id)
+      progress.modal.success({ confirm: true })
+      await flush()
+      assert.equal(progress.state.value.phase, 'error')
+      assert.equal(names(progress).includes('emit'), false)
+      assert.equal(available, false)
+    }
+    receipt = cancelledReceipt(appointment.id)
+    progress.hook('onShow')
+    await flush()
+    progress.cancel(appointment.id)
+    progress.modal.success({ confirm: true })
+    await flush()
+    assert.deepEqual(plain(progress.calls), [['emit', appointmentCancelled, receipt]])
+    detail.events.get(appointmentCancelled)(cancelledReceipt('other-car-or-slot'))
+    assert.equal(detail.selectedSlot.value, 0)
+    detail.events.get(appointmentCancelled)(receipt)
+    detail.hook('onShow')
+    await flush()
+    assert.equal(detail.selectedSlot.value, -1)
+    detail.appointment()
+    assert.equal(keys.length, 1)
+    detail.selectSlot({ detail: { value: 1 } })
+    detail.appointment()
+    await flush()
+    assert.equal(keys.length, 2)
+    assert.notEqual(keys[0], keys[1])
+  })
+}
 if (realTools) {
   test('真实详情工具发布一次成功文案，等待中的咨询结束后仍由用户导航', async () => {
     let resolveLead
@@ -308,14 +540,14 @@ if (realTools) {
     let loads = 0
     const keys = []
     const page = fixture('mall-sub/detail', 'intentState, lead, showSlots, appointment, openProgress', {
-      session: accountA, real: true,
+      session: accountA, real: true, listing: listingId,
       api: {
         submitMallLead: async () => { leads++; return { id: ' ' } },
         getMallViewingSlots: async () => { loads++; return { items: [{ id: 'slot-1', remaining: 1 }] } },
         submitViewingAppointment: async ({ idempotencyKey }) => {
           keys.push(idempotencyKey)
           if (keys.length === 1) throw new Error('模拟回执丢失')
-          return { id: 'appointment-1' }
+          return { id: 'appointment-1', listingId, slotId, status: 'requested' }
         }
       }
     })
@@ -355,7 +587,10 @@ if (realTools) {
     const settlement = 'settlement-sentinel'
     const page = fixture('mall-sub/progress', 'state, groups, cancel, progress', {
       session: accountA, real: true,
-      api: { getMyMallProgress: () => new Promise(resolve => pending.push(resolve)), cancelViewingAppointment: async () => { cancels++ } }
+      api: { getMyMallProgress: () => new Promise(resolve => pending.push(resolve)), cancelViewingAppointment: async id => {
+        cancels++
+        return cancelledReceipt(id)
+      } }
     })
     const record = { id: 'id', status: 'submitted', createdAt: '2026-12-24T02:00:00.000Z', phone, message, settlement }
     page.hook('onShow')
@@ -365,7 +600,7 @@ if (realTools) {
     pending[0]({ leads: [{ ...record, id: 'old' }], appointments: [], applications: [] })
     await flush()
     assert.equal(page.state.value.phase, 'loading')
-    pending[1]({ leads: [{ ...record, status: 'new' }], appointments: [{ ...record, status: 'requested', startsAt: record.createdAt }], applications: [record] })
+    pending[1]({ leads: [{ ...record, status: 'new' }], appointments: [{ ...record, listingId, slotId, status: 'requested', startsAt: record.createdAt }], applications: [record] })
     await flush()
     assert.deepEqual(Array.from(page.groups.value, group => group.rows[0].label), ['待跟进', '待确认', '已提交'])
     const ui = JSON.stringify([page.state.value, page.groups.value, page.calls, page.template])

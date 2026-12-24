@@ -51,7 +51,7 @@ test('商城请求与错误上报仅记录操作名和状态码，其他请求�
   ]) {
     respond = failure
     await assert.rejects(request({ url }))
-    await assert.rejects(uploadSellApplicationImage(secret, secret), { message: '图片上传失败' })
+    await assert.rejects(uploadSellApplicationImage(secret, secret, secret), { message: '图片上传失败' })
   }
   assert.equal(reports.length, 4) // 403、500、普通失败及网络警告均会上报
   assert.match(JSON.stringify(reports), /商城取消预约/)

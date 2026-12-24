@@ -16,11 +16,11 @@
       </view>
       <view v-if="slotsVisible" class="card">
         <text class="slot-heading">看车时间（北京时间）</text>
-        <picker v-if="slots.length" :range="slotLabels" :value="selectedSlot" @change="selectSlot">
-          <view class="slot-value">{{ slotLabels[selectedSlot] }}</view>
+        <picker v-if="slots.length" :range="slotLabels" :value="selectedSlot + 1" @change="selectSlot">
+          <view class="slot-value">{{ slotLabels[selectedSlot + 1] }}</view>
         </picker>
         <text v-else class="body">暂无可预约时段，请稍后重试或咨询门店。</text>
-        <button v-if="slots.length" class="primary" :loading="intentState.busy" :disabled="intentState.busy || slotLoading" @tap="appointment">确认预约</button>
+        <button v-if="slots.length" class="primary" :loading="intentState.busy" :disabled="intentState.busy || slotLoading || selectedSlot < 0" @tap="appointment">确认预约</button>
       </view>
       <view v-if="intentState.message || intentState.success || intentState.uncertain" class="card">
         <text v-if="intentState.message" class="body">{{ intentState.message }}</text>
@@ -37,7 +37,7 @@ import { getMallListing, getMallViewingSlots, submitMallLead, submitViewingAppoi
 import { requireLogin } from '@/utils/auth'
 import { AUTH_SESSION_CLEARED_EVENT } from '@/utils/auth-session'
 import { createMallIntent, type MallIntentState } from '@/utils/mall-intent'
-import { createMallSession } from '@/utils/mall-progress'
+import { createMallSession, type MallCancelledAppointment } from '@/utils/mall-progress'
 
 const pages = getCurrentPages()
 const currentPage = pages[pages.length - 1] as { options?: { id?: string } } | undefined
@@ -58,9 +58,12 @@ const cover = computed(() => {
 })
 const intentState = ref<MallIntentState>({ busy: false, message: '', success: '' })
 const session = createMallSession()
+const MALL_APPOINTMENT_CANCELLED_EVENT = 'mall:viewing-appointment-cancelled'
 let visible = false
 let owner = ''
 let slotGeneration = 0
+let pendingSlotRefresh = false
+let needsSlotSelection = false
 const intent = createMallIntent({
   session,
   submitMallLead,
@@ -73,9 +76,13 @@ const intent = createMallIntent({
 })
 
 const localTime = (value: string) => new Date(Date.parse(value) + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ')
-const slotLabels = computed(() => slots.value.map(slot => `${localTime(slot.startsAt)} 至 ${localTime(slot.endsAt).slice(11)} · 剩余${slot.remaining}位`))
+const slotLabels = computed(() => [
+  '请选择看车时间',
+  ...slots.value.map(slot => `${localTime(slot.startsAt)} 至 ${localTime(slot.endsAt).slice(11)} · 剩余${slot.remaining}位`)
+])
 function selectSlot(event: { detail: { value: string | number } }) {
-  selectedSlot.value = Number(event.detail.value)
+  selectedSlot.value = Number(event.detail.value) - 1
+  needsSlotSelection = selectedSlot.value < 0
 }
 function clearSlots() {
   slotGeneration++
@@ -94,7 +101,7 @@ async function showSlots() {
     const result = await getMallViewingSlots(id)
     if (!isCurrent()) return
     slots.value = result.items.filter(slot => slot.remaining > 0)
-    selectedSlot.value = 0
+    selectedSlot.value = needsSlotSelection ? -1 : 0
     slotsVisible.value = true
   } catch {
     if (isCurrent()) uni.showToast({ title: '时段加载失败，请重试', icon: 'none' })
@@ -123,18 +130,39 @@ function openProgress() {
 }
 function resetSession() {
   owner = session()
+  pendingSlotRefresh = false
+  needsSlotSelection = false
   clearSlots()
   intent.hide()
   if (visible) intent.show()
 }
+function refreshCancelledSlot() {
+  if (!visible || !pendingSlotRefresh) return
+  pendingSlotRefresh = false
+  void showSlots()
+}
+function handleAppointmentCancelled(payload: MallCancelledAppointment) {
+  if (!intent.releaseCancelled(payload)) return
+  clearSlots()
+  selectedSlot.value = -1
+  needsSlotSelection = true
+  pendingSlotRefresh = true
+  refreshCancelledSlot()
+}
 
 uni.$on(AUTH_SESSION_CLEARED_EVENT, resetSession)
+uni.$on(MALL_APPOINTMENT_CANCELLED_EVENT, handleAppointmentCancelled)
 onShow(() => {
   visible = true
   const current = session()
-  if (current !== owner) clearSlots()
+  if (current !== owner) {
+    pendingSlotRefresh = false
+    needsSlotSelection = false
+    clearSlots()
+  }
   owner = current
   intent.show()
+  refreshCancelledSlot()
 })
 onHide(() => {
   visible = false
@@ -144,8 +172,10 @@ onHide(() => {
 })
 onUnload(() => {
   visible = false
+  pendingSlotRefresh = false
   clearSlots()
   uni.$off(AUTH_SESSION_CLEARED_EVENT, resetSession)
+  uni.$off(MALL_APPOINTMENT_CANCELLED_EVENT, handleAppointmentCancelled)
   intent.dispose()
 })
 

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createMallProgress, createMallSession, type MallProgressState } from '../../utils/mall-progress.ts'
 
-const row = { id: 'a', status: 'requested', startsAt: '2026-12-24T20:00:00Z', contact: '隐私', leadId: '内部' }
+const row = { id: 'a', listingId: '车', slotId: '上午', status: 'requested', startsAt: '2026-12-24T20:00:00Z', contact: '隐私', leadId: '内部' }
 function setup() {
   let session = '甲'
   let state!: MallProgressState
@@ -20,7 +20,7 @@ function setup() {
       return { leads: leads.data, appointments: appointments.data, applications: [{id: 's', createdAt: row.startsAt, status: 'reviewing', contact: '隐私'}] }
     },
     confirm: async () => true,
-    cancelViewingAppointment: async (id: string) => { calls.push(id); cancelled = true }
+    cancelViewingAppointment: async (id: string) => { calls.push(id); cancelled = true; return { ...row, id, status: 'cancelled' } }
   }
   return { deps, calls, page: createMallProgress(deps), state: () => state, login: (id: string) => { session = id } }
 }
@@ -134,4 +134,25 @@ test('会话仅暴露内存代次，退出再登录和换号、换令牌均失�
   assert.notEqual(session(), renewed)
   user = '非法格式'
   assert.equal(session(), '')
+})
+
+test('仅当前本人取消回执编号及状态匹配时通知详情，失败、切号和迟到不通知', async () => {
+  for (const mode of ['成功', '错车', '错槽', '错号', '未取消', '空', '拒绝', '切号', '隐藏', '重进']) {
+    const t = setup()
+    const ids: string[] = []
+    const page = createMallProgress({ ...t.deps, onCancelled: value => ids.push(value.id),
+      cancelViewingAppointment: async () => {
+        if (mode === '切号') t.login('乙')
+        if (mode === '隐藏' || mode === '重进') page.hide()
+        if (mode === '重进') await page.show()
+        if (mode === '拒绝') throw new Error('失败')
+        if (mode === '空') return null
+        return { listingId: mode === '错车' ? '其他' : '车', slotId: mode === '错槽' ? '下午' : '上午', id: mode === '错号' ? 'b' : 'a', status: mode === '未取消' ? 'confirmed' : 'cancelled' }
+      }
+    })
+    await page.show()
+    await page.cancel('a')
+    assert.deepEqual(ids, mode === '成功' ? ['a'] : [], mode)
+    if (['错号', '未取消', '空', '拒绝'].includes(mode)) assert.equal(t.state().phase, 'error')
+  }
 })

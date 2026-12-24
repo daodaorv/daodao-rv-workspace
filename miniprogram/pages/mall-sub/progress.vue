@@ -29,7 +29,7 @@ import { onHide, onShow, onUnload } from '@dcloudio/uni-app'
 import { cancelViewingAppointment, getMyMallProgress } from '@/api/mall'
 import { requireLogin } from '@/utils/auth'
 import { AUTH_SESSION_CLEARED_EVENT } from '@/utils/auth-session'
-import { createMallProgress, createMallSession, type MallProgressState } from '@/utils/mall-progress'
+import { createMallProgress, createMallSession, type MallCancelledAppointment, type MallProgressState } from '@/utils/mall-progress'
 
 const state = ref<MallProgressState>({
   phase: 'loggedOut', leads: [], appointments: [], applications: [], cancelling: false, message: ''
@@ -39,10 +39,14 @@ const groups = computed(() => [
   { title: '看车预约', rows: state.value.appointments, empty: '暂无看车预约', cancellable: true },
   { title: '卖车意向', rows: state.value.applications, empty: '暂无卖车意向', cancellable: false }
 ])
+const MALL_APPOINTMENT_CANCELLED_EVENT = 'mall:viewing-appointment-cancelled'
 const progress = createMallProgress({
   session: createMallSession(),
   getMyMallProgress,
   cancelViewingAppointment,
+  onCancelled: ({ id, listingId, slotId, status }: MallCancelledAppointment) => {
+    uni.$emit(MALL_APPOINTMENT_CANCELLED_EVENT, { id, listingId, slotId, status })
+  },
   confirm: () => new Promise<boolean>(resolve => uni.showModal({
     title: '取消看车预约',
     content: '确认取消本次看车预约？',

@@ -1,5 +1,6 @@
+import { createMallProgress } from '../../utils/mall-progress.ts'
 import test, { type TestContext } from 'node:test'
-import { submitMallLead, submitViewingAppointment } from '../../api/mall.ts'
+import { submitMallLead, submitViewingAppointment, uploadSellApplicationImage } from '../../api/mall.ts'
 import assert from 'node:assert/strict'
 import { createMallIntent, createMallSell, type MallSellState, type MallIntentState } from '../../utils/mall-intent.ts'
 
@@ -11,7 +12,7 @@ function setup() {
     session: () => session,
     onChange: (next: MallIntentState) => { state = next },
     submitMallLead: async (): Promise<unknown> => { calls.push('咨询'); return { id: 'lead-1' } },
-    submitViewingAppointment: async ({ idempotencyKey }: { idempotencyKey: string }): Promise<unknown> => { calls.push(idempotencyKey); return { id: 'appointment-1' } }
+    submitViewingAppointment: async ({ idempotencyKey }: { idempotencyKey: string }): Promise<unknown> => { calls.push(idempotencyKey); return { id: 'appointment-1', listingId: '车', slotId: '时段', status: 'requested' } }
   }
   const page = createMallIntent(deps)
   page.show()
@@ -227,7 +228,7 @@ for (const kind of ['lead', 'appointment'] as const) {
       assert.equal(f.state().success, '')
       assert.equal(f.state().uncertain, true)
       assert.match(f.state().message, /查看本人进度/)
-      f.respond({ code: 0, data: { id: 'valid-1' } })
+      f.respond({ code: 0, data: { id: 'valid-1', listingId: car, slotId: '时段', status: 'requested' } })
       await send()
       if (kind === 'lead') {
         assert.equal(f.posts.length, start + 1)
@@ -241,3 +242,190 @@ for (const kind of ['lead', 'appointment'] as const) {
     }
   })
 }
+
+test('本人取消只释放对应的成功预约和旧键，隐藏返回重约仍防并发', async () => {
+  const t = setup()
+  let n = 0
+  t.deps.submitViewingAppointment = async ({ idempotencyKey }) => {
+    t.calls.push(idempotencyKey)
+    return { id: `预约${++n}`, listingId: '车', slotId: n === 2 ? '下午' : '上午', status: 'requested' }
+  }
+  await t.page.appointment('车', '上午')
+  await t.page.appointment('车', '下午')
+  t.page.hide()
+  assert.equal(t.page.releaseCancelled({ ...cancellation, id: '他人预约', slotId: '上午' }), false)
+  assert.equal(t.page.releaseCancelled({ ...cancellation, id: '预约1', slotId: '上午' }), true)
+  assert.equal(t.page.releaseCancelled({ ...cancellation, id: '预约1', slotId: '上午' }), false)
+  t.page.show()
+  await t.page.appointment('车', '下午')
+  assert.equal(t.calls.length, 2)
+  await Promise.all([t.page.appointment('车', '上午'), t.page.appointment('车', '上午')])
+  assert.equal(t.calls.length, 3)
+  assert.notEqual(t.calls[2], t.calls[0])
+  assert.equal(t.page.releaseCancelled({ ...cancellation, id: '预约1', slotId: '上午' }), false)
+  await t.page.appointment('车', '上午')
+  assert.equal(t.calls.length, 3)
+  t.login('乙')
+  assert.equal(t.page.releaseCancelled({ ...cancellation, id: '预约3', slotId: '上午' }), false)
+  t.page.show()
+  assert.equal(t.page.releaseCancelled({ ...cancellation, id: '预约2', slotId: '下午' }), false)
+  t.page.dispose()
+  assert.equal(t.page.releaseCancelled({ ...cancellation, id: '预约3', slotId: '上午' }), false)
+})
+
+for (const lost of [1, 10, 20]) {
+  test(`20张第${lost}张已保存但回执丢失，原申请按原键续传`, async t => {
+    const previous = Reflect.get(globalThis, 'uni')
+    t.after(() => { Reflect.set(globalThis, 'uni', previous) })
+    const keys = new Map<string, string>()
+    const attempts: string[] = []
+    const images = Array.from({ length: 20 }, (_, i) => `图片${i + 1}`)
+    Reflect.set(globalThis, 'uni', {
+      getStorageSync: () => '测试会话',
+      uploadFile(req: { filePath: string; header: Record<string, string>; success: (response: unknown) => void; fail: () => void }) {
+        const key = req.header['Idempotency-Key']
+        attempts.push(key)
+        if (!keys.has(key)) keys.set(key, req.filePath)
+        if (attempts.length === lost) return req.fail()
+        req.success({ statusCode: 200, data: JSON.stringify({ code: 0, data: { applicationId: '申请', assetId: keys.get(key) } }) })
+      }
+    })
+    const s = seller()
+    Object.assign(s.deps, { uploadSellApplicationImage })
+    await s.page.submit({ ...input, images })
+    assert.equal(s.state().success, false)
+    assert.equal(s.state().canRetry, true)
+    await Promise.all([s.page.retryImages(), s.page.retryImages()])
+    assert.deepEqual(s.calls, ['创建'])
+    assert.equal(attempts.length, 21)
+    assert.equal(attempts[lost], attempts[lost - 1])
+    assert.equal(attempts.every(k => typeof k === 'string' && k.length >= 8), true)
+    assert.deepEqual([...keys.values()], images)
+    assert.equal(s.state().success, true)
+  })
+}
+
+const booking = { listingId: '车', slotId: '上午', id: '原单', status: 'requested', startsAt: '2026-12-26T01:00:00Z' }
+const cancellation = { id: booking.id, listingId: booking.listingId, slotId: booking.slotId, status: 'cancelled' } as const
+
+function combined() {
+  const t = setup()
+  const events: unknown[] = []
+  let refreshes = 0
+  let confirmed = false
+  const progress = createMallProgress({
+    session: t.deps.session, confirm: async () => true, onChange: () => {},
+    getMyMallProgress: async () => ({ leads: [], applications: [], appointments: [{ ...booking, status: confirmed ? 'cancelled' : 'requested' }] }),
+    cancelViewingAppointment: async () => { confirmed = true; return { ...cancellation, leadId: '内部' } },
+    onCancelled: value => { events.push(value); if (t.page.releaseCancelled(value)) refreshes++ }
+  })
+  const send = () => t.page.appointment(booking.listingId, booking.slotId)
+  const cancel = async () => {
+    t.page.hide()
+    await progress.show()
+    await progress.cancel(booking.id)
+    t.page.show()
+  }
+  return { ...t, send, cancel, events, refreshes: () => refreshes }
+}
+
+for (const mode of ['已落库', '新键丢回执', '原请求未到', '同账号另一台设备', '错号', '错槽', '错车', '未知', '切号', '隐藏重进', '再次取消']) {
+  test(`容量一两工厂取消重约，${mode}`, async () => {
+    const t = combined()
+    const active = { ...booking, id: '新单' }
+    t.deps.submitViewingAppointment = async ({ idempotencyKey }) => {
+      t.calls.push(idempotencyKey)
+      if (t.calls.length === 1) throw new Error('未收到回执')
+      if (t.calls.length === 2) {
+        if (mode === '原请求未到') return active
+        if (mode === '同账号另一台设备') return { ...active, status: 'confirmed' }
+        if (mode === '错号') return { ...cancellation, id: '其他单' }
+        if (mode === '错槽') return { ...cancellation, slotId: '下午' }
+        if (mode === '错车') return { ...cancellation, listingId: '其他车' }
+        if (mode === '未知') return null
+        await Promise.resolve() // 两次点击均发生在旧会话中，随后切号，再收到旧请求回执。
+        if (mode === '切号') { t.login('乙'); t.page.show() }
+        if (mode === '隐藏重进') { t.page.hide(); t.page.show() }
+        return cancellation
+      }
+      if (mode === '新键丢回执' && t.calls.length === 3) throw new Error('再次丢失')
+      if (mode === '再次取消') return cancellation
+      return active
+    }
+    await t.send()
+    assert.equal(t.state().uncertain, true)
+    await t.cancel()
+    assert.equal(t.calls.length, 1)
+    assert.deepEqual(t.events, [cancellation])
+    assert.equal(t.refreshes(), 1)
+    await Promise.all([t.send(), t.send()])
+    assert.equal(t.calls[0], t.calls[1])
+    const retry = ['已落库', '新键丢回执', '再次取消'].includes(mode)
+    assert.equal(t.calls.length, retry ? 3 : 2)
+    if (retry) assert.notEqual(t.calls[1], t.calls[2])
+    assert.equal(t.state().success, ['已落库', '原请求未到', '同账号另一台设备'].includes(mode) ? 'appointment' : '')
+    if (mode === '新键丢回执') {
+      await t.send()
+      assert.equal(t.calls[3], t.calls[2])
+      assert.equal(t.state().success, 'appointment')
+    }
+  })
+}
+
+test('没有本人取消证据时旧键重放取消、无状态、错槽或终态回执均不成功也不换键', async () => {
+  const t = combined()
+  for (const receipt of [cancellation, { id: '单' }, { ...booking, slotId: '下午' }, { ...booking, status: 'completed' }]) {
+    t.deps.submitViewingAppointment = async ({ idempotencyKey }) => { t.calls.push(idempotencyKey); return receipt }
+    await t.send()
+    assert.equal(t.state().success, '')
+  }
+  assert.equal(t.calls.length, 4)
+  assert.equal(new Set(t.calls).size, 1)
+})
+
+test('容量一按键重放先于余量校验，取消后手动双击只新增一单', async () => {
+  const orders = new Map<string, typeof booking>()
+  const keys: string[] = []
+  let refreshes = 0
+  let state!: MallIntentState
+  const detail = createMallIntent({
+    session: () => '甲', onChange: value => { state = value }, submitMallLead: async () => assert.fail(),
+    submitViewingAppointment: async ({ idempotencyKey }) => {
+      keys.push(idempotencyKey)
+      const replay = orders.get(idempotencyKey)
+      if (replay) return { ...replay }
+      if ([...orders.values()].some(item => item.status === 'requested')) throw { statusCode: 409 }
+      const order = { ...booking, id: `预约${orders.size + 1}` }
+      orders.set(idempotencyKey, order)
+      if (orders.size === 1) throw new Error('写入后丢失回执')
+      return { ...order }
+    }
+  })
+  const progress = createMallProgress({
+    session: () => '甲', confirm: async () => true, onChange: () => {},
+    getMyMallProgress: async () => ({ leads: [], applications: [], appointments: [...orders.values()] }),
+    cancelViewingAppointment: async id => {
+      const order = [...orders.values()].find(item => item.id === id)!
+      order.status = 'cancelled'
+      return { ...order }
+    },
+    onCancelled: event => { if (detail.releaseCancelled(event)) refreshes++ }
+  })
+  detail.show()
+  const submit = () => detail.appointment(booking.listingId, booking.slotId)
+  await submit()
+  assert.equal(state.uncertain, true)
+  detail.hide()
+  await progress.show()
+  await progress.cancel('预约1')
+  detail.show()
+  assert.equal(refreshes, 1)
+  assert.equal(keys.length, 1)
+  await Promise.all([submit(), submit()])
+  await submit()
+  assert.equal(keys.length, 3)
+  assert.equal(keys[0], keys[1])
+  assert.notEqual(keys[1], keys[2])
+  assert.deepEqual([...orders.values()].map(item => item.status), ['cancelled', 'requested'])
+  assert.equal(state.success, 'appointment')
+})

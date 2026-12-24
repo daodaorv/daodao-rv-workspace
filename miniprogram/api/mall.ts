@@ -31,16 +31,16 @@ export const submitSellApplication = (data: { vehicleId?: string; brandModelText
     return response.data
   })
 // 上传走原生通道。失败时不向调用方传递含本地路径、请求地址或服务端正文的原始错误。
-export const uploadSellApplicationImage = (id: string, filePath: string): Promise<{ assetId: string }> => new Promise((resolve, reject) => {
+export const uploadSellApplicationImage = (id: string, filePath: string, key: string): Promise<{ assetId: string }> => new Promise((resolve, reject) => {
   const fail = () => reject(new Error('图片上传失败'))
   try {
     uni.uploadFile({
       url: `${API_BASE_URL}/v1/mall/sell-applications/${encodeURIComponent(id)}/images`,
-      filePath, name: 'file', header: { Authorization: `Bearer ${uni.getStorageSync('token')}` },
+      filePath, name: 'file', header: { 'Idempotency-Key': key, Authorization: `Bearer ${uni.getStorageSync('token')}` },
       success: response => {
         try {
           const payload = JSON.parse(response.data || '{}')
-          if (response.statusCode !== 200 || payload.code !== 0 || !payload.data?.assetId) return fail()
+          if (response.statusCode !== 200 || payload.code !== 0 || payload.data?.applicationId !== id || typeof payload.data.assetId !== 'string' || !/^\S+$/.test(payload.data.assetId)) return fail()
           resolve({ assetId: payload.data.assetId })
         } catch { fail() }
       },
