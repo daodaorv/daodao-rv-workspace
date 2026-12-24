@@ -861,8 +861,27 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 - `GET /api/v1/mall/listings`：公开已上架新车现车、新车预售和二手车车源，支持 `listingType`、`storeId`、`page`、`pageSize`；不返回 VIN、完整车牌、车主联系方式、成本和佣金底价。
 - `GET /api/v1/mall/listings/:id`：公开车源详情和当前发布报价。
 - 登录后可调用 `POST /api/v1/mall/leads`、`POST /api/v1/mall/viewing-appointments`、`POST /api/v1/mall/sell-applications` 提交咨询、看车预约和卖车资料。
-- `GET /api/v1/mall/me/leads`、`GET /api/v1/mall/me/viewing-appointments`、`GET /api/v1/mall/me/sell-applications` 返回本人进度。
-- 当前阶段已提供公开读模型和提交入口；后台上架审核、寄售评估签约与销售锁车工作区仍需后续阶段完成。
+
+## 2026-12-24 · v2026.12.24-mall-progress.2 · 取消后重约与卖车图片回执
+
+- `POST /api/v1/mall/me/viewing-appointments/:id/cancel` 的 `data.id`、`listingId`、`slotId` 须与本人记录一致且 `status` 为 `cancelled`，才通知原详情刷新余量。已知预约编号匹配时释放旧键，返回详情后须手动重选。失败、迟到、切号或其他预约不释放已知键。
+- 创建结果未知时，取消通知只提供核对依据。用户手动重选并确认后先用原键提交，回执须有有效编号、匹配的车源与时段，且状态为 `requested` 或 `confirmed` 才能提示预约成功。若原键重放 `cancelled`，仅在编号、车源、时段与取消证据完全匹配且页面和会话仍有效时，追加一次新键提交。新键结果不明时保留新键。错配、无效或已取消的回执均不能作为成功凭据。
+- `POST /api/v1/mall/sell-applications/:id/images` 使用 `multipart/form-data` 的 `file` 字段。小程序按每个图片位置生成独立的 `Idempotency-Key` 请求头，重传沿用原值。键为 8 至 100 个英文字母、数字、下划线或连字符，区分大小写。单图限 10 MiB，支持 JPEG、PNG、WebP，每份申请最多 20 张。
+- 仅本人可上传。成功响应 `data` 含 `applicationId` 和 `assetId`。同一申请同键同内容返回原编号，即使已满 20 张也能重放。同键异图返回 409，键格式错误或新增图片超限返回 400，申请不存在或非本人返回 404。响应丢失、申请编号不符或资产编号无效时不前移上传队列，用户可在原页面按原键重试。旧客户端不带键时仍逐次新增，不提供去重保证。
+
+## 2026-12-24 · v2026.12.24-mall-progress · 商城本人进度
+
+商城首页「我的咨询进度」和提交后的进度入口共用 `/pages/mall-sub/progress`。以下 GET 均须登录，服务端按认证账号查询，成功时 `data` 为数组。
+
+| 路径 | 每项返回字段 | 排序 |
+| --- | --- | --- |
+| `/api/v1/mall/me/leads` | `id`、`listingId`、`message`、`status`、`createdAt`、`updatedAt` | 创建时间倒序 |
+| `/api/v1/mall/me/viewing-appointments` | `id`、`slotId`、`leadId`、`listingId`、`storeId`、`startsAt`、`endsAt`、`status`、`createdAt`、`updatedAt` | 看车开始时间倒序 |
+| `/api/v1/mall/me/sell-applications` | 仅 `id`、`status`、`createdAt` | 创建时间倒序 |
+
+- 页面只保留编号、中文状态、北京时间和是否可取消。咨询及卖车取创建时间，预约取开始时间。未知状态显示「处理中」。本人预约仅 `requested`、`confirmed` 可确认取消，调用 `POST /api/v1/mall/me/viewing-appointments/:id/cancel` 后刷新。已取消可重复请求，非本人或不存在返回 404，其他不可取消状态返回 409。
+- 详情咨询提交 `listingId`，预约提交 `listingId`、`slotId`、`idempotencyKey` 和 `contact: { source: 'miniprogram' }`。成功响应的 `data` 必须是对象，且 `id` 为非空、不含空白字符的字符串。截断、空值或无效编号均提示先查本人进度。同一详情实例和会话中，未知结果的同车咨询不再发送，预约同车同时段重试复用原键。
+- 卖车提交仍传 `brandModelText`、`contact.phone`、`vehicleInfo.description`，创建响应仍为原申请对象。收到申请编号后按顺序上传最多 20 张图片。图片缺少 `assetId` 或上传失败时保留原申请，从失败图片继续上传剩余图片，不重复创建。创建结果未知时先查进度。
 
 > 商城后台寄售授权凭证必须引用按委托隔离的受控私有 FileAsset；公开 API 不返回凭证地址。
 

@@ -2016,7 +2016,19 @@ model MallViewingSlot {
   @@unique([storeId, startsAt])
 }
 
+model MallSellImageReceipt {
+  applicationId  String
+  idempotencyKey String                 @db.VarChar(100)
+  assetId        String                 @unique
+  digest         String                 @db.Char(64)
+  application    VehicleSaleApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  asset          FileAsset              @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@id([applicationId, idempotencyKey])
+}
+
 model VehicleSaleApplication {
+  imageReceipts      MallSellImageReceipt[]
   id                 String              @id @default(cuid())
   accountId          String
   vehicleId          String? @db.LongText
@@ -3460,6 +3472,7 @@ model VehicleAcceptanceSignature {
 }
 
 model FileAsset {
+  mallSellImageReceipt MallSellImageReceipt?
   serviceRefundReceipt ServiceRefundReceipt?
   acceptancePhotoEvidence AcceptancePhotoEvidence?
   id              String               @id @default(cuid())
