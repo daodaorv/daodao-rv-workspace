@@ -112,6 +112,12 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
     requiresSecondConfirm: true
   },
   {
+    actionCode: 'finance.service_refunds.record', moduleCode: 'finance', label: '工单客户退款回单录入', dataScopeType: 'platform', riskLevel: 'high'
+  },
+  {
+    actionCode: 'finance.service_refunds.verify', moduleCode: 'finance', label: '工单客户退款回单核验', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true
+  },
+  {
     actionCode: 'finance.refunds.review',
     moduleCode: 'finance',
     label: '退款审核',
@@ -229,7 +235,7 @@ const additionalPermissionCatalogItems: SystemPermissionCatalogItem[] = [
 
 permissionCatalog.push(...additionalPermissionCatalogItems)
 
-const allPcAdminPermissions = permissionCatalog.map((item) => item.actionCode)
+const allPcAdminPermissions = permissionCatalog.filter(item => !item.actionCode.startsWith('finance.service_refunds.')).map((item) => item.actionCode)
 const storeBusinessPermissions = permissionCatalog.filter(item => ['store', 'store_or_above', 'self_or_store'].includes(item.dataScopeType)).map(item => item.actionCode)
 
 export function allowsStaffRoleScope(code: string, scope: string) {

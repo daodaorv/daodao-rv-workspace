@@ -78,6 +78,7 @@
         </div>
         <p v-else-if="route.name === 'hosting-cost-charges' && workspace?.scope === 'store'" role="alert">请在总部工作范围办理收款</p>
         <p v-else-if="route.name === 'rental-settlements' && route.params.panel === 'reconciliation' && (isPartner || workspace?.scope === 'store')" role="alert">请在总部工作范围查看租赁对账</p>
+        <p v-else-if="route.name === 'service-refund-receipts' && !canOpenServiceRefundReceipts" role="alert">请在总部工作范围查看工单客户银行退款回单</p>
         <el-config-provider v-else-if="!switching && (isPartner || workspace?.scope === 'headquarters' || workspace?.currentStoreId)" :locale="zhCn"><RouterView :key="workspace?.currentStoreId || 'headquarters'" /></el-config-provider>
       </section>
       <footer class="app-version">版本 {{ APP_VERSION }}</footer>
@@ -102,15 +103,19 @@ const router = useRouter()
 const authStore = useAuthStore()
 const workspace = ref<Awaited<ReturnType<typeof fetchWorkspace>>>()
 const workspaceError = ref('')
+const workspaceLoading = ref(false)
 const switching = ref(false)
 
 async function loadWorkspace() {
   workspaceError.value = ''
+  workspaceLoading.value = true
   try {
     workspace.value = await fetchWorkspace()
   } catch {
     workspace.value = undefined
     workspaceError.value = '工作门店读取失败'
+  } finally {
+    workspaceLoading.value = false
   }
 }
 
@@ -170,6 +175,7 @@ const titleMap: Record<string, { title: string; section: string }> = {
   orders: { title: '租赁订单处理台', section: '租赁运营' },
   'admin-aftersale': { title: '续租与异常单', section: '订单售后' },
   'admin-finance': { title: '支付单与钱包流水', section: '财务资金' },
+  'service-refund-receipts': { title: '工单退款回单', section: '财务资金' },
   'admin-coupons': { title: '优惠券模板与库存', section: '营销与通知' },
   'membership-packages': { title: '会员套餐与权益配置', section: '会员中心' },
   'special-offers': { title: '特惠租赁产品', section: '租赁运营' },
@@ -212,10 +218,17 @@ const currentItemHelper = computed(() => {
   return group?.items.find(item => item.to === activeMenuPath.value)?.helper ?? group?.helper ?? '集中处理当前业务工作'
 })
 
+const canOpenServiceRefundReceipts = computed(() =>
+  workspace.value?.scope === 'headquarters' && !isPartner.value && !workspaceLoading.value && !switching.value && !workspaceError.value
+)
+
 const menuGroups = computed(() => buildAuthorizedMenuGroups(authStore.permissionSet, workspace.value?.scope === 'headquarters')
   .map(group => ({
     ...group,
-    items: group.items.filter(item => item.to !== '/hosting/cost-charges' || workspace.value?.scope === 'headquarters')
+    items: group.items.filter(item =>
+      (item.to !== '/hosting/cost-charges' || workspace.value?.scope === 'headquarters') &&
+      (item.to !== '/finance/service-refund-receipts' || canOpenServiceRefundReceipts.value)
+    )
   }))
   .filter(group => group.items.length))
 

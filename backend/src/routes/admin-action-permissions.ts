@@ -9,6 +9,8 @@ interface AdminActionRule {
 }
 
 const adminActionRules: AdminActionRule[] = [
+  { methods: ['POST'], pattern: /^\/v1\/finance\/service-refund-receipts\/[^/]+\/verify$/, actionCode: 'finance.service_refunds.verify' },
+  { methods: ['POST'], pattern: /^\/v1\/finance\/service-refund-receipts\/[^/]+$/, actionCode: 'finance.service_refunds.record' },
   { methods:['GET','POST'], pattern:/^\/v1\/handoff-services\/orders\/[^/]+\/extra-projects$/, actionCode:'handoff.orders.execute' },
   { methods:['POST'], pattern:/^\/v1\/handoff-services\/lines\/[^/]+\/(?:start|evidence\/upload|complete)$/, actionCode:'handoff.orders.execute' },
   { methods: ['GET'], pattern: /^\/v1\/handoff-services\/(?:orders\/[^/]+\/finance|finance\/(?:orders|export))$/, actionCode: 'handoff.finance.view' },
@@ -227,6 +229,8 @@ export function registerAdminActionPermissionHook(app: FastifyInstance) {
       return
     }
 
+    // 两个只读回单入口在路由内核对录入或核验专权及平台范围。
+    if (request.method === 'GET' && ['/api/admin/v1/finance/service-refund-receipts', '/api/admin/v1/finance/service-refund-receipts/:id/content'].includes(request.routeOptions.url ?? '')) return
     let actionCode = resolveAdminActionCode(request.method, request.url, request.body)
     const acceptance = /^\/v1\/fulfillment\/tasks\/[^/]+\/acceptance(?:\/|$)/.test(normalizeAdminPath(request.url))
     if (acceptance && actionCode === 'fulfillment.dispatch') {

@@ -74,6 +74,7 @@ export const menuGroups: AppShellMenuGroup[] = [
   { key: 'finance', label: '财务资金', helper: '收付款、对账与审核', items: [
     { to: '/finance/settlements', label: '对账与结算中心', helper: '平台收付款、对账与基础结算', actionCode: 'finance.view' },
     { to: '/finance', label: '财务中心', helper: '支付单与流水', actionCode: 'finance.view' },
+    { to: '/finance/service-refund-receipts', label: '工单退款回单', helper: '录入与核验客户银行退款回单', actionCode: 'finance.service_refunds.record', anyActionCodes: ['finance.service_refunds.record', 'finance.service_refunds.verify'], platformOnly: true },
     { to: '/finance/recharge-campaigns', label: '充值奖励方案', helper: '配置充值本金与奖励规则', actionCode: 'finance.view' },
     { to: '/orders/review', label: '支付审核', helper: '跨业务凭证审核', actionCode: 'payment.review' },
     { to: '/wallet/withdrawals', label: '提现审核', helper: '钱包资金流', actionCode: 'wallet.withdrawals.view' },
