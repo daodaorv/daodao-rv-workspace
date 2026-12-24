@@ -22,6 +22,10 @@ import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../service
 import { readOssAssetContent } from '../services/media-asset-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
 
+const batchConflict = () => createHttpError(409, '结算单状态或金额已变化，请刷新后核对')
+const reviewSnapshot = z.object({ expectedTotalCents: z.number().int().positive().max(2147483647) })
+const paymentSnapshot = reviewSnapshot.extend({ expectedReviewedAt: z.string().datetime() })
+
 const participantRoleSchema = z.enum(['platform', 'partner', 'supplier', 'vehicle_source', 'operator', 'distributor', 'store', 'service_provider', 'user'])
 
 export function matchesCommissionSettlementProofKey(objectKey: string | null | undefined, batchId: string, pathPrefix = '') {
@@ -527,9 +531,11 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
   app.post('/v1/commission/settlement-batches/:id/review', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const snapshot = reviewSnapshot.strict().safeParse(request.body)
+    if (!snapshot.success) throw batchConflict()
     const result = await app.prisma.$transaction(async tx => {
-      const updated = await tx.commissionSettlementBatch.updateMany({ where: { id, status: 'draft' }, data: { status: 'approved', reviewedById: request.user.sub, reviewedAt: new Date() } })
-      if (updated.count !== 1) throw createHttpError(409, '结算单不存在或已复核')
+      const updated = await tx.commissionSettlementBatch.updateMany({ where: { id, status: 'draft', totalCents: snapshot.data.expectedTotalCents }, data: { status: 'approved', reviewedById: request.user.sub, reviewedAt: new Date() } })
+      if (updated.count !== 1) throw batchConflict()
       await tx.adminAuditLog.create({ data: { module: 'commission', action: 'commission.settlement_batch.review', actorId: request.user.sub, targetType: 'commission_settlement_batch', targetId: id, before: { status: 'draft' }, after: { status: 'approved' } } })
       return tx.commissionSettlementBatch.findUniqueOrThrow({ where: { id }, include: { allocations: true } })
     })
@@ -539,9 +545,20 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
   app.post('/v1/commission/settlement-batches/:id/payment-proofs', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const batch = await app.prisma.commissionSettlementBatch.findUnique({ where: { id }, select: { id: true } })
-    if (!batch) throw createHttpError(404, '分润结算单不存在')
-    const uploaded = await persistMultipartUpload(app, request, `commission-settlement-${id}`, { mediaOnly: true, maxBytes: 10 * 1024 * 1024, mediaDescriptor: { domain: 'finance', entityId: id, purpose: 'transfer-proof', visibility: 'private' } })
+    const batch = await app.prisma.commissionSettlementBatch.findUnique({ where: { id }, select: { status: true, totalCents: true, reviewedAt: true } })
+    if (!batch || batch.status !== 'approved' || batch.totalCents <= 0 || !batch.reviewedAt) throw batchConflict()
+    const uploaded = await persistMultipartUpload(app, request, `commission-settlement-${id}`, {
+      mediaOnly: true, maxBytes: 10 * 1024 * 1024,
+      mediaDescriptor: { domain: 'finance', entityId: id, purpose: 'transfer-proof', visibility: 'private' },
+      // 上传期间不持锁。落库前锁定原审批快照，失败由 persistOssAsset 补偿删除本次对象。
+      persistMediaAsset: data => app.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT \`id\` FROM \`CommissionSettlementBatch\` WHERE \`id\` = ${id} FOR UPDATE`
+        const current = await tx.commissionSettlementBatch.findFirst({ where: { id, ...batch }, select: { id: true } })
+        if (!current) throw batchConflict()
+        const asset = await tx.fileAsset.create({ data, select: { id: true } })
+        return { ...data, id: asset.id }
+      })
+    })
     return success({ id: uploaded.id, mimeType: uploaded.mimeType, url: `/api/admin/v1/commission/settlement-batches/${encodeURIComponent(id)}/payment-proofs/${encodeURIComponent(uploaded.id)}` })
   })
 
@@ -568,17 +585,23 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
   app.post('/v1/commission/settlement-batches/:id/pay', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = z.object({ paymentReference: z.string().trim().min(3).max(120), paymentProofAssetIds: z.array(z.string().min(1)).max(10).default([]) }).strict().parse(request.body)
+    if (!paymentSnapshot.safeParse(request.body).success) throw batchConflict()
+    const body = paymentSnapshot.extend({ paymentReference: z.string().trim().min(3).max(120), paymentProofAssetIds: z.array(z.string().min(1)).max(10).default([]) }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT \`id\` FROM \`CommissionSettlementBatch\` WHERE \`id\` = ${id} FOR UPDATE`
       await tx.$queryRaw`SELECT \`id\` FROM \`CommissionAllocation\` WHERE \`settlementBatchId\` = ${id} ORDER BY \`id\` FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CommissionSettlementBatch\` WHERE \`id\` = ${id} FOR UPDATE`
       const batch = await tx.commissionSettlementBatch.findUnique({ where: { id }, include: { allocations: true } })
-      if (!batch || batch.status !== 'approved') throw createHttpError(409, '结算单不存在或未复核')
+      if (!batch || batch.status !== 'approved' || batch.totalCents !== body.expectedTotalCents ||
+        batch.reviewedAt?.toISOString() !== body.expectedReviewedAt) throw batchConflict()
       if (batch.allocations.some(directStoreShare)) throw createHttpError(409, '直营门店服务分润不得通过个人钱包或合作方账户付款')
       if (batch.partyRole === 'hosting_owner') throw createHttpError(409, '托管车主收益请在托管订单收益中结算')
       if (batch.partyId === 'platform' || batch.partyRole === 'platform') throw createHttpError(409, '平台经营分录仅用于内部核算，不能付款')
-      if (!batch.allocations.length || batch.allocations.some(item => item.status !== 'approved' || item.settledAt || item.partyId !== batch.partyId || item.partyRole !== batch.partyRole || item.amountCents <= item.adjustmentCents)) throw createHttpError(409, '结算单明细状态、主体或金额异常')
-      const payableTotal = batch.allocations.reduce((sum, item) => sum + Math.max(0, item.amountCents - item.adjustmentCents), 0)
+      if (!batch.allocations.length || batch.allocations.some(item => item.status !== 'approved' || item.settledAt || item.partyId !== batch.partyId || item.partyRole !== batch.partyRole ||
+        item.amountCents <= 0 || item.amountCents < item.adjustmentCents || item.adjustmentCents < 0 ||
+        (item.amountCents === item.adjustmentCents && !(item.attributionSnapshot as { rentalSource?: unknown } | null)?.rentalSource))) throw createHttpError(409, '结算单明细状态、主体或金额异常')
+      // 同批全退的分录保留关联，但不记付款时间或零额钱包流水。
+      const payable = batch.allocations.filter(item => item.amountCents > item.adjustmentCents)
+      const payableTotal = payable.reduce((sum, item) => sum + Math.max(0, item.amountCents - item.adjustmentCents), 0)
       if (payableTotal <= 0 || payableTotal !== batch.totalCents) throw createHttpError(409, '结算单金额与当前明细不一致，请重新生成结算单')
       await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${batch.partyId} FOR SHARE`
       const partner = await tx.cooperationPartner.findUnique({ where: { id: batch.partyId }, select: { id: true, status: true } })
@@ -598,7 +621,7 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
         const account = (await tx.$queryRaw<Array<{ id: string; balance: number }>>`SELECT \`id\`, \`balance\` FROM \`Account\` WHERE \`id\` = ${accountId} FOR UPDATE`)[0]
         if (!account) throw createHttpError(409, '收款账号不存在')
         let balance = account.balance
-        for (const allocation of batch.allocations) {
+        for (const allocation of payable) {
           const amount = Math.max(0, allocation.amountCents - allocation.adjustmentCents)
           const description = `分润结算单${batch.statementNo}`
           const source = { relatedType: 'commission_allocation', relatedId: allocation.id }
@@ -612,9 +635,9 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
         }
       }
       const paidAt = new Date()
-      await tx.commissionAllocation.updateMany({ where: { settlementBatchId: id }, data: { status: 'settled', settledAt: paidAt } })
+      await tx.commissionAllocation.updateMany({ where: { settlementBatchId: id, id: { in: payable.map(item => item.id) } }, data: { status: 'settled', settledAt: paidAt } })
       await tx.adminAuditLog.create({ data: { module: 'commission', action: 'commission.settlement_batch.pay', actorId: request.user.sub, targetType: 'commission_settlement_batch', targetId: id, before: { status: batch.status }, after: { status: 'paid', totalCents: payableTotal, settlementMethod: partner ? 'bank_transfer' : 'wallet', settlementAccountId: batch.settlementAccountId, paymentReference: body.paymentReference, paymentProofAssetIds: body.paymentProofAssetIds } } })
-      return tx.commissionSettlementBatch.update({ where: { id }, data: { status: 'paid', paymentReference: body.paymentReference, paymentProofAssetIds: body.paymentProofAssetIds as Prisma.InputJsonValue, paidAt: new Date() }, include: { allocations: true } })
+      return tx.commissionSettlementBatch.update({ where: { id }, data: { status: 'paid', paymentReference: body.paymentReference, paymentProofAssetIds: body.paymentProofAssetIds as Prisma.InputJsonValue, paidAt }, include: { allocations: true } })
     })
     return success(result)
   })

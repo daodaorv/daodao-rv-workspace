@@ -374,10 +374,10 @@ export async function registerShareRoutes(app: FastifyInstance) {
     const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)
     if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
     const where = { partyId: { in: [request.user.sub, partner.id] }, ...(query.partyRole ? { partyRole: query.partyRole } : {}), ...(query.status ? { status: query.status } : {}) }
-    const [items, total] = await Promise.all([
+    const [items, total] = await app.prisma.$transaction([
       app.prisma.commissionSettlementBatch.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize, select: { id: true, statementNo: true, partyRole: true, periodFrom: true, periodTo: true, totalCents: true, status: true, paymentReference: true, paidAt: true, createdAt: true, _count: { select: { allocations: true } } } }),
       app.prisma.commissionSettlementBatch.count({ where })
-    ])
+    ], { isolationLevel: 'RepeatableRead' })
     return success({ items, total, page: query.page, pageSize: query.pageSize })
   })
 
@@ -385,7 +385,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)
     if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
-    const batch = await app.prisma.commissionSettlementBatch.findFirst({ where: { id, partyId: { in: [request.user.sub, partner.id] } }, select: { id: true, statementNo: true, partyRole: true, periodFrom: true, periodTo: true, totalCents: true, status: true, paymentReference: true, paidAt: true, createdAt: true, allocations: { select: { id: true, orderId: true, orderNo: true, partyRole: true, amountCents: true, adjustmentCents: true, status: true, settledAt: true, createdAt: true } } } })
+    const batch = await app.prisma.$transaction(tx => tx.commissionSettlementBatch.findFirst({ where: { id, partyId: { in: [request.user.sub, partner.id] } }, select: { id: true, statementNo: true, partyRole: true, periodFrom: true, periodTo: true, totalCents: true, status: true, paymentReference: true, paidAt: true, createdAt: true, allocations: { select: { id: true, orderId: true, orderNo: true, partyRole: true, amountCents: true, adjustmentCents: true, status: true, settledAt: true, createdAt: true } } } }), { isolationLevel: 'RepeatableRead' })
     if (!batch) throw createHttpError(404, '结算单不存在')
     return success(batch)
   })

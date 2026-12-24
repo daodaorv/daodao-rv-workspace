@@ -5,6 +5,9 @@ import { postRentalCommissionAtCompletion } from '../src/services/rental-commiss
 import { settleOnlineRefund } from '../src/services/online-payment-service.js'
 import { consumeWalletCommission } from '../src/services/wallet-funding-service.js'
 
+import { memoryOss } from './fixtures/oss-config-mock.js'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
+
 let app: Awaited<ReturnType<typeof createApp>>
 let authorization: string
 let adminId: string
@@ -15,8 +18,8 @@ let identityVerified = false
 const prefix = '/api/admin/v1/commission'
 const batches = '/settlement-batches'
 const number = () => randomUUID().replaceAll('-', '').slice(0, 28)
-async function login(phone: string) {
-  const response = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: 'Passw0rd!' } })
+async function login(phone: string, remoteAddress = '127.0.0.1') {
+  const response = await app.inject({ remoteAddress, method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: 'Passw0rd!' } })
   expect(response.statusCode, response.body).toBe(200)
   return 'Bearer ' + response.json().data.token
 }
@@ -30,6 +33,7 @@ beforeAll(async () => {
   expect(identity.statusCode).toBe(200)
   expect(identity.json().data.databaseName).toBe(name)
   identityVerified = true
+  console.info('租赁核名', name)
   authorization = await login('13900000000')
   adminId = (await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })).id
   renterId = (await app.prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })).id
@@ -79,7 +83,7 @@ async function api(path: string, payload?: Record<string, unknown>, status = 200
   expect(response.statusCode, response.body).toBe(status)
   return response.json().data
 }
-async function approvedRental(partyId: string, special = false, wallet = false) {
+async function approvedRental(partyId: string, special = false, wallet = false, bankRefund = false) {
   const db = app.prisma
   const store = { id: 'store_hz_001', name: '测试门店', storeType: 'direct', ownerPartnerId: null }
   const vehicleId = 'vehicle_001'
@@ -90,6 +94,7 @@ async function approvedRental(partyId: string, special = false, wallet = false) 
   const order = await db.order.create({ data: {
     orderNo: number(), accountId: renterId, vehicleId, pickupStoreId: store.id, returnStoreId: store.id, specialOfferId: offer?.id,
     pickupTime: new Date(startedAt), returnTime: new Date(endedAt), status: 'completed', totalAmount: 100, actualAmount: 100,
+    ...(bankRefund ? { commissionFeeSnapshot: [rentFee] } : {}),
     contactName: '测试租客', contactPhone: '', commissionPlanId: planId, commissionPlanVersion: 1,
     attributionSnapshot: { rentalSource: { sourceType: 'partner' }, hostingPickup: { vehicleId, pickup: store, dropoff: store },
       rentalFulfillmentSegments: [{ vehicleId, partyId, startedAt, endedAt, sourceType: 'partner', role: 'vehicle_source', basisPoints: 3300 }] }
@@ -101,7 +106,7 @@ async function approvedRental(partyId: string, special = false, wallet = false) 
   } else await db.$transaction(tx => postRentalCommissionAtCompletion(tx, order.id))
   const allocation = await db.commissionAllocation.findFirstOrThrow({ where: { orderId: order.id, partyId } })
   expect(allocation.amountCents).toBe(33)
-  const payment = await db.payment.create({ data: { orderId: order.id, orderNo: order.orderNo, paymentNo: 'ON' + number(), paymentMethod: 'wechat', amount: 100, status: 'success', paidAt: new Date() } })
+  const payment = await db.payment.create({ data: { orderId: order.id, orderNo: order.orderNo, paymentNo: 'ON' + number(), paymentMethod: bankRefund ? 'bank_transfer' : 'wechat', amount: 100, status: 'success', paidAt: new Date() } })
   async function notice(amount: number) {
     const refund = await db.paymentRefund.create({ data: { refundNo: 'RF' + number(), paymentId: payment.id, paymentNo: payment.paymentNo,
       orderId: order.id, orderNo: order.orderNo, accountId: renterId, amount, commissionableAmount: amount, reviewedById: adminId,
@@ -112,17 +117,22 @@ async function approvedRental(partyId: string, special = false, wallet = false) 
   await api('/allocations/' + allocation.id + '/approve', {})
   return { order, allocation, notice }
 }
-async function rental(partyId: string, special = false, wallet = false) {
+async function rental(partyId: string, special = false, wallet = false, bankRefund = false) {
   const db = app.prisma
-  const { order, allocation, notice } = await approvedRental(partyId, special, wallet)
+  const { order, allocation, notice } = await approvedRental(partyId, special, wallet, bankRefund)
   const batch = await api(batches, { allocationIds: [allocation.id] })
   const path = batches + '/' + batch.id
-  const review = () => api(path + '/review', {})
+  let approval = batch
+  const review = async (expectedTotalCents = batch.totalCents) => {
+    approval = await api(path + '/review', { expectedTotalCents })
+    return approval
+  }
   const proof = await db.fileAsset.create({ data: { kind: 'commission-settlement-' + batch.id, url: '', path: 'test/fixture.pdf', filename: 'fixture.pdf', mimeType: 'application/pdf', size: 12, uploadedBy: adminId } })
   const pay = () => app.inject({ method: 'POST', url: prefix + path + '/pay', headers: { authorization }, payload: {
+    expectedTotalCents: approval.totalCents, expectedReviewedAt: approval.reviewedAt,
     paymentReference: 'TEST-' + number(), paymentProofAssetIds: wallet ? [] : [proof.id]
   } })
-  return { order, allocation, batch, path, review, pay, notice }
+  return { order, allocation, batch, path, review, pay, notice, proof }
 }
 
 it('普通、特惠租赁按每次净冲减登记，零额、重复和并发不多记，筛选合计覆盖全部分页', async () => {
@@ -168,17 +178,18 @@ it('草稿、已复核未付款均无追偿，付款与退款并发按分录锁�
   const partner = await bankPartner()
   const unpaid = await rental(partner.id)
   await (await unpaid.notice(50)).send()
-  await unpaid.review()
+  await unpaid.review(17)
   await (await unpaid.notice(50)).send()
   expect((await unpaid.pay()).statusCode).toBe(409)
-  expect(await api(unpaid.path)).toMatchObject({ status: 'approved', pendingRecoveryCents: 0, pendingRecoveries: [] })
+  expect(await api(unpaid.path)).toMatchObject({ status: 'no_payment_required', totalCents: 0, paidAt: null, pendingRecoveryCents: 0, pendingRecoveries: [] })
   const row = await rental(partner.id)
   await row.review()
   const event = await row.notice(100)
   const [paid] = await Promise.all([row.pay(), event.send()])
   expect([200, 409]).toContain(paid.statusCode)
   const detail = await api(row.path)
-  expect(detail.status).toBe(paid.statusCode === 200 ? 'paid' : 'approved')
+  expect(detail.status).toBe(paid.statusCode === 200 ? 'paid' : 'no_payment_required')
+  expect(detail.totalCents).toBe(paid.statusCode === 200 ? 33 : 0)
   expect(detail.pendingRecoveryCents).toBe(paid.statusCode === 200 ? 33 : 0)
   expect(detail.allocations[0].adjustmentCents).toBe(33)
 })
@@ -239,9 +250,9 @@ it('付款前冲减不追溯，付款后两笔并发退款仅追实际净付额'
   const batch = await api(batches, { allocationIds: [row.allocation.id] })
   expect(batch.totalCents).toBe(20)
   const path = batches + '/' + batch.id
-  await api(path + '/review', {})
+  const approved = await api(path + '/review', { expectedTotalCents: batch.totalCents })
   const proof = await app.prisma.fileAsset.create({ data: { kind: 'commission-settlement-' + batch.id, url: '', path: 'test/fixture.pdf', filename: 'fixture.pdf', mimeType: 'application/pdf', size: 12, uploadedBy: adminId } })
-  await api(path + '/pay', { paymentReference: 'TEST-' + number(), paymentProofAssetIds: [proof.id] })
+  await api(path + '/pay', { expectedTotalCents: approved.totalCents, expectedReviewedAt: approved.reviewedAt, paymentReference: 'TEST-' + number(), paymentProofAssetIds: [proof.id] })
   const a = await row.notice(30), b = await row.notice(30)
   await Promise.all([a.send(), b.send(), prior.send()])
   const detail = await api(path)
@@ -290,9 +301,9 @@ it('财务原账户退款审核成功才登记，各银行主体分别按本次�
   await db.commissionAllocation.updateMany({ where: { orderId: row.order.id, partyRole: 'platform' }, data: { amountCents: { decrement: 11 } } })
   const batch = await api(batches, { allocationIds: [other.id] })
   const path = batches + '/' + batch.id
-  await api(path + '/review', {})
+  const approved = await api(path + '/review', { expectedTotalCents: batch.totalCents })
   const proof = await db.fileAsset.create({ data: { kind: 'commission-settlement-' + batch.id, url: '', path: 'test/other.pdf', filename: 'other.pdf', mimeType: 'application/pdf', size: 12, uploadedBy: adminId } })
-  await api(path + '/pay', { paymentReference: 'TEST-' + number(), paymentProofAssetIds: [proof.id] })
+  await api(path + '/pay', { expectedTotalCents: approved.totalCents, expectedReviewedAt: approved.reviewedAt, paymentReference: 'TEST-' + number(), paymentProofAssetIds: [proof.id] })
   const payment = await db.payment.findFirstOrThrow({ where: { orderId: row.order.id } })
   await db.payment.update({ where: { id: payment.id }, data: { paymentMethod: 'bank_transfer' } })
   const fee = { id: 'rent', feeType: 'rental_fee', name: '租金', amountCents: 100, excludeFromCommission: false }
@@ -312,4 +323,280 @@ it('财务原账户退款审核成功才登记，各银行主体分别按本次�
   expect(await api(path)).toMatchObject({ pendingRecoveryCents: 5, pendingRecoveries: [{ partyId: partner.id, refundNo: refund.refundNo, amountCents: 5 }] })
   expect(await api(row.path)).toMatchObject({ pendingRecoveryCents: 16, pendingRecoveries: [{ partyId: row.allocation.partyId, refundNo: refund.refundNo, amountCents: 16 }] })
   expect(await db.commissionAdjustment.count({ where: { orderId: row.order.id, pendingRecoveryCents: { not: null } } })).toBe(2)
+})
+
+const rentFee = { id: 'rent', feeType: 'rental_fee', name: '租金', amountCents: 100, excludeFromCommission: false }
+
+it('未付批次对照：无退款时银行凭证仅可付款一次', async () => {
+  const row = await rental((await bankPartner()).id, false, false, true)
+  await row.review()
+  const paid = await row.pay()
+  expect(paid.statusCode, paid.body).toBe(200)
+  expect((await row.pay()).statusCode).toBe(409)
+  const detail = await api(row.path)
+  console.info('付款对照', detail.id, detail.partyId, detail.status, detail.totalCents, detail.reviewedAt, detail.paidAt)
+  expect(detail).toMatchObject({ status: 'paid', totalCents: 33, paidAt: expect.any(String), pendingRecoveryCents: 0,
+    allocations: [{ id: row.allocation.id, status: 'settled', settledAt: expect.any(String) }] })
+  expect(await app.prisma.adminAuditLog.count({ where: { targetId: row.batch.id, action: 'commission.settlement_batch.pay' } })).toBe(1)
+})
+
+for (const special of [false, true]) it.each([['draft', 50], ['draft', 100], ['approved', 50], ['approved', 100]] as const)(
+  (special ? '特惠' : '普通') + '未付批次 %s 退款 %i 分后不得付旧额，余额可结清', async (stage, cents) => {
+    const partner = await bankPartner()
+    const row = await rental(partner.id, special, false, true)
+    if (stage === 'approved') await row.review()
+    expect(await api(row.path)).toMatchObject({ status: stage, totalCents: 33, paidAt: null })
+    const db = app.prisma
+    const payment = await db.payment.findFirstOrThrow({ where: { orderId: row.order.id } })
+    const url = '/api/admin/v1/finance/refunds'
+    const created = await app.inject({ method: 'POST', url, headers: { authorization }, payload: {
+      paymentNo: payment.paymentNo, amount: cents / 100, reason: '合成未付批次退款', feeItems: [{ ...rentFee, amountCents: cents }], secondConfirmText: '确认创建退款单'
+    } })
+    expect(created.statusCode, created.body).toBe(200)
+    const refund = created.json().data
+    const reviewed = await app.inject({ method: 'PATCH', url: `${url}/${refund.id}/review`, headers: { authorization }, payload: {
+      action: 'approve', bankRefundReference: 'TEST-' + number(), secondConfirmText: '确认通过退款审核'
+    } })
+    expect(reviewed.statusCode, reviewed.body).toBe(200)
+    expect(reviewed.json().data.status).toBe('succeeded')
+    const net = cents === 50 ? 17 : 0
+    const allocation = await db.commissionAllocation.findUniqueOrThrow({ where: { id: row.allocation.id } })
+    const adjustments = await db.commissionAdjustment.findMany({ where: { allocationId: allocation.id } })
+    expect.soft(adjustments).toMatchObject([{ sourceReference: refund.id, amountCents: 33 - net, recoveryBatchId: null, pendingRecoveryCents: null }])
+    expect.soft(allocation.amountCents - allocation.adjustmentCents).toBe(net)
+    const changed = await api(row.path)
+    expect.soft(changed).toMatchObject({ statementNo: row.batch.statementNo, totalCents: net, paidAt: null, paymentReference: null,
+      allocations: [{ id: allocation.id, settlementBatchId: row.batch.id, adjustmentCents: 33 - net, settledAt: null }] })
+    const status = net ? 'draft' : 'no_payment_required'
+    expect(changed).toMatchObject({ status, reviewedAt: null, reviewedById: null, pendingRecoveryCents: 0, pendingRecoveries: [] })
+    const history = await db.adminAuditLog.findMany({ where: { targetId: row.batch.id, action: 'commission.settlement_batch.refund' } })
+    expect(history).toMatchObject([{ before: { status: stage, totalCents: 33, reviewedAt: stage === 'approved' ? expect.any(String) : null },
+      after: { status, totalCents: net, refundId: refund.id } }])
+    const phone = '139' + randomInt(10000000, 99999999)
+    const admin = await db.account.findUniqueOrThrow({ where: { id: adminId } })
+    const account = await db.account.create({ data: { phone, nickname: '合成合作方', userType: 'user', roles: [], passwordHash: admin.passwordHash } })
+    await db.cooperationPartnerAccountBinding.create({ data: { accountId: account.id, partnerId: partner.id, createdById: adminId, updatedById: adminId } })
+    // 合作方查询与平台管理员使用独立的合成客户端。
+    const token = await login(phone, special ? '192.0.2.31' : '192.0.2.30')
+    const mine = async (suffix: string) => {
+      const response = await app.inject({ url: '/api/v1/commission/my-settlement-batches' + suffix, headers: { authorization: token } })
+      expect(response.statusCode, response.body).toBe(200)
+      const data = response.json().data
+      expect(response.body).not.toMatch(/pendingRecover|settlementAccount|reviewedById|paymentProofAssetIds/)
+      return data
+    }
+    const summary = { id: row.batch.id, statementNo: row.batch.statementNo, status, totalCents: net, paidAt: null, paymentReference: null }
+    expect(await api(`${batches}?partyId=${partner.id}&status=${status}`)).toMatchObject({ total: 1, items: [summary], pendingRecoveryTotalCents: 0 })
+    expect(await mine(`?status=${status}&partyRole=vehicle_source`)).toMatchObject({ total: 1, items: [summary] })
+    expect(await mine('/' + row.batch.id)).toMatchObject({ ...summary, allocations: [{ id: allocation.id, adjustmentCents: 33 - net, settledAt: null }] })
+    for (const excluded of net ? ['approved', 'no_payment_required'] : ['draft', 'approved', 'paid']) {
+      expect((await api(`${batches}?partyId=${partner.id}&status=${excluded}`)).total).toBe(0)
+      expect((await mine(`?status=${excluded}`)).total).toBe(0)
+    }
+    if (!net) await api(row.path + '/review', { expectedTotalCents: 33 }, 409)
+    expect(await db.adminAuditLog.count({ where: { targetId: row.batch.id, action: 'commission.settlement_batch.review' } })).toBe(stage === 'approved' ? 1 : 0)
+    const old = await row.pay()
+    const retry = await row.pay()
+    const rebuild = await app.inject({ method: 'POST', url: prefix + batches, headers: { authorization }, payload: { allocationIds: [allocation.id] } })
+    const direct = await app.inject({ method: 'POST', url: `${prefix}/allocations/${allocation.id}/settle`, headers: { authorization }, payload: {} })
+    console.info('退款后', stage, cents, partner.id, allocation.status, allocation.settlementBatchId, allocation.settledAt, net,
+      ...[old, retry, rebuild, direct].map(r => [r.statusCode, r.json().message]))
+    expect.soft(old.statusCode).toBe(409)
+    expect.soft(retry.statusCode).toBe(409)
+    expect.soft(direct.statusCode).toBe(409)
+    expect.soft(rebuild.statusCode).toBe(409)
+    if (net) {
+      const approved = await row.review(net)
+      expect(approved).toMatchObject({ id: row.batch.id, status: 'approved', totalCents: net, reviewedAt: expect.any(String) })
+      const paidOnce = await row.pay()
+      expect(paidOnce.statusCode, paidOnce.body).toBe(200)
+      expect((await row.pay()).statusCode).toBe(409)
+      expect(await db.adminAuditLog.count({ where: { targetId: row.batch.id, action: 'commission.settlement_batch.review' } })).toBe(stage === 'approved' ? 2 : 1)
+    }
+    const detail = await api(row.path)
+    expect(await mine('/' + row.batch.id)).toMatchObject({ id: row.batch.id, status: detail.status, totalCents: detail.totalCents, paidAt: detail.paidAt })
+    const list = await api(`${batches}?partyId=${partner.id}`)
+    const records = await db.commissionSettlementBatch.findMany({ where: { partyId: partner.id } })
+    const paid = records.filter(item => item.status === 'paid')
+    const active = records.filter(item => ['draft', 'approved'].includes(item.status))
+    const audit = await db.adminAuditLog.count({ where: { targetId: { in: records.map(item => item.id) }, action: 'commission.settlement_batch.pay' } })
+    console.info('批次汇总', stage, cents, detail.status, detail.totalCents, detail.paidAt, list.pendingRecoveryTotalCents, audit, list.items[0]._count)
+    expect.soft(detail).toMatchObject({ paidAt: net ? expect.any(String) : null, paymentReference: net ? expect.any(String) : null, pendingRecoveryCents: 0, pendingRecoveries: [] })
+    expect.soft(list.pendingRecoveryTotalCents).toBe(0)
+    expect.soft(list.items.find((item: { id: string }) => item.id === row.batch.id)).toMatchObject({ totalCents: detail.totalCents, pendingRecoveryCents: 0 })
+    expect.soft(audit).toBe(paid.length)
+    expect.soft(paid.map(item => item.totalCents)).toEqual(net ? [net] : [])
+    expect.soft(active.reduce((sum, item) => sum + item.totalCents, 0), '结清后不应残留原额待付批次').toBe(0)
+  })
+
+it('同批普通和特惠并发退款、重复通知后仅重审净额，零额分录不记付款', async () => {
+  const partner = await bankPartner()
+  const a = await approvedRental(partner.id)
+  const b = await approvedRental(partner.id, true)
+  const batch = await api(batches, { allocationIds: [a.allocation.id, b.allocation.id] })
+  const path = batches + '/' + batch.id
+  expect(batch.totalCents).toBe(66)
+  const original = await api(path + '/review', { expectedTotalCents: 66 })
+  const first = await a.notice(100), second = await b.notice(50)
+  await Promise.all([first.send(), second.send()])
+  const detail = await api(path)
+  expect(detail).toMatchObject({ status: 'draft', totalCents: 17, paidAt: null, reviewedAt: null, pendingRecoveryCents: 0 })
+  expect(detail.allocations).toHaveLength(2)
+  const list = await api(`${batches}?partyId=${partner.id}`)
+  expect(list).toMatchObject({ total: 1, pendingRecoveryTotalCents: 0, items: [{ totalCents: 17, status: 'draft', _count: { allocations: 2 } }] })
+  await api(path + '/pay', { expectedTotalCents: 66, expectedReviewedAt: original.reviewedAt, paymentReference: 'TEST-' + number() }, 409)
+  const approved = await api(path + '/review', { expectedTotalCents: 17 })
+  await Promise.all([first.send(), second.send()])
+  expect(await api(path)).toMatchObject({ status: 'approved', totalCents: 17 })
+  const db = app.prisma
+  expect(await db.commissionAdjustment.count({ where: { allocationId: { in: [a.allocation.id, b.allocation.id] } } })).toBe(2)
+  const proof = await db.fileAsset.create({ data: { kind: 'commission-settlement-' + batch.id, url: '', path: 'test/fixture.pdf', filename: 'fixture.pdf', mimeType: 'application/pdf', size: 12, uploadedBy: adminId } })
+  const payload = { expectedTotalCents: 17, expectedReviewedAt: approved.reviewedAt, paymentReference: 'TEST-' + number(), paymentProofAssetIds: [proof.id] }
+  const paid = await api(path + '/pay', payload)
+  await api(path + '/pay', payload, 409)
+  expect(paid).toMatchObject({ status: 'paid', totalCents: 17 })
+  expect(paid.allocations).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: a.allocation.id, adjustmentCents: 33, settledAt: null }),
+    expect.objectContaining({ id: b.allocation.id, adjustmentCents: 16, status: 'settled', settledAt: paid.paidAt })
+  ]))
+})
+
+it('部分退款和付款竞态只允许旧额先付后追偿或退款先行后重审', async () => {
+  const row = await rental((await bankPartner()).id, true)
+  await row.review()
+  const event = await row.notice(50)
+  const [result] = await Promise.all([row.pay(), event.send()])
+  expect([200, 409]).toContain(result.statusCode)
+  const paidFirst = result.statusCode === 200
+  const detail = await api(row.path)
+  expect(detail).toMatchObject({ status: paidFirst ? 'paid' : 'draft', totalCents: paidFirst ? 33 : 17,
+    pendingRecoveryCents: paidFirst ? 16 : 0, allocations: [{ adjustmentCents: 16 }] })
+  if (!paidFirst) {
+    await row.review(17)
+    expect((await row.pay()).statusCode).toBe(200)
+  }
+  expect((await row.pay()).statusCode).toBe(409)
+  expect(await app.prisma.adminAuditLog.count({ where: { targetId: row.batch.id, action: 'commission.settlement_batch.pay' } })).toBe(1)
+})
+
+it('未付已复核批次的零分冲减不撤销审批，重复成功通知不二次扣减', async () => {
+  const row = await rental((await bankPartner()).id)
+  const approved = await row.review()
+  const tiny = await row.notice(1)
+  await tiny.send('PROCESSING')
+  await tiny.send()
+  await tiny.send()
+  expect(await api(row.path)).toMatchObject({ totalCents: 33, status: 'approved', reviewedAt: approved.reviewedAt,
+    allocations: [{ adjustmentCents: 0 }], pendingRecoveryCents: 0 })
+  expect(await app.prisma.commissionAdjustment.count({ where: { allocationId: row.allocation.id, sourceReference: tiny.refund.id } })).toBe(1)
+  expect((await row.pay()).statusCode).toBe(200)
+})
+
+const conflictMessage = '结算单状态或金额已变化，请刷新后核对'
+function batchWrite(path: string, payload: Record<string, unknown>) {
+  return app.inject({ method: 'POST', url: prefix + path, headers: { authorization }, payload })
+}
+function uploadProof(path: string) {
+  const boundary = 'commission-proof-test'
+  return app.inject({ method: 'POST', url: prefix + path + '/payment-proofs',
+    headers: { authorization, 'content-type': `multipart/form-data; boundary=${boundary}` },
+    payload: Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="proof.png"\r\nContent-Type: image/png\r\n\r\n`),
+      Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'), Buffer.from(`\r\n--${boundary}--\r\n`)]) })
+}
+async function writeSnapshot(id: string) {
+  const db = app.prisma
+  return {
+    batch: await db.commissionSettlementBatch.findUniqueOrThrow({ where: { id }, include: { allocations: true } }),
+    audits: await db.adminAuditLog.count({ where: { targetId: id } }),
+    assets: await db.fileAsset.count({ where: { kind: 'commission-settlement-' + id } }),
+    keys: memoryOss.keys()
+  }
+}
+it('所见净额由33变17，旧复核和缺参均不产生审批', async () => {
+  const row = await rental((await bankPartner()).id)
+  await (await row.notice(50)).send()
+  const before = await writeSnapshot(row.batch.id)
+  for (const body of [{ expectedTotalCents: 33 }, {}]) {
+    const response = await batchWrite(row.path + '/review', body)
+    expect(response.statusCode).toBe(409)
+    expect(response.json().message).toBe(conflictMessage)
+    expect(await writeSnapshot(row.batch.id)).toEqual(before)
+  }
+  const accepted = await row.review(17)
+  expect(accepted).toMatchObject({ totalCents: 17, status: 'approved' })
+  const approved = await writeSnapshot(row.batch.id)
+  expect((await batchWrite(row.path + '/review', { expectedTotalCents: 17 })).statusCode).toBe(409)
+  expect(await writeSnapshot(row.batch.id)).toEqual(approved)
+})
+it('所见净额与审批版本必须同时匹配，原样重放旧付款无副作用', async () => {
+  const row = await rental((await bankPartner()).id, true)
+  const old = await row.review()
+  const payment = { paymentReference: 'TEST-' + number(), paymentProofAssetIds: [row.proof.id] }
+  const stale = { ...payment, expectedTotalCents: 33, expectedReviewedAt: old.reviewedAt }
+  const pay = (body: Record<string, unknown>) => batchWrite(row.path + '/pay', body)
+  await (await row.notice(50)).send()
+  expect((await pay(stale)).statusCode).toBe(409)
+  const current = await row.review(17)
+  const fresh = { ...payment, expectedTotalCents: 17, expectedReviewedAt: current.reviewedAt }
+  const before = await writeSnapshot(row.batch.id)
+  expect(current.reviewedAt).not.toBe(old.reviewedAt)
+  for (const body of [stale, { ...fresh, expectedReviewedAt: old.reviewedAt }, { ...fresh, expectedTotalCents: 33 },
+    payment, { ...payment, expectedTotalCents: 17 }, { ...payment, expectedReviewedAt: current.reviewedAt }]) {
+    const response = await pay(body)
+    expect(response.statusCode, response.body).toBe(409)
+    expect(response.json().message).toBe(conflictMessage)
+    expect(await writeSnapshot(row.batch.id)).toEqual(before)
+  }
+  expect((await Promise.all([pay(fresh), pay(fresh)])).map(r => r.statusCode).sort()).toEqual([200, 409])
+  expect(await api(row.path)).toMatchObject({ status: 'paid', totalCents: 17 })
+  expect(await app.prisma.adminAuditLog.count({ where: { targetId: row.batch.id, action: 'commission.settlement_batch.pay' } })).toBe(1)
+})
+it.each([50, 100])('所见净额在凭证上传中因退款 %i 变化，回收本次对象且不落资产', async amount => {
+  const row = await rental((await bankPartner()).id)
+  await row.review()
+  expect((await uploadProof(row.path)).statusCode).toBe(200)
+  const existing = await writeSnapshot(row.batch.id)
+  const refund = await row.notice(amount)
+  let afterRefund: Awaited<ReturnType<typeof writeSnapshot>> | undefined
+  const put = memoryOss.put.bind(memoryOss)
+  const spy = vi.spyOn(memoryOss, 'put').mockImplementationOnce(async (...args) => {
+    const result = await put(...args)
+    await refund.send()
+    if (amount === 50) await row.review(17)
+    afterRefund = await writeSnapshot(row.batch.id)
+    return result
+  })
+  try {
+    const response = await uploadProof(row.path)
+    expect(response.statusCode, response.body).toBe(409)
+    expect(response.json().message).toBe(conflictMessage)
+  } finally { spy.mockRestore() }
+  const after = await writeSnapshot(row.batch.id)
+  expect(afterRefund).toBeDefined()
+  expect(after).toEqual({ ...afterRefund, keys: existing.keys })
+  expect(after).toMatchObject({ assets: existing.assets, keys: existing.keys, batch: { status: amount === 50 ? 'approved' : 'no_payment_required', paidAt: null } })
+  if (amount === 100) {
+    expect((await uploadProof(row.path)).statusCode).toBe(409)
+    expect(await writeSnapshot(row.batch.id)).toEqual(after)
+  }
+})
+
+it('旧客户端无快照的付款请求在退款重审后也必须拒绝', async () => {
+  const row = await rental((await bankPartner()).id)
+  await row.review()
+  const legacy = { paymentReference: 'TEST-' + number(), paymentProofAssetIds: [row.proof.id] }
+  await (await row.notice(50)).send()
+  await row.review(17)
+  const before = await writeSnapshot(row.batch.id)
+  const response = await batchWrite(row.path + '/pay', legacy)
+  expect(response.statusCode, response.body).toBe(409)
+  expect(response.json().message).toBe(conflictMessage)
+  expect(await writeSnapshot(row.batch.id)).toEqual(before)
+})
+
+it('草稿不可上传付款凭证', async () => {
+  const row = await rental((await bankPartner()).id)
+  const before = await writeSnapshot(row.batch.id)
+  expect((await uploadProof(row.path)).statusCode).toBe(409)
+  expect(await writeSnapshot(row.batch.id)).toEqual(before)
 })

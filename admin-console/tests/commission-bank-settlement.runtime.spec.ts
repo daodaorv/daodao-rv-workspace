@@ -10,7 +10,7 @@ let app: App, state: any
 const flush = async () => { await nextTick(); await Promise.resolve(); await nextTick() }
 const writes = () => api.request.mock.calls.filter(([, init]) => init?.method)
 const allocation = (id: string, settlementMethod: string, partyRole = 'user') => ({ id, partyId: id, partyRole, settlementMethod, partyName: id, orderId: 'o1', orderNo: 'ORDER1', basisCents: 10000, basisPoints: 1000, amountCents: 1000, adjustmentCents: 0, payableCents: 1000, excludedCents: 0, excludedItems: [], status: 'approved', createdAt: '2026-10-17' })
-const batch = (id = 'b1', status = 'approved') => ({ id, statementNo: id, partyId: 'p1', partyRole: 'partner', totalCents: 1000, status, allocations: [], createdById: 'admin', createdAt: '2026-10-17', updatedAt: '2026-10-17' })
+const batch = (id = 'b1', status = 'approved') => ({ id, statementNo: id, partyId: 'p1', partyRole: 'partner', totalCents: 1000, status, reviewedAt: status === 'approved' ? '2026-10-17T08:30:00.123Z' : null, allocations: [], createdById: 'admin', createdAt: '2026-10-17', updatedAt: '2026-10-17' })
 async function mountPage() {
   const { default: Page } = await import('@/modules/cooperation/CommissionSettlementBatchesPage.vue')
   const host = document.createElement('div'); document.body.append(host)
@@ -48,7 +48,7 @@ it('付款提交仅一次，正确发送银行流水与凭证且失败后可以�
   api.request.mockImplementation((_path: string, init?: RequestInit) => init?.method ? new Promise((_resolve, fail) => { reject = fail }) : Promise.resolve({ items: [], total: 0 }))
   const pending = state.paySelected(); void state.paySelected()
   expect(writes()).toHaveLength(1)
-  expect(JSON.parse(writes()[0][1].body)).toEqual({ paymentReference: 'BANK-001', paymentProofAssetIds: ['proof1'] })
+  expect(JSON.parse(writes()[0][1].body)).toEqual({ paymentReference: 'BANK-001', paymentProofAssetIds: ['proof1'], expectedTotalCents: 1000, expectedReviewedAt: '2026-10-17T08:30:00.123Z' })
   reject(new Error('银行流水已登记')); await pending
   expect(state.paymentBusy).toBe(false); expect(state.error).toBe('银行流水已登记')
   expect(state.proofIds).toEqual(['proof1']); expect(state.visible).toBe(true)
