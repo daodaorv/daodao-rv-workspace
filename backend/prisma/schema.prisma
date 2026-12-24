@@ -3460,6 +3460,7 @@ model VehicleAcceptanceSignature {
 }
 
 model FileAsset {
+  serviceRefundReceipt ServiceRefundReceipt?
   acceptancePhotoEvidence AcceptancePhotoEvidence?
   id              String               @id @default(cuid())
   kind            String
@@ -4291,7 +4292,27 @@ model SettlementBatch {
   @@index([batchType, status, createdAt])
 }
 
+model ServiceRefundReceipt {
+  id String @id
+  workOrderId String
+  workOrder ServiceWorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  refundId String @db.VarChar(120)
+  refundCents Int
+  bankReference String @unique @db.VarChar(120)
+  assetId String @unique
+  asset FileAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  digest String @unique @db.Char(64)
+  recordedById String
+  recordedAt DateTime @default(now())
+  verifiedById String?
+  verifiedAt DateTime?
+  pendingRecoveryCents Int @default(0)
+
+  @@unique([workOrderId, refundId])
+}
+
 model ServiceWorkOrder {
+  refundReceipts ServiceRefundReceipt[]
   id                       String                    @id @default(cuid())
   workOrderNo              String                    @unique
   serviceType              String

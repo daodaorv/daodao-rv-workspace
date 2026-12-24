@@ -1,3 +1,12 @@
+## 2026-12-24 · 工单客户银行退款回单
+
+仅电脑管理端，沿用分润开关。平台权限 finance.service_refunds.record 负责录入，finance.service_refunds.verify 负责核验，任一可读。均需显式授予，必须由另一名有核验专权的财务核验，双权也禁止自核（403）。相对路径 /api/admin/v1/finance/service-refund-receipts 下提供下列操作。
+
+- GET ?workOrderNo= 按完整工单号读取已完成工单的已有冲减，返回 workOrderId、workOrderNo、refundId、refundCents 和可空 receipt。回单含 id、bankReference、status、recordedByMe、recordedAt、verifiedAt、pendingRecoveryCents。recordedByMe 由服务端按当前认证账号和录入账号逐笔计算，仅有核验权、待核验且该值为 false 时可核验。空表示未录入，pending 待核验，verified 已核验。
+- POST /:workOrderId 以 multipart 同时提交内部退款号 refundId、客户退款总分 refundCents、银行退款流水 bankReference 和 file。仅 JPEG 或 PNG 原图，最大 5 MiB。回单与私有资产一次绑定。GET /:id/content 鉴权读取，不缓存。
+- POST /:id/verify 提交 workOrderId、refundId、refundCents、bankReference 确认所见快照。两次写入均返回回单。相同核验重放返回原结果。参数不匹配 400，无专权 403，工单或回单不存在 404，重复录入、核验快照冲突或时序不明 409，暂停并刷新核对。禁止自动重试。
+- 分润原批明细 refundId 保留内部号，refundNo 显示银行退款流水，amountCents 是该分录实际冲减分值。按原筛选范围在分页前汇总。人工调整和仅上传均不登记待追偿。
+
 ## 2026-12-24 · 销售退款和服务工单冲减
 
 - 销售成功退款有原批银行付款凭证及付款审计时，逐分录、逐退款号仅登记本次正额实际冲减为待追偿。保留已付原批，财务总计按筛选结果在分页前计算，不扣款、不记已追回。

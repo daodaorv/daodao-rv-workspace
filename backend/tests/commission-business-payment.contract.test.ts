@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { memoryOss } from './fixtures/oss-config-mock.js'
 import { createApp } from '../src/app.js'
 
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
@@ -9,6 +10,7 @@ const prefix = '/api/admin/v1/commission'
 const batches = `${prefix}/settlement-batches`
 const planIds: string[] = [], batchIds: string[] = []
 const sales: string[] = [], vehicles: string[] = []
+const earlierOrders: { workOrderId: string; directoryId: string; packageId: string }[] = []
 let workOrderId = '', directoryId = '', packageId = ''
 
 async function login(phone: string) {
@@ -35,7 +37,11 @@ afterAll(async () => { vi.unstubAllEnvs(); await app?.close() })
 afterEach(async () => {
   try {
     if (adminId) await app.prisma.$transaction(async tx => {
-      await tx.commissionAdjustment.deleteMany({ where: { orderId: { in: [...sales, workOrderId].filter(Boolean) } } })
+      const ids = [...earlierOrders.map(row => row.workOrderId), workOrderId].filter(Boolean)
+      const receipts = await tx.serviceRefundReceipt.findMany({ where: { workOrderId: { in: ids } } })
+      await tx.serviceRefundReceipt.deleteMany({ where: { workOrderId: { in: ids } } })
+      await tx.fileAsset.deleteMany({ where: { id: { in: receipts.map(row => row.assetId) } } })
+      await tx.commissionAdjustment.deleteMany({ where: { orderId: { in: [...sales, ...ids] } } })
       await tx.commissionAllocation.deleteMany({ where: { planId: { in: planIds } } })
       await tx.commissionSettlementBatch.deleteMany({ where: { id: { in: batchIds } } })
       await tx.fileAsset.deleteMany({ where: { kind: { in: batchIds.map(id => 'commission-settlement-' + id) } } })
@@ -44,6 +50,12 @@ afterEach(async () => {
         await tx.salesTransactionOrder.deleteMany({ where: { id: { in: sales } } })
       }
       await tx.vehicle.deleteMany({ where: { id: { in: vehicles } } })
+      for (const item of earlierOrders) {
+        await tx.supplierSettlement.deleteMany({ where: { sourceId: item.workOrderId } })
+        await tx.serviceWorkOrder.delete({ where: { id: item.workOrderId } })
+        await tx.serviceExecutorDirectory.delete({ where: { id: item.directoryId } })
+        await tx.servicePackage.delete({ where: { id: item.packageId } })
+      }
       if (workOrderId) {
         await tx.supplierSettlement.deleteMany({ where: { sourceId: workOrderId } })
         await tx.serviceWorkOrder.delete({ where: { id: workOrderId } })
@@ -54,6 +66,9 @@ afterEach(async () => {
       await tx.commissionPlan.deleteMany({ where: { id: { in: planIds } } })
     })
   } finally {
+    earlierOrders.length = 0
+    memoryOss.clear()
+    expect(memoryOss.keys()).toEqual([])
     sales.length = vehicles.length = 0
     workOrderId = directoryId = packageId = ''
     planIds.length = batchIds.length = 0
@@ -88,6 +103,7 @@ let serviceDay = 0
 let executorToken: string | undefined
 async function service(amount = 1000, executorFee = amount === 1000 ? 6000 : 0) {
   const db = app.prisma
+  if (workOrderId) earlierOrders.push({ workOrderId, directoryId, packageId })
   const date = '2097-08-' + String(++serviceDay).padStart(2, '0')
   const executor = executorToken ??= await login('13700000000')
   const storeId = 'store_hz_001'
@@ -179,11 +195,11 @@ it.each(['used_vehicle_sale', 'service'])('%s 正常计提的合作方经审批�
   expect(audit).toBe(1)
 })
 
-async function request(url: string, payload?: Record<string, unknown>) {
-  const response = await app.inject({ method: payload ? 'POST' : 'GET', url, headers: { authorization }, payload })
+async function request(url: string, payload?: Record<string, unknown>, token = authorization) {
+  const response = await app.inject({ method: payload ? 'POST' : 'GET', url, headers: { authorization: token }, payload })
   const { data, message } = response.json()
   console.info('请求', url, response.statusCode, message, data?.created)
-  return { code: response.statusCode, data }
+  return { code: response.statusCode, data, message }
 }
 
 for (const business of ['used_vehicle_sale', 'service']) {
@@ -428,3 +444,179 @@ for (const mode of ['全额虚报', '分次越界', '并发越界', '合法边�
     expect(await db.commissionAllocation.findUniqueOrThrow({ where: { id: entry.id } })).toMatchObject({ adjustmentCents: 33, settledAt: null })
   })
 }
+
+const receiptApi = '/api/admin/v1/finance/service-refund-receipts'
+async function withReceiptPermissions(run: (grant: (...actions: string[]) => Promise<void>, verifier: string, verifierId: string) => Promise<void>) {
+  const roles = app.prisma.adminRolePermission
+  const where = { roleCode: 'pc_admin' }
+  const original = await roles.findUniqueOrThrow({ where })
+  const grant = async (...actions: string[]) => {
+    await roles.update({ where, data: { permissions: [...original.permissions as string[], ...actions.map(a => `finance.service_refunds.${a}`)] } })
+  }
+  const recorder = await app.prisma.account.findUniqueOrThrow({ where: { id: adminId } })
+  const other = await app.prisma.account.create({ data: {
+    phone: '13988572381', nickname: '合成核验财务', userType: 'staff', staffScope: 'headquarters', status: 'active',
+    passwordHash: recorder.passwordHash, roles: recorder.roles as { code: string; name: string; type: string }[]
+  } })
+  try { await run(grant, await login(other.phone!), other.id) } finally {
+    await grant()
+    await app.prisma.session.deleteMany({ where: { accountId: other.id } })
+    await app.prisma.account.delete({ where: { id: other.id } })
+  }
+}
+
+const receiptImage = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO0BzZkAAAAASUVORK5CYII=', 'base64')
+async function receiptBatch(paid: boolean) {
+  const proofMarker = randomUUID()
+  const id = await service(100)
+  const { workOrderNo } = await app.prisma.serviceWorkOrder.findUniqueOrThrow({ where: { id } })
+  const line = await app.prisma.commissionAllocation.findFirstOrThrow({ where: { orderId: id, partyRole: 'partner' } })
+  await post(`${prefix}/allocations/${line.id}/approve`)
+  const batch = await post(batches, { allocationIds: [line.id] })
+  batchIds.push(batch.id)
+  const url = `${batches}/${batch.id}`
+  const pay = async (expectedTotalCents: number) => {
+    const snapshot = await post(url + '/review', { expectedTotalCents })
+    const proof = await app.inject({ method: 'POST', url: url + '/payment-proofs', headers: { authorization, 'content-type': 'multipart/form-data; boundary=proof' },
+      payload: Buffer.concat([Buffer.from('--proof\r\nContent-Disposition: form-data; name="file"; filename="proof.png"\r\nContent-Type: image/png\r\n\r\n'), receiptImage, Buffer.from(proofMarker + '\r\n--proof--\r\n')]) })
+    expect(proof.statusCode, proof.body).toBe(200)
+    await post(url + '/pay', { expectedTotalCents, expectedReviewedAt: snapshot.reviewedAt, paymentReference: randomUUID(), paymentProofAssetIds: [proof.json().data.id] })
+  }
+  if (paid) await pay(33)
+  const adjust = async (refundCents: number) => {
+    const refundId = randomUUID()
+    await post(`/api/admin/v1/service-work-orders/${id}/commission-refund-adjustment`, { refundId, refundCents, reason: '合成客户银行退款' })
+    return { workOrderId: id, refundId, refundCents, bankReference: randomUUID() }
+  }
+  return { id, line, batch, url, pay, adjust, proofMarker, list: `${receiptApi}?workOrderNo=${workOrderNo}` }
+}
+
+type RefundInput = Awaited<ReturnType<Awaited<ReturnType<typeof receiptBatch>>['adjust']>>
+function recordReceipt(input: RefundInput, marker = randomUUID(), field = 'file', filename = 'receipt.png') {
+  const { workOrderId, ...fields } = input
+  const parts = Object.entries(fields).map(([key, value]) => `--test\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`).join('')
+  return app.inject({ method: 'POST', url: `${receiptApi}/${workOrderId}`, headers: { authorization, 'content-type': 'multipart/form-data; boundary=test' },
+    payload: Buffer.concat([Buffer.from(`${parts}--test\r\nContent-Disposition: form-data; name="${field}"; filename="${filename}"\r\nContent-Type: image/png\r\n\r\n`),
+      receiptImage, Buffer.from(`${marker}\r\n--test--\r\n`)]) })
+}
+async function recordOk(input: RefundInput, marker = randomUUID()) {
+  const res = await recordReceipt(input, marker)
+  expect(res.statusCode, res.body).toBe(200)
+  expect(res.json().data).toMatchObject({ status: 'pending', recordedByMe: true, verifiedAt: null, pendingRecoveryCents: 0 })
+  return res.json().data.id as string
+}
+
+it('工单客户回单须专权，双权本人不得核验，分次并发只补一次且跨批汇总', async () => {
+  const { db, partner } = await setupPlan('service', 3300)
+  const first = await receiptBatch(true)
+  const a = await first.adjust(50)
+  const b = await first.adjust(50)
+  expect((await request(first.list)).code).toBe(403)
+  expect((await recordReceipt(a)).statusCode).toBe(403)
+  await withReceiptPermissions(async (grant, verifier, verifierId) => {
+    await grant('record')
+    expect((await request(first.list)).data).toHaveLength(2)
+    expect((await recordReceipt({ ...a, refundCents: 16 })).statusCode).toBe(400)
+    expect((await recordReceipt(a, randomUUID(), 'paymentProofAssetIds')).statusCode).toBe(400)
+    const marker = randomUUID()
+    expect((await recordReceipt(a, first.proofMarker)).statusCode).toBe(409)
+    expect((await recordReceipt({ ...a, bankReference: (await request(first.url)).data.paymentReference })).statusCode).toBe(409)
+    const id = await recordOk(a, marker)
+    const stored = await db.serviceRefundReceipt.findUniqueOrThrow({ where: { id }, include: { asset: true } })
+    expect(memoryOss.object(stored.asset.objectKey!)?.acl).toBe('private')
+    expect((await app.inject({ url: '/api/v1/media-assets/' + stored.assetId + '/content', headers: { authorization } })).statusCode).toBe(403)
+    const verify = `${receiptApi}/${id}/verify`
+    expect((await request(verify, a)).code).toBe(403)
+    expect((await request(first.url)).data.pendingRecoveries).toEqual([])
+    await grant('verify')
+    expect((await recordReceipt(b)).statusCode).toBe(403)
+    const image = await app.inject({ url: `${receiptApi}/${id}/content`, headers: { authorization } })
+    expect(image.statusCode).toBe(200)
+    expect(image.headers['cache-control']).toContain('no-store')
+    await grant('record', 'verify')
+    const self = await request(verify, a, await login('13900000000'))
+    expect(self.code).toBe(403)
+    expect(self.message).toBe('不能核验本人录入的回单，请由另一名有核验权限的财务人员核验')
+    expect((await request(first.list)).data.find((item: RefundInput) => item.refundId === a.refundId).receipt.recordedByMe).toBe(true)
+    expect((await request(first.list, undefined, verifier)).data.find((item: RefundInput) => item.refundId === a.refundId).receipt.recordedByMe).toBe(false)
+    await grant('record')
+    expect((await request(verify, a, verifier)).code).toBe(403)
+    expect(await db.serviceRefundReceipt.findUniqueOrThrow({ where: { id } })).toMatchObject({ verifiedById: null, verifiedAt: null, pendingRecoveryCents: 0 })
+    expect(await db.adminAuditLog.count({ where: { targetId: id } })).toBe(1)
+    await grant('record', 'verify')
+    for (const wrong of [{ refundId: b.refundId }, { refundCents: 40 }, { bankReference: b.bankReference }, { workOrderId: 'other' }]) {
+      expect((await request(verify, { ...a, ...wrong }, verifier)).code).toBe(409)
+    }
+    const results = await Promise.all([request(verify, a, verifier), request(verify, a, verifier)])
+    for (const response of results) expect(response.data).toMatchObject({ status: 'verified', recordedByMe: false, pendingRecoveryCents: 16 })
+    expect((await request(verify, a)).code).toBe(403)
+    expect((await request(verify, a, verifier)).data.pendingRecoveryCents).toBe(16)
+    expect((await request(first.url)).data.pendingRecoveries).toHaveLength(1)
+    const logs = await db.adminAuditLog.findMany({ where: { targetType: 'service_refund_receipt', targetId: id } })
+    expect(logs.map(row => row.action).sort()).toEqual(['service_refund_receipt.record', 'service_refund_receipt.verify'])
+    expect(logs.find(row => row.action.endsWith('.record'))?.actorId).toBe(adminId)
+    expect(logs.find(row => row.action.endsWith('.verify'))?.actorId).toBe(verifierId)
+    expect(await db.serviceRefundReceipt.findUniqueOrThrow({ where: { id } })).toMatchObject({ recordedById: adminId, verifiedById: verifierId, recordedAt: expect.any(Date), verifiedAt: expect.any(Date) })
+    const bid = await recordOk(b)
+    expect(await post(`${receiptApi}/${bid}/verify`, b, verifier)).toMatchObject({ pendingRecoveryCents: 17 })
+    const detail = (await request(first.url)).data
+    expect(detail).toMatchObject({ totalCents: 33, status: 'paid', pendingRecoveryCents: 33 })
+    expect(detail.pendingRecoveries).toContainEqual(expect.objectContaining({ refundId: a.refundId, refundNo: a.bankReference, amountCents: 16, allocationId: first.line.id }))
+    expect(await db.commissionAdjustment.count({ where: { allocationId: first.line.id } })).toBe(2)
+    expect((await db.commissionAllocation.findUniqueOrThrow({ where: { id: first.line.id } })).adjustmentCents).toBe(33)
+    const second = await receiptBatch(true)
+    const c = await second.adjust(100)
+    expect((await recordReceipt({ ...c, refundId: a.refundId })).statusCode).toBe(400)
+    expect((await recordReceipt({ ...c, bankReference: a.bankReference })).statusCode).toBe(409)
+    expect((await recordReceipt(c, marker, 'file', 'renamed.png')).statusCode).toBe(409)
+    const attempts = await Promise.all([recordReceipt(c), recordReceipt(c)])
+    expect(attempts.map(r => r.statusCode).sort()).toEqual([200, 409])
+    const cid = attempts.find(r => r.statusCode === 200)!.json().data.id
+    await post(`${receiptApi}/${cid}/verify`, c, verifier)
+    expect(memoryOss.keys().filter(key => key.startsWith('private/finance/') && key.includes('/evidence/'))).toHaveLength(3)
+    const filter = `${batches}?partyId=${partner.id}&status=paid&pageSize=1`
+    for (const page of [1, 2, 3]) expect((await request(`${filter}&page=${page}`)).data).toMatchObject({ total: 2, pendingRecoveryTotalCents: 66 })
+    expect((await request(filter + '&to=2000-01-01')).data.pendingRecoveryTotalCents).toBe(0)
+    await grant()
+    expect((await app.inject({ url: `${receiptApi}/${id}/content`, headers: { authorization } })).statusCode).toBe(403)
+  })
+})
+
+it.each(['未付', '先冲后净付', '零额', '付款审计冲突', '同毫秒冲突'])('工单客户回单%s不追偿', async mode => {
+  const { db } = await setupPlan('service', 3300)
+  const row = await receiptBatch(mode.endsWith('冲突') || mode === '零额')
+  const input = await row.adjust(mode === '零额' ? 1 : 50)
+  if (mode === '先冲后净付') await row.pay(17)
+  if (mode === '同毫秒冲突') {
+    const adjustment = await db.commissionAdjustment.findFirstOrThrow({ where: { allocationId: row.line.id } })
+    await db.adminAuditLog.updateMany({ where: { targetId: row.batch.id, action: 'commission.settlement_batch.pay' }, data: { createdAt: adjustment.createdAt } })
+  }
+  if (mode === '付款审计冲突') await db.adminAuditLog.updateMany({ where: { targetId: row.batch.id, action: 'commission.settlement_batch.pay' }, data: { after: {} } })
+  await withReceiptPermissions(async (grant, verifier) => {
+    await grant('record', 'verify')
+    const id = await recordOk(input)
+    const result = await request(`${receiptApi}/${id}/verify`, input, verifier)
+    if (mode.endsWith('冲突')) {
+      expect(result.code).toBe(409)
+      expect((await request(row.list)).data[0].receipt.status).toBe('pending')
+    } else expect(result.data).toMatchObject({ status: 'verified', pendingRecoveryCents: 0 })
+    expect((await request(row.url)).data.pendingRecoveries).toEqual([])
+  })
+})
+
+it('同一工单先冲后按净额付款再冲，逆序核验仅补付款后的实际冲减', async () => {
+  await setupPlan('service', 3300)
+  const row = await receiptBatch(false)
+  const early = await row.adjust(50)
+  await row.pay(17)
+  const later = await row.adjust(50)
+  await withReceiptPermissions(async (grant, verifier) => {
+    await grant('record', 'verify')
+    for (const [input, expected] of [[later, 17], [early, 0]] as const) {
+      const id = await recordOk(input)
+      expect(await post(`${receiptApi}/${id}/verify`, input, verifier)).toMatchObject({ status: 'verified', pendingRecoveryCents: expected })
+    }
+    expect((await request(row.url)).data).toMatchObject({ totalCents: 17, pendingRecoveryCents: 17,
+      pendingRecoveries: [{ refundId: later.refundId, amountCents: 17 }] })
+  })
+})

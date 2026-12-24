@@ -33,6 +33,7 @@ import { registerAdminCouponRoutes, registerOpsCouponRoutes } from './routes/adm
 import { registerAdminEnterpriseBookingRoutes, registerOpsEnterpriseBookingManagement } from './routes/admin-enterprise-bookings.js'
 import { registerAdminSalesOrderRoutes, registerOpsSalesOrderRoutes } from './routes/admin-sales-orders.js'
 import { registerAdminMallRoutes } from './routes/admin-mall.js'
+import { registerServiceRefundReceipts } from './routes/service-refund-receipts.js'
 import { registerAdminServiceWorkOrderRoutes } from './routes/admin-service-work-orders.js'
 import { registerOpsServiceWorkOrderRoutes } from './routes/ops-service-work-orders.js'
 import { registerOpsMallRoutes } from './routes/ops-mall.js'
@@ -281,6 +282,7 @@ export async function buildApp(config: AppConfig, options: { consentDraftDatabas
     await registerAdminEnterpriseBookingRoutes(instance)
     await registerAdminSalesOrderRoutes(instance)
     await registerAdminMallRoutes(instance)
+    registerServiceRefundReceipts(instance)
     await registerAdminServiceWorkOrderRoutes(instance)
     await registerAdminCampsiteRoutes(instance)
     await registerAdminCommunityRoutes(instance)

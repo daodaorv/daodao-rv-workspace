@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { createApp, h, nextTick } from 'vue'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   buildAuthorizedMenuGroups,
   buildAuthorizedMenuItems,
@@ -9,6 +10,13 @@ import {
   menuItems
 } from '@/layouts/app-shell-navigation'
 import { routes } from '@/router/routes'
+import AppShell from '@/layouts/AppShell.vue'
+
+const workspaceApi = vi.hoisted(() => ({ fetchWorkspace: vi.fn(), switchWorkspace: vi.fn() }))
+const auth = vi.hoisted(() => ({ permissionSet: new Set<string>(), displayName: '财务测试' }))
+vi.mock('@/api/auth', () => workspaceApi)
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+vi.mock('@/shared/components/ConsentPanel.vue', () => ({ default: {} }))
 
 const appShellSource = fs.readFileSync(
   path.resolve(import.meta.dirname, '../src/layouts/AppShell.vue'),
@@ -44,6 +52,61 @@ describe('app shell navigation', () => {
     expect(visibleGroups.find((group) => group.key === 'mall')?.items.map((item) => item.to)).toEqual(['/mall'])
     expect(visibleGroups.find((group) => group.key === 'finance')?.items.map((item) => item.to)).toEqual(['/finance/settlements', '/finance', '/finance/recharge-campaigns'])
     expect(buildAuthorizedMenuItems(new Set(['commission.manage'])).map((item) => item.to)).not.toContain('/finance/settlements')
+  })
+
+  it('places the receipt entry under finance for either explicit permission at headquarters', () => {
+    const path = '/finance/service-refund-receipts'
+    const record = 'finance.service_refunds.record'
+    const verify = 'finance.service_refunds.verify'
+    for (const codes of [[record], [verify], [record, verify]]) {
+      const permissions = new Set(codes)
+      expect(buildAuthorizedMenuGroups(permissions, true)).toEqual([
+        expect.objectContaining({ key: 'finance', items: [expect.objectContaining({ to: path, platformOnly: true, anyActionCodes: [record, verify] })] })
+      ])
+      expect(buildAuthorizedMenuItems(permissions, false).some(item => item.to === path)).toBe(false)
+    }
+    for (const codes of [[], ['finance.view']]) {
+      expect(buildAuthorizedMenuItems(new Set(codes), true).some(item => item.to === path)).toBe(false)
+    }
+  })
+
+  it.each(['headquarters', 'store', 'partner', 'failure'])('gates direct receipt page mounting and menu for %s', async (scope) => {
+    const path = '/finance/service-refund-receipts'
+    auth.permissionSet = new Set(['finance.service_refunds.verify'])
+    if (scope === 'partner') auth.permissionSet.add('handoff.orders.self')
+    let settle!: (workspace: object) => void
+    let reject!: (error: Error) => void
+    workspaceApi.fetchWorkspace.mockReset().mockReturnValue(new Promise((resolve, fail) => { settle = resolve; reject = fail }))
+    const child = vi.fn(() => () => h('div', { 'data-receipt-child': '' }))
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path, name: 'service-refund-receipts', component: { setup: child } }] })
+    await router.push(path)
+    const host = document.createElement('div')
+    const app = createApp(AppShell).use(router)
+    app.component('ElConfigProvider', { inheritAttrs: false, template: '<slot />' })
+    app.mount(host)
+    try {
+      const guard = '请在总部工作范围查看工单客户银行退款回单'
+      expect(host.textContent).toContain(guard)
+      expect(child).not.toHaveBeenCalled()
+      expect(host.querySelector(`a[href="${path}"]`)).toBeNull()
+      if (scope === 'partner') expect(workspaceApi.fetchWorkspace).not.toHaveBeenCalled()
+      if (scope === 'failure') reject(new Error('工作范围读取失败'))
+      else settle({ scope, currentStoreId: scope === 'store' ? 'store-1' : null, stores: [] })
+      await Promise.resolve()
+      await nextTick()
+      if (scope === 'headquarters') {
+        expect(child).toHaveBeenCalledTimes(1)
+        expect(host.querySelector('[data-receipt-child]')).not.toBeNull()
+        expect(host.querySelector(`a[href="${path}"]`)?.textContent).toContain('工单退款回单')
+        expect(host.querySelector('[data-page-title]')?.getAttribute('data-page-title')).toBe('工单退款回单')
+      } else {
+        expect(child).not.toHaveBeenCalled()
+        expect(host.textContent).toContain(guard)
+        expect(host.querySelector(`a[href="${path}"]`)).toBeNull()
+      }
+    } finally {
+      app.unmount()
+    }
   })
 
   it('groups related business pages under parent navigation sections', () => {

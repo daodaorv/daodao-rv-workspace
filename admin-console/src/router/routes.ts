@@ -229,6 +229,18 @@ export const routes: RouteRecordRaw[] = [
         component: () => import('@/modules/finance/pages/RechargeCampaignPage.vue'),
         meta: { requiresAuth: true, moduleCode: 'finance', actionCode: 'finance.view', dataScopeType: 'platform' }
       },
+      {
+        path: 'finance/service-refund-receipts',
+        name: 'service-refund-receipts',
+        component: () => import('@/modules/finance/pages/ServiceRefundReceiptsPage.vue'),
+        meta: {
+          requiresAuth: true,
+          moduleCode: 'finance',
+          actionCode: 'finance.service_refunds.record',
+          anyActionCodes: ['finance.service_refunds.record', 'finance.service_refunds.verify'],
+          dataScopeType: 'platform'
+        }
+      },
         {
           path: 'coupons',
           name: 'admin-coupons',
