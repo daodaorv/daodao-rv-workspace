@@ -4,6 +4,7 @@
     <view class="entry-grid">
       <view v-for="entry in entries" :key="entry.title" class="entry" :class="{ upcoming: entry.upcoming }" @tap="entry.action"><text class="entry-title">{{ entry.title }}</text><text class="entry-desc">{{ entry.desc }}</text></view>
     </view>
+    <button class="progress-entry" @tap="openProgress">我的咨询进度</button>
     <view class="section-title">精选车源</view>
     <view v-if="loading" class="state">正在加载车源…</view>
     <view v-else-if="error" class="state error" @tap="load">{{ error }}，点击重试</view>
@@ -36,6 +37,9 @@ const entries = [
 async function load(listingType?: string) {
   loading.value = true; error.value = ''
   try { items.value = (await getMallListings({ listingType, page: 1, pageSize: 6 })).items } catch (e) { error.value = e instanceof Error ? e.message : '车源加载失败' } finally { loading.value = false }
+}
+function openProgress() {
+  uni.navigateTo({ url: '/pages/mall-sub/progress' })
 }
 function openListing(id: string) { uni.navigateTo({ url: `/pages/mall-sub/detail?id=${encodeURIComponent(id)}` }) }
 function typeLabel(type: MallListing['listingType']) { return type === 'new_stock' ? '新车现车' : type === 'new_preorder' ? '新车预售' : '二手车' }
@@ -105,6 +109,18 @@ onShareAppMessage(() => ({ title: '房车商城｜新车、二手车与寄售', 
 }
 .upcoming .entry-title {
   color: $uni-text-color-secondary;
+}
+.progress-entry {
+  margin: 0;
+  min-height: 88rpx;
+  border: 1px solid $uni-color-secondary;
+  border-radius: $uni-radius-btn;
+  background: $uni-bg-color-card;
+  color: $uni-color-secondary;
+  font-size: $uni-font-size-md;
+}
+.progress-entry::after {
+  border: 0;
 }
 .section-title {
   font-size: $uni-font-size-lg;

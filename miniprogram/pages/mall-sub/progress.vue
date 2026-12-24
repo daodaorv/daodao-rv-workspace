@@ -1,46 +1,83 @@
 <template>
   <view class="page">
-    <text class="title">我的商城进度</text>
-    <text v-if="loading">正在加载…</text>
-    <view v-if="error" class="section"><text>{{ error }}</text><button class="retry" @click="load">重新加载</button></view>
-    <view class="section"><text class="heading">咨询线索（{{ data.leads.length }}）</text><text v-for="item in data.leads" :key="item.id" class="row">{{ statusLabel(item.status) }} · {{ item.createdAt }}</text><text v-if="!loading && !data.leads.length" class="row">暂无咨询记录</text></view>
-    <view class="section">
-      <text class="heading">看车预约（{{ data.appointments.length }}）</text>
-      <view v-for="item in data.appointments" :key="item.id" class="row appointment"><text>{{ statusLabel(item.status) }} · {{ item.startsAt }}</text><button v-if="['requested', 'confirmed'].includes(item.status)" class="cancel" size="mini" :disabled="!!cancelling" @click="cancel(item.id)">取消预约</button></view>
-      <text v-if="!loading && !data.appointments.length" class="row">暂无看车预约</text>
+    <text class="title">我的咨询进度</text>
+    <view v-if="state.phase === 'loggedOut'" class="section">
+      <text>登录后可查看本人的咨询、看车预约和卖车意向。</text>
+      <button class="retry" @tap="login">去登录</button>
     </view>
-    <view class="section"><text class="heading">卖车申请（{{ data.applications.length }}）</text><text v-for="item in data.applications" :key="item.id" class="row">{{ statusLabel(item.status) }} · {{ item.createdAt }}</text><text v-if="!loading && !data.applications.length" class="row">暂无卖车申请</text></view>
+    <view v-else-if="state.phase === 'loading'" class="section">正在加载…</view>
+    <view v-else-if="state.phase === 'error'" class="section">
+      <text>{{ state.message }}</text>
+      <button class="retry" @tap="progress.retry()">重新加载</button>
+    </view>
+    <template v-else-if="state.phase === 'ready'">
+      <view v-for="group in groups" :key="group.title" class="section">
+        <text class="heading">{{ group.title }}（{{ group.rows.length }}）</text>
+        <view v-for="row in group.rows" :key="row.id" class="row appointment">
+          <text>{{ row.label }} · {{ row.time }}</text>
+          <button v-if="group.cancellable && row.canCancel" class="cancel" size="mini" :disabled="state.cancelling" @tap="cancel(row.id)">取消预约</button>
+        </view>
+        <text v-if="!group.rows.length" class="row">{{ group.empty }}</text>
+      </view>
+    </template>
   </view>
 </template>
+
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { computed, ref } from 'vue'
+import { onHide, onShow, onUnload } from '@dcloudio/uni-app'
 import { cancelViewingAppointment, getMyMallProgress } from '@/api/mall'
-const data = reactive({ leads: [] as any[], appointments: [] as any[], applications: [] as any[] })
-const loading = ref(false)
-const error = ref('')
-const cancelling = ref('')
-const labels: Record<string, string> = { new: '待跟进', requested: '待确认', confirmed: '已确认', cancelled: '已取消', submitted: '已提交', evaluating: '评估中', completed: '已完成', rejected: '未通过', contacted: '已联系', closed: '已结束' }
-const statusLabel = (status: string) => labels[status] ?? '处理中'
-async function load() {
-  if (loading.value) return
-  loading.value = true
-  error.value = ''
-  try { Object.assign(data, await getMyMallProgress()) }
-  catch (e) { error.value = e instanceof Error ? e.message : '加载失败，请重试' }
-  finally { loading.value = false }
+import { requireLogin } from '@/utils/auth'
+import { AUTH_SESSION_CLEARED_EVENT } from '@/utils/auth-session'
+import { createMallProgress, createMallSession, type MallProgressState } from '@/utils/mall-progress'
+
+const state = ref<MallProgressState>({
+  phase: 'loggedOut', leads: [], appointments: [], applications: [], cancelling: false, message: ''
+})
+const groups = computed(() => [
+  { title: '咨询记录', rows: state.value.leads, empty: '暂无咨询记录', cancellable: false },
+  { title: '看车预约', rows: state.value.appointments, empty: '暂无看车预约', cancellable: true },
+  { title: '卖车意向', rows: state.value.applications, empty: '暂无卖车意向', cancellable: false }
+])
+const progress = createMallProgress({
+  session: createMallSession(),
+  getMyMallProgress,
+  cancelViewingAppointment,
+  confirm: () => new Promise<boolean>(resolve => uni.showModal({
+    title: '取消看车预约',
+    content: '确认取消本次看车预约？',
+    success: result => resolve(result.confirm === true),
+    fail: () => resolve(false)
+  })),
+  onChange: next => { state.value = next }
+})
+let visible = false
+
+function login() {
+  if (state.value.phase === 'loggedOut') requireLogin('/pages/mall-sub/progress')
 }
 function cancel(id: string) {
-  if (cancelling.value) return
-  uni.showModal({ title: '取消看车预约', content: '确认取消本次看车预约？', success: async result => {
-    if (!result.confirm || cancelling.value) return
-    cancelling.value = id
-    try { await cancelViewingAppointment(id); await load(); uni.showToast({ title: '预约已取消', icon: 'success' }) }
-    catch (e) { uni.showToast({ title: e instanceof Error ? e.message : '取消失败，请重试', icon: 'none' }) }
-    finally { cancelling.value = '' }
-  } })
+  if (!state.value.cancelling) void progress.cancel(id)
 }
-onShow(load)
+function resetSession() {
+  progress.hide()
+  if (visible) void progress.show()
+}
+
+uni.$on(AUTH_SESSION_CLEARED_EVENT, resetSession)
+onShow(() => {
+  visible = true
+  void progress.show()
+})
+onHide(() => {
+  visible = false
+  progress.hide()
+})
+onUnload(() => {
+  visible = false
+  uni.$off(AUTH_SESSION_CLEARED_EVENT, resetSession)
+  progress.dispose()
+})
 </script>
 
 <style lang="scss" scoped>

@@ -1,5 +1,5 @@
-import { get, post } from '@/utils/request'
-import { API_BASE_URL } from '@/config/api'
+import { get, post } from '../utils/request.ts'
+import { API_BASE_URL } from '../config/api.ts'
 
 export type MallListing = {
   id: string
@@ -30,4 +30,21 @@ export const submitSellApplication = (data: { vehicleId?: string; brandModelText
     }
     return response.data
   })
-export const uploadSellApplicationImage = (id: string, filePath: string): Promise<{ assetId: string }> => new Promise((resolve, reject) => uni.uploadFile({ url: `${API_BASE_URL}/v1/mall/sell-applications/${encodeURIComponent(id)}/images`, filePath, name: 'file', header: { Authorization: `Bearer ${uni.getStorageSync('token')}` }, success: response => { try { const payload = JSON.parse(response.data || '{}'); if (response.statusCode !== 200 || payload.code !== 0) reject(new Error(payload.message || '图片上传失败')); else resolve(payload.data) } catch { reject(new Error('图片上传响应无效')) } }, fail: reject }))
+// 上传走原生通道。失败时不向调用方传递含本地路径、请求地址或服务端正文的原始错误。
+export const uploadSellApplicationImage = (id: string, filePath: string): Promise<{ assetId: string }> => new Promise((resolve, reject) => {
+  const fail = () => reject(new Error('图片上传失败'))
+  try {
+    uni.uploadFile({
+      url: `${API_BASE_URL}/v1/mall/sell-applications/${encodeURIComponent(id)}/images`,
+      filePath, name: 'file', header: { Authorization: `Bearer ${uni.getStorageSync('token')}` },
+      success: response => {
+        try {
+          const payload = JSON.parse(response.data || '{}')
+          if (response.statusCode !== 200 || payload.code !== 0 || !payload.data?.assetId) return fail()
+          resolve({ assetId: payload.data.assetId })
+        } catch { fail() }
+      },
+      fail
+    })
+  } catch { fail() }
+})

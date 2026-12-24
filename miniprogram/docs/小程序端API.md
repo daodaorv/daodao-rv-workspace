@@ -861,8 +861,20 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 - `GET /api/v1/mall/listings`：公开已上架新车现车、新车预售和二手车车源，支持 `listingType`、`storeId`、`page`、`pageSize`；不返回 VIN、完整车牌、车主联系方式、成本和佣金底价。
 - `GET /api/v1/mall/listings/:id`：公开车源详情和当前发布报价。
 - 登录后可调用 `POST /api/v1/mall/leads`、`POST /api/v1/mall/viewing-appointments`、`POST /api/v1/mall/sell-applications` 提交咨询、看车预约和卖车资料。
-- `GET /api/v1/mall/me/leads`、`GET /api/v1/mall/me/viewing-appointments`、`GET /api/v1/mall/me/sell-applications` 返回本人进度。
-- 当前阶段已提供公开读模型和提交入口；后台上架审核、寄售评估签约与销售锁车工作区仍需后续阶段完成。
+
+## 2026-12-24 · v2026.12.24-mall-progress · 商城本人进度
+
+商城首页「我的咨询进度」和提交后的进度入口共用 `/pages/mall-sub/progress`。以下 GET 均须登录，服务端按认证账号查询，成功时 `data` 为数组。
+
+| 路径 | 每项返回字段 | 排序 |
+| --- | --- | --- |
+| `/api/v1/mall/me/leads` | `id`、`listingId`、`message`、`status`、`createdAt`、`updatedAt` | 创建时间倒序 |
+| `/api/v1/mall/me/viewing-appointments` | `id`、`slotId`、`leadId`、`listingId`、`storeId`、`startsAt`、`endsAt`、`status`、`createdAt`、`updatedAt` | 看车开始时间倒序 |
+| `/api/v1/mall/me/sell-applications` | 仅 `id`、`status`、`createdAt` | 创建时间倒序 |
+
+- 页面只保留编号、中文状态、北京时间和是否可取消。咨询及卖车取创建时间，预约取开始时间。未知状态显示「处理中」。本人预约仅 `requested`、`confirmed` 可确认取消，调用 `POST /api/v1/mall/me/viewing-appointments/:id/cancel` 后刷新。已取消可重复请求，非本人或不存在返回 404，其他不可取消状态返回 409。
+- 详情咨询提交 `listingId`，预约提交 `listingId`、`slotId`、`idempotencyKey` 和 `contact: { source: 'miniprogram' }`。成功响应的 `data` 必须是对象，且 `id` 为非空、不含空白字符的字符串。截断、空值或无效编号均提示先查本人进度。同一详情实例和会话中，未知结果的同车咨询不再发送，预约同车同时段重试复用原键。
+- 卖车提交仍传 `brandModelText`、`contact.phone`、`vehicleInfo.description`，创建响应仍为原申请对象。收到申请编号后按顺序上传最多 20 张图片。图片缺少 `assetId` 或上传失败时保留原申请，从失败图片继续上传剩余图片，不重复创建。创建结果未知时先查进度。
 
 > 商城后台寄售授权凭证必须引用按委托隔离的受控私有 FileAsset；公开 API 不返回凭证地址。
 

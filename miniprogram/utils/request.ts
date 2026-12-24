@@ -80,6 +80,22 @@ function isMissingCurrentAccountResponse(statusCode: number, body: ResponseData<
   return statusCode === 404 && body.code === 404 && body.message === '账号不存在'
 }
 
+// 只给商城使用固定操作名。动态路径、查询参数和原始错误对象不得进入日志与错误上报。
+function mallOperation(url: string) {
+  const path = url.split(/[?#]/, 1)[0]
+  if (!path.startsWith('/v1/mall/')) return ''
+  if (path.startsWith('/v1/mall/listings/')) return path.endsWith('/viewing-slots') ? '商城看车时段' : '商城车源详情'
+  if (path.startsWith('/v1/mall/me/viewing-appointments/')) return '商城取消预约'
+  if (path.startsWith('/v1/mall/sell-applications/')) return '商城卖车图片'
+  const operations: Record<string, string> = {
+    '/v1/mall/listings': '商城车源列表', '/v1/mall/leads': '商城提交咨询',
+    '/v1/mall/viewing-appointments': '商城提交预约', '/v1/mall/sell-applications': '商城提交卖车意向',
+    '/v1/mall/me/leads': '商城本人咨询', '/v1/mall/me/viewing-appointments': '商城本人预约',
+    '/v1/mall/me/sell-applications': '商城本人卖车意向'
+  }
+  return operations[path] ?? '商城请求'
+}
+
 export function request<T = unknown>(options: RequestOptions): Promise<ResponseData<T>> {
   const method = options.method ?? 'GET'
   const header = withAuthHeader(options.header)
@@ -93,7 +109,9 @@ export function request<T = unknown>(options: RequestOptions): Promise<ResponseD
     ((options.url === '/v1/orders' || options.url.includes('/special-offers/')) && method === 'POST')
   const containsPaymentPassword = (method === 'POST' && options.url.startsWith('/v1/auth/payment-password')) ||
     (typeof data === 'object' && data !== null && 'paymentPassword' in data)
-  logger.logRequest(method, options.url, containsDriverLicense || containsPaymentPassword ? { redacted: true } : data)
+  const operation = mallOperation(options.url)
+  if (operation) logger.debug(operation)
+  else logger.logRequest(method, options.url, containsDriverLicense || containsPaymentPassword ? { redacted: true } : data)
 
   return new Promise((resolve, reject) => {
     if (isLocalApiOffline()) {
@@ -106,7 +124,11 @@ export function request<T = unknown>(options: RequestOptions): Promise<ResponseD
     }
 
     function handleResponse(statusCode: number, rawBody: unknown) {
-      logger.logResponse(method, options.url, statusCode, containsDriverLicense ? { redacted: true } : rawBody)
+      if (operation) {
+        const code = Number.isInteger(statusCode) && statusCode >= 100 && statusCode <= 599 ? statusCode : 0
+        if (code >= 400 || !code) logger.error(operation, { statusCode: code })
+        else logger.debug(operation, { statusCode: code })
+      } else logger.logResponse(method, options.url, statusCode, containsDriverLicense ? { redacted: true } : rawBody)
       const body = rawBody && typeof rawBody === 'object' ? rawBody as ResponseData<T> : undefined
       const token = uni.getStorageSync('token')
       if (typeof token === 'string' && token && header.Authorization === `Bearer ${token}`) {
@@ -147,9 +169,11 @@ export function request<T = unknown>(options: RequestOptions): Promise<ResponseD
 
         if (isNetworkUnavailable) {
           markLocalApiOffline()
-          logger.warn('网络请求不可用，已使用页面兜底数据', error)
+          if (operation) logger.warn(operation, { statusCode: 0 })
+          else logger.warn('网络请求不可用，已使用页面兜底数据', error)
         } else {
-          logger.error('网络请求失败', error)
+          if (operation) logger.error(operation, { statusCode: 0 })
+          else logger.error('网络请求失败', error)
         }
 
         reject(

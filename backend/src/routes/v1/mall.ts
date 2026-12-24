@@ -164,7 +164,11 @@ export async function registerMallRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/mall/me/sell-applications', { preHandler: [app.authenticate] }, async request => {
-    return success(await app.prisma.vehicleSaleApplication.findMany({ where: { accountId: request.user.sub }, orderBy: { createdAt: 'desc' } }))
+    return success(await app.prisma.vehicleSaleApplication.findMany({
+      where: { accountId: request.user.sub },
+      select: { id: true, status: true, createdAt: true },
+      orderBy: { createdAt: 'desc' }
+    }))
   })
   app.get('/v1/mall/sell-applications/:applicationId/images/:assetId/content', { preHandler: [app.authenticate] }, async (request, reply) => {
     const params = z.object({ applicationId: z.string().min(1), assetId: z.string().min(1) }).parse(request.params)
