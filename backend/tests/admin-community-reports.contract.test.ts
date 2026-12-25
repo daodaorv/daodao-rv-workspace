@@ -27,11 +27,10 @@ async function login(phone: string, password = 'Passw0rd!') {
 }
 
 async function cleanupCommunityReportFixture() {
-  try {
-    await prisma.$executeRawUnsafe("DELETE FROM `CommunityReport` WHERE `targetId` = ? OR `targetId` = ?", TEST_COMMENT_ID, TEST_POST_ID)
-  } catch {
-    // The table is introduced by this node; red tests should still reach missing endpoint failures.
-  }
+  const comments = await prisma.communityComment.findMany({ where: { postId: TEST_POST_ID }, select: { id: true } })
+  await prisma.communityReport.deleteMany({
+    where: { targetId: { in: [TEST_POST_ID, TEST_COMMENT_ID, ...comments.map(row => row.id)] } }
+  })
 
   await prisma.communityComment.deleteMany({
     where: {
@@ -83,7 +82,7 @@ async function resetCommunityReportFixture() {
   })
 }
 
-async function createCommentReport() {
+async function createCommentReport(targetId = TEST_COMMENT_ID) {
   const response = await app.inject({
     method: 'POST',
     url: '/api/v1/community/reports',
@@ -92,7 +91,7 @@ async function createCommentReport() {
     },
     payload: {
       targetType: 'comment',
-      targetId: TEST_COMMENT_ID,
+      targetId,
       reason: 'spam',
       description: '重复广告内容'
     }
@@ -103,7 +102,7 @@ async function createCommentReport() {
     code: 0,
     data: {
       targetType: 'comment',
-      targetId: TEST_COMMENT_ID,
+      targetId,
       status: 'pending'
     }
   })
@@ -141,6 +140,55 @@ afterAll(async () => {
 })
 
 describe('admin community comment report moderation contract', () => {
+  it.each([false, true])('serializes report hiding with reactions and replies (child=%s)', async child => {
+    const base = `/api/v1/community/posts/${TEST_POST_ID}/comments`
+    const headers = { authorization: `Bearer ${customerToken}` }
+    const reply = () => app.inject({ method: 'POST', url: base, headers, payload: { content: '并发回复', replyToId: TEST_COMMENT_ID } })
+    const childId = (await reply()).json().data.id as string
+    const target = child ? childId : TEST_COMMENT_ID
+    const reportId = await createCommentReport(target)
+    const handle = () => app.inject({ method: 'PATCH', url: `/api/admin/v1/community/reports/${reportId}/handle`,
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { action: 'hide_comment', remark: '确认违规' } })
+    const react = (id: string, action: string) => app.inject({ method: 'POST', url: `${base}/${id}/${action}`, headers })
+    const ids = [TEST_COMMENT_ID, childId]
+    for (const id of ids) expect((await react(id, 'like')).statusCode).toBe(200)
+    let hiding!: Promise<number>
+    let competing!: Promise<number[]>
+    await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM CommunityPost WHERE id = ${TEST_POST_ID} FOR UPDATE`
+      hiding = handle().then(response => response.statusCode)
+      // Wait for the handler to claim the report before committing a concurrent reply.
+      for (let attempt = 0; ; attempt++) {
+        const rows = await prisma.$queryRaw<{ id: string }[]>`SELECT id FROM CommunityReport WHERE id = ${reportId} FOR SHARE SKIP LOCKED`
+        if (!rows.length) break
+        if (attempt >= 100) throw new Error('举报认领超时')
+        await new Promise(resolve => setTimeout(resolve, 10))
+      }
+      await tx.$queryRaw`SELECT id FROM CommunityComment WHERE id = ${TEST_COMMENT_ID} FOR UPDATE`
+      if (child) await tx.$queryRaw`SELECT id FROM CommunityComment WHERE id = ${childId} FOR UPDATE`
+      await tx.communityComment.create({ data: { id: 'report_concurrent_reply', postId: TEST_POST_ID,
+        parentId: TEST_COMMENT_ID, authorId: customerAccountId, content: '先提交的回复' } })
+      await tx.communityPost.update({ where: { id: TEST_POST_ID }, data: { commentCount: { increment: 1 } } })
+      competing = Promise.all([handle(), reply(), ...ids.flatMap(id => ['unlike', 'like'].map(action => react(id, action)))]
+        .map(async request => (await request).statusCode))
+    })
+    const [hidden, [duplicate, posted, ...reactions]] = await Promise.all([hiding, competing])
+    expect(hidden).toBe(200)
+    expect(duplicate).toBe(409)
+    expect(posted).toBe(child ? 200 : 400)
+    expect(reactions).toEqual(child ? [200, 200, 404, 404] : [404, 404, 404, 404])
+    const list = (await app.inject({ method: 'GET', url: base, headers })).json().data.list
+    expect(list).toHaveLength(child ? 1 : 0)
+    if (child) expect(list[0].replies.map((r: { id: string }) => r.id)).not.toContain(childId)
+    for (const id of ids) {
+      const row = await prisma.communityComment.findUniqueOrThrow({ where: { id } })
+      expect(row.likeCount).toBe(await prisma.communityCommentLike.count({ where: { commentId: id } }))
+    }
+    expect(await prisma.adminAuditLog.count({ where: { targetId: reportId, action: 'community.reports.hide_comment' } })).toBe(1)
+    const post = await prisma.communityPost.findUniqueOrThrow({ where: { id: TEST_POST_ID } })
+    expect(post.commentCount).toBe(await prisma.communityComment.count({ where: { postId: TEST_POST_ID, status: 'PUBLISHED' } }))
+  })
+
   it('rejects non-pc-admin access to comment and report moderation', async () => {
     const commentsResponse = await app.inject({
       method: 'GET',

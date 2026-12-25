@@ -174,6 +174,24 @@ export async function unfavoritePost(id: string): Promise<{ isFavorited: boolean
   return response.data
 }
 
+type CommentLikeResult = { isLiked: boolean; likeCount: number }
+
+export async function likeComment(postId: string, commentId: string): Promise<CommentLikeResult> {
+  const response = await request<CommentLikeResult>({
+    url: `/v1/community/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/like`,
+    method: 'POST'
+  })
+  return response.data
+}
+
+export async function unlikeComment(postId: string, commentId: string): Promise<CommentLikeResult> {
+  const response = await request<CommentLikeResult>({
+    url: `/v1/community/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/unlike`,
+    method: 'POST'
+  })
+  return response.data
+}
+
 export async function commentPost(id: string, params: CommentParams): Promise<Comment> {
   const response = await request<Comment>({
     url: `/v1/community/posts/${id}/comments`,

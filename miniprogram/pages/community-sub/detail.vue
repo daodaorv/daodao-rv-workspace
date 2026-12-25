@@ -4,7 +4,7 @@
       <u-loading-icon size="32" text="加载中..." />
     </view>
 
-    <template v-else>
+    <template v-else-if="post">
       <view class="header-section">
         <view class="author-row" @click="viewUserProfile">
           <image :src="post.userAvatar || defaultAvatar" class="avatar" mode="aspectFill" />
@@ -72,13 +72,13 @@
             <view class="comment-body">
               <view class="comment-user-row">
                 <text class="username">{{ comment.userName }}</text>
-                <view class="like-action" @click="likeComment()">
+                <view class="like-action" :class="{ liked: comment.isLiked }" @click.stop="handleCommentLike(comment)">
                   <u-icon
                     :name="comment.isLiked ? 'heart-fill' : 'heart'"
                     size="14"
-                    :color="comment.isLiked ? '#FF4D4F' : '#999'"
+                    :color="comment.isLiked ? '#E07010' : '#8A8A8A'"
                   />
-                  <text class="count" v-if="comment.likeCount > 0">{{ comment.likeCount }}</text>
+                  <text class="count">{{ comment.likeCount }}</text>
                 </view>
               </view>
               <text class="comment-content">{{ comment.content }}</text>
@@ -95,6 +95,14 @@
                     <text v-if="reply.replyToUserName" class="sub-user">{{ reply.replyToUserName }}</text>
                     : {{ reply.content }}
                   </text>
+                  <view class="like-action" :class="{ liked: reply.isLiked }" @click.stop="handleCommentLike(reply)">
+                    <u-icon
+                      :name="reply.isLiked ? 'heart-fill' : 'heart'"
+                      size="14"
+                      :color="reply.isLiked ? '#E07010' : '#8A8A8A'"
+                    />
+                    <text class="count">{{ reply.likeCount }}</text>
+                  </view>
                 </view>
               </view>
             </view>
@@ -106,7 +114,7 @@
       </view>
     </template>
 
-    <view class="bottom-action-bar">
+    <view v-if="post" class="bottom-action-bar">
       <view class="input-box" @click="focusInput">
         <u-icon name="edit-pen" size="16" color="#666" />
         <text class="placeholder">说点什么...</text>
@@ -152,7 +160,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShow, onUnload } from '@dcloudio/uni-app'
 import {
   commentPost,
   favoritePost,
@@ -160,41 +168,24 @@ import {
   getComments,
   getPostDetail,
   getUserProfile,
+  likeComment,
   likePost,
   unfavoritePost,
   unfollowUser,
+  unlikeComment,
   unlikePost,
   type Comment,
-  type CommunityPost,
-  PostStatus,
-  PostType
+  type CommunityPost
 } from '@/api/community'
+import { AUTH_SESSION_CLEARED_EVENT } from '@/utils/auth-session'
+import { createCommentLikeState, readCommunityViewerKey } from '@/utils/community-comment-likes'
 import { logger } from '@/utils/logger'
 import { renderRichContent } from '@/utils/rich-content'
 
 const defaultAvatar = '/static/default-avatar.png'
 
-function createEmptyPost(): CommunityPost {
-  return {
-    id: '',
-    userId: '',
-    userName: '',
-    userAvatar: '',
-    type: PostType.GUIDE,
-    title: '',
-    richContent: null,
-    images: [],
-    tags: [],
-    location: '',
-    viewCount: 0,
-    likeCount: 0,
-    commentCount: 0,
-    favoriteCount: 0,
-    isLiked: false,
-    isFavorited: false,
-    status: PostStatus.PUBLISHED,
-    createdAt: ''
-  }
+function createEmptyPost(): CommunityPost | null {
+  return null
 }
 
 const postId = ref('')
@@ -203,9 +194,16 @@ const showInput = ref(false)
 const submittingComment = ref(false)
 const commentInput = ref('')
 const isFollowing = ref(false)
-const post = ref<CommunityPost>(createEmptyPost())
+const post = ref(createEmptyPost())
 const comments = ref<Comment[]>([])
 const replyTarget = ref<Comment | null>(null)
+const likes = createCommentLikeState({
+  viewer: readCommunityViewerKey,
+  postId: () => postId.value,
+  comments: () => comments.value,
+  like: likeComment,
+  unlike: unlikeComment
+})
 
 const currentUserId = computed(() => {
   const raw = uni.getStorageSync('userInfo')
@@ -226,9 +224,9 @@ const currentUserId = computed(() => {
   return parsed.id || parsed.userId || ''
 })
 
-const isSelfPost = computed(() => currentUserId.value !== '' && currentUserId.value === post.value.userId)
+const isSelfPost = computed(() => currentUserId.value !== '' && currentUserId.value === post.value?.userId)
 
-const formattedContent = computed(() => renderRichContent(post.value.richContent))
+const formattedContent = computed(() => renderRichContent(post.value?.richContent ?? null))
 
 function getDetailRedirectUrl() {
   return `/pages/community-sub/detail?id=${postId.value}`
@@ -247,13 +245,18 @@ function ensureLogin() {
 }
 
 async function loadPost() {
-  post.value = await getPostDetail(postId.value)
+  const current = likes.capture()
+  const detail = await getPostDetail(postId.value)
+  if (!current()) return
+  post.value = detail
 
-  if (post.value.userId) {
+  if (detail.userId) {
     try {
-      const profile = await getUserProfile(post.value.userId)
+      const profile = await getUserProfile(detail.userId)
+      if (!current()) return
       isFollowing.value = profile.isFollowing
     } catch (error) {
+      if (!current()) return
       logger.error('加载作者资料失败', error)
       isFollowing.value = false
     }
@@ -261,8 +264,12 @@ async function loadPost() {
 }
 
 async function loadComments() {
+  const current = likes.capture()
+  const accept = likes.beginLoad()
   const response = await getComments(postId.value, { page: 1, pageSize: 20 })
-  comments.value = Array.isArray(response.list) ? response.list : []
+  if (current() && accept(response.list)) {
+    comments.value = response.list
+  }
 }
 
 async function refreshPage() {
@@ -270,10 +277,12 @@ async function refreshPage() {
     return
   }
 
+  const current = likes.capture()
   loading.value = true
   try {
     await Promise.all([loadPost(), loadComments()])
   } catch (error) {
+    if (!current()) return
     logger.error('加载社区详情失败', error)
     uni.showModal({
       title: '加载失败',
@@ -282,6 +291,7 @@ async function refreshPage() {
       confirmText: '重试',
       cancelText: '返回',
       success: (res) => {
+        if (!current()) return
         if (res.confirm) {
           refreshPage()
         } else {
@@ -290,7 +300,7 @@ async function refreshPage() {
       }
     })
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
 }
 
@@ -326,6 +336,7 @@ function formatTime(time: string) {
 }
 
 function previewImage(index: number) {
+  if (!post.value) return
   uni.previewImage({
     urls: post.value.images,
     current: index
@@ -333,7 +344,7 @@ function previewImage(index: number) {
 }
 
 function viewUserProfile() {
-  if (!post.value.userId) {
+  if (!post.value?.userId) {
     return
   }
 
@@ -343,18 +354,22 @@ function viewUserProfile() {
 }
 
 async function handleFollow() {
-  if (!post.value.userId || isSelfPost.value || !ensureLogin()) {
+  const userId = post.value?.userId
+  if (!userId || isSelfPost.value || !ensureLogin()) {
     return
   }
 
+  const current = likes.capture()
   try {
-    const result = isFollowing.value ? await unfollowUser(post.value.userId) : await followUser(post.value.userId)
+    const result = isFollowing.value ? await unfollowUser(userId) : await followUser(userId)
+    if (!current()) return
     isFollowing.value = result.isFollowing
     uni.showToast({
       title: result.isFollowing ? '已关注' : '已取消关注',
       icon: 'success'
     })
   } catch (error) {
+    if (!current()) return
     logger.error('关注操作失败', error)
     uni.showToast({
       title: '操作失败',
@@ -364,15 +379,18 @@ async function handleFollow() {
 }
 
 async function handleLike() {
-  if (!postId.value || !ensureLogin()) {
+  if (!post.value || !postId.value || !ensureLogin()) {
     return
   }
 
+  const current = likes.capture()
   try {
     const result = post.value.isLiked ? await unlikePost(postId.value) : await likePost(postId.value)
+    if (!current() || !post.value) return
     post.value.isLiked = result.isLiked
     post.value.likeCount = result.likeCount
   } catch (error) {
+    if (!current()) return
     logger.error('点赞操作失败', error)
     uni.showToast({
       title: '操作失败',
@@ -382,15 +400,18 @@ async function handleLike() {
 }
 
 async function handleFavorite() {
-  if (!postId.value || !ensureLogin()) {
+  if (!post.value || !postId.value || !ensureLogin()) {
     return
   }
 
+  const current = likes.capture()
   try {
     const result = post.value.isFavorited ? await unfavoritePost(postId.value) : await favoritePost(postId.value)
+    if (!current() || !post.value) return
     post.value.isFavorited = result.isFavorited
     post.value.favoriteCount = result.favoriteCount
   } catch (error) {
+    if (!current()) return
     logger.error('收藏操作失败', error)
     uni.showToast({
       title: '操作失败',
@@ -422,19 +443,30 @@ function replyComment(comment: Comment) {
   showInput.value = true
 }
 
-function likeComment() {
-  uni.showToast({
-    title: '评论点赞暂未接入',
-    icon: 'none'
-  })
+async function handleCommentLike(item: Comment) {
+  if (!ensureLogin()) {
+    return
+  }
+
+  const current = likes.capture()
+  try {
+    await likes.toggle(item)
+  } catch {
+    if (!current()) return
+    uni.showToast({
+      title: '评论点赞操作失败，请重试',
+      icon: 'none'
+    })
+  }
 }
 
 async function sendComment() {
   const content = commentInput.value.trim()
-  if (!content || !postId.value || !ensureLogin()) {
+  if (submittingComment.value || !content || !post.value || !postId.value || !ensureLogin()) {
     return
   }
 
+  const current = likes.capture()
   submittingComment.value = true
   try {
     await commentPost(postId.value, {
@@ -442,25 +474,28 @@ async function sendComment() {
       replyToId: replyTarget.value?.id,
       replyToUserId: replyTarget.value?.userId
     })
+    if (!current() || !post.value) return
 
     commentInput.value = ''
     showInput.value = false
     replyTarget.value = null
     post.value.commentCount += 1
     await loadComments()
+    if (!current()) return
 
     uni.showToast({
       title: '评论成功',
       icon: 'success'
     })
   } catch (error) {
+    if (!current()) return
     logger.error('发表评论失败', error)
     uni.showToast({
       title: '评论失败',
       icon: 'none'
     })
   } finally {
-    submittingComment.value = false
+    if (current()) submittingComment.value = false
   }
 }
 
@@ -472,10 +507,33 @@ function handleShare() {
 }
 
 onShareAppMessage(() => ({
-  title: post.value.title || '社区详情',
+  title: post.value?.title || '社区详情',
   path: `/pages/community-sub/detail?id=${postId.value}`,
-  imageUrl: post.value.images[0] || undefined
+  imageUrl: post.value?.images[0] || undefined
 }))
+
+let unloaded = false
+
+function handleSessionCleared() {
+  if (unloaded || !likes.syncViewer()) return
+
+  comments.value = []
+  closeInput()
+  commentInput.value = ''
+  submittingComment.value = false
+  post.value = createEmptyPost()
+  isFollowing.value = false
+  loading.value = false
+  if (postId.value) void refreshPage()
+}
+
+uni.$on(AUTH_SESSION_CLEARED_EVENT, handleSessionCleared)
+onShow(handleSessionCleared)
+onUnload(() => {
+  unloaded = true
+  uni.$off(AUTH_SESSION_CLEARED_EVENT, handleSessionCleared)
+  likes.dispose()
+})
 
 onLoad((options) => {
   postId.value = typeof options?.id === 'string' ? options.id : ''
@@ -485,7 +543,10 @@ onLoad((options) => {
       title: '缺少帖子 ID',
       icon: 'none'
     })
-    setTimeout(() => uni.navigateBack(), 800)
+    const current = likes.capture()
+    setTimeout(() => {
+      if (current()) uni.navigateBack()
+    }, 800)
     return
   }
 
@@ -683,11 +744,15 @@ onLoad((options) => {
   display: flex;
   align-items: center;
   gap: 4rpx;
+  color: $uni-text-color-placeholder;
+
+  &.liked {
+    color: $dd-orange-700;
+  }
 }
 
 .like-action .count {
   font-size: $uni-font-size-xs;
-  color: $uni-text-color-placeholder;
 }
 
 .comment-content {
@@ -723,6 +788,10 @@ onLoad((options) => {
 }
 
 .sub-comment-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: $uni-spacing-sm;
   font-size: $uni-font-size-sm;
   line-height: 1.6;
   margin-bottom: $uni-spacing-xs;
@@ -730,6 +799,15 @@ onLoad((options) => {
   &:last-child {
     margin-bottom: 0;
   }
+}
+
+.sub-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sub-comment-item .like-action {
+  flex-shrink: 0;
 }
 
 .sub-user {

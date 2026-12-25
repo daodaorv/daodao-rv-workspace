@@ -244,7 +244,7 @@ async function refreshPostCounters(postId: string) {
   })
 }
 
-function toCommentPayload(comment: CommentRecord, replies: CommentRecord[] = []) {
+function toCommentPayload(comment: CommentRecord, replies: CommentRecord[], liked: Set<string>) {
   return {
     id: comment.id,
     postId: comment.postId,
@@ -257,7 +257,7 @@ function toCommentPayload(comment: CommentRecord, replies: CommentRecord[] = [])
     replyToUserName: comment.parent?.author.nickname ?? undefined,
     likeCount: comment.likeCount,
     replyCount: replies.length,
-    isLiked: false,
+    isLiked: liked.has(comment.id),
     createdAt: comment.createdAt.toISOString(),
     replies: replies.map((reply) => ({
       id: reply.id,
@@ -270,7 +270,7 @@ function toCommentPayload(comment: CommentRecord, replies: CommentRecord[] = [])
       replyToUserId: reply.parent?.authorId ?? undefined,
       replyToUserName: reply.parent?.author.nickname ?? undefined,
       likeCount: reply.likeCount,
-      isLiked: false,
+      isLiked: liked.has(reply.id),
       createdAt: reply.createdAt.toISOString()
     }))
   }
@@ -299,13 +299,14 @@ function toCommunityReportPayload(report: {
   }
 }
 
-async function buildCommentsPayload(postId: string, query: z.infer<typeof listCommentsSchema>) {
-  const topLevelComments = await prisma.communityComment.findMany({
-    where: {
-      postId,
-      parentId: null,
-      status: 'PUBLISHED'
-    },
+async function buildCommentsPayload(tx: Prisma.TransactionClient, postId: string, query: z.infer<typeof listCommentsSchema>, viewerId?: string) {
+  const where = { postId, parentId: null, status: 'PUBLISHED' }
+  const total = await tx.communityComment.count({ where })
+  const skip = (query.page - 1) * query.pageSize
+  const pagedTopLevelComments = await tx.communityComment.findMany({
+    where,
+    skip,
+    take: query.pageSize,
     include: {
       author: { include: { avatarAsset: true } },
       parent: {
@@ -314,19 +315,15 @@ async function buildCommentsPayload(postId: string, query: z.infer<typeof listCo
         }
       }
     },
-    orderBy: {
-      createdAt: 'desc'
-    }
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
   })
 
-  const total = topLevelComments.length
-  const skip = (query.page - 1) * query.pageSize
-  const pagedTopLevelComments = topLevelComments.slice(skip, skip + query.pageSize)
   const topLevelCommentIds = pagedTopLevelComments.map((item) => item.id)
 
   const replies = topLevelCommentIds.length
-    ? await prisma.communityComment.findMany({
+    ? await tx.communityComment.findMany({
         where: {
+          postId,
           status: 'PUBLISHED',
           parentId: {
             in: topLevelCommentIds
@@ -346,16 +343,63 @@ async function buildCommentsPayload(postId: string, query: z.infer<typeof listCo
       })
     : []
 
+  const ids = [...topLevelCommentIds, ...replies.map(reply => reply.id)]
+  const likes = viewerId && ids.length ? await tx.communityCommentLike.findMany({
+    where: { accountId: viewerId, commentId: { in: ids } }, select: { commentId: true }
+  }) : []
+  const liked = new Set(likes.map(like => like.commentId))
   return {
     list: pagedTopLevelComments.map((comment) =>
       toCommentPayload(
         comment,
-        replies.filter((reply) => reply.parentId === comment.id)
+        replies.filter((reply) => reply.parentId === comment.id), liked
       )
     ),
     total,
     hasMore: skip + query.pageSize < total
   }
+}
+
+async function lockPublishedPost(tx: Prisma.TransactionClient, postId: string) {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM CommunityPost WHERE id = ${postId} AND status = 'PUBLISHED' FOR UPDATE`
+  if (!rows.length) throw createHttpError(404, '帖子不存在或已下架')
+}
+
+async function lockComment(tx: Prisma.TransactionClient, postId: string, id: string) {
+  const [row] = await tx.$queryRaw<{ parentId: string | null; likeCount: number }[]>`
+    SELECT parentId, likeCount FROM CommunityComment
+    WHERE id = ${id} AND postId = ${postId} AND status = 'PUBLISHED' FOR UPDATE`
+  return row
+}
+
+async function setCommentLike(postId: string, commentId: string, accountId: string, isLiked: boolean) {
+  return prisma.$transaction(async tx => {
+    await lockPublishedPost(tx, postId)
+    // Discover the parent without locking the child first. Recheck the edge under lock.
+    const target = await tx.communityComment.findUnique({ where: { id: commentId }, select: { postId: true, parentId: true } })
+    if (!target || target.postId !== postId) throw createHttpError(404, '评论不存在')
+    if (target.parentId !== null) {
+      const parent = await lockComment(tx, postId, target.parentId)
+      if (!parent || parent.parentId !== null) throw createHttpError(404, '评论不可见')
+    }
+    const row = await lockComment(tx, postId, commentId)
+    if (!row || row.parentId !== target.parentId) throw createHttpError(404, '评论不可见')
+
+    const pair = { accountId, commentId }
+    if (isLiked) {
+      const existing = await tx.communityCommentLike.findUnique({ where: { accountId_commentId: pair } })
+      if (existing) return { isLiked, likeCount: row.likeCount }
+      await tx.communityCommentLike.create({ data: { ...pair, id: `cl_${idAlphabet()}` } })
+    } else {
+      const removed = await tx.communityCommentLike.deleteMany({ where: pair })
+      if (!removed.count) return { isLiked, likeCount: row.likeCount }
+    }
+    const updated = await tx.communityComment.update({
+      where: { id: commentId }, data: { likeCount: { increment: isLiked ? 1 : -1 } }, select: { likeCount: true }
+    })
+    return { isLiked, likeCount: updated.likeCount }
+  })
 }
 
 export async function registerCommunityRoutes(app: FastifyInstance) {
@@ -616,56 +660,53 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
 
   app.get('/v1/community/posts/:id/comments', async (request) => {
     const { id } = request.params as { id: string }
-    const post = await findVisiblePost(id, await getOptionalViewer(request))
-
-    if (!post) {
-      throw createHttpError(404, 'post not found')
-    }
-
+    const viewer = await getOptionalViewer(request)
     const query = listCommentsSchema.parse(request.query)
-    return success(await buildCommentsPayload(id, query))
+    return success(await prisma.$transaction(async tx => {
+      const post = await tx.communityPost.findUnique({ where: { id }, select: { status: true, authorId: true } })
+      if (!post || (post.status !== 'PUBLISHED' && viewer?.sub !== post.authorId && !(viewer && isAdminUser({ user: viewer })))) {
+        throw createHttpError(404, '帖子不存在')
+      }
+      return buildCommentsPayload(tx, id, query, viewer?.sub)
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }))
   })
+
+  for (const action of ['like', 'unlike'] as const) {
+    app.post(`/v1/community/posts/:id/comments/:commentId/${action}`, { preHandler: [app.authenticate] }, async request => {
+      const { id, commentId } = request.params as { id: string; commentId: string }
+      return success(await setCommentLike(id, commentId, request.user.sub, action === 'like'))
+    })
+  }
 
   app.post('/v1/community/posts/:id/comments', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = request.params as { id: string }
-    const post = await findVisiblePost(id, request.user)
-
-    if (!post) {
-      throw createHttpError(404, 'post not found')
-    }
-
     const body = createCommentSchema.parse(request.body)
-
-    if (body.replyToId) {
-      const parentComment = await prisma.communityComment.findUnique({
-        where: { id: body.replyToId }
-      })
-
-      if (!parentComment || parentComment.postId !== id || parentComment.status !== 'PUBLISHED') {
-        throw createHttpError(400, 'parent comment does not belong to this post')
+    const comment = await prisma.$transaction(async tx => {
+      await lockPublishedPost(tx, id)
+      if (body.replyToId) {
+        const parent = await lockComment(tx, id, body.replyToId)
+        if (!parent || parent.parentId !== null) throw createHttpError(400, '只能回复本帖可见的顶层评论')
       }
-    }
-
-    const comment = await prisma.communityComment.create({
-      data: {
-        id: `comment_${idAlphabet()}`,
-        postId: id,
-        authorId: request.user.sub,
-        parentId: body.replyToId ?? null,
-        content: body.content,
-        status: 'PUBLISHED'
-      },
-      include: {
-        author: { include: { avatarAsset: true } },
-        parent: {
-          include: {
-            author: { include: { avatarAsset: true } }
+      await tx.communityPost.update({ where: { id }, data: { commentCount: { increment: 1 } } })
+      return tx.communityComment.create({
+        data: {
+          id: `comment_${idAlphabet()}`,
+          postId: id,
+          authorId: request.user.sub,
+          parentId: body.replyToId ?? null,
+          content: body.content,
+          status: 'PUBLISHED'
+        },
+        include: {
+          author: { include: { avatarAsset: true } },
+          parent: {
+            include: {
+              author: { include: { avatarAsset: true } }
+            }
           }
         }
-      }
+      })
     })
-
-    await refreshPostCounters(id)
 
     return success({
       id: comment.id,
@@ -678,6 +719,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
       replyToUserId: comment.parent?.authorId ?? undefined,
       replyToUserName: comment.parent?.author.nickname ?? undefined,
       likeCount: comment.likeCount,
+      isLiked: false,
       createdAt: comment.createdAt.toISOString(),
       replies: []
     })
