@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url)
 const ts = require('../../../backend/node_modules/typescript')
 const home = '/pages/index/index'
 const login = '/pages/auth/login'
+const register = '/pages/auth/register'
 const completeInfo = '/pages/profile-sub/complete-info'
 const notifications = '/pages/profile-sub/notifications'
 const source = readFileSync(new URL(`../..${home}.vue`, import.meta.url), 'utf8')
@@ -16,13 +17,15 @@ const source = readFileSync(new URL(`../..${home}.vue`, import.meta.url), 'utf8'
 function compile(path, exposed = '') {
   const file = readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
   const script = path.endsWith('.vue') ? file.match(/<script setup lang="ts">([\s\S]+?)<\/script>/)[1] : file
-  return ts.transpileModule(script + exposed, {
+  return ts.transpileModule(script.replace(/import\.meta\.glob.*$/m, '{}') + exposed, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText
 }
 
 const homeScript = compile('pages/index/index.vue', '\nexport { unreadCount, openNotifications }')
-const loginScript = compile('pages/auth/login.vue', '\nexport { consentPanel, loginType, usernameForm, handleLogin, handleWechatOneClickLogin, finishWechatLogin, handleOneClickLogin }')
+const loginScript = compile('pages/auth/login.vue', '\nexport { consentPanel, loginType, usernameForm, handleLogin, handleWechatOneClickLogin, finishWechatLogin, handleOneClickLogin, goToRegister }')
+const registerScript = compile('pages/auth/register.vue', '\nexport { consentPanel, formData, handleRegister, goToLogin, consentAccount }')
+const panelScript = compile('components/ConsentPanel.vue', '\nexport { selections, clearSelections, confirmAfterLogin, toggle }')
 const completeInfoScript = compile('pages/profile-sub/complete-info.vue', '\nexport { userInfo, handleSave, handleSkip }')
 const authScript = compile('utils/auth.ts')
 const authSessionScript = compile('utils/auth-session.ts')
@@ -62,6 +65,7 @@ function setup(destination = home, { platform = 'h5', isNewUser = true, selectio
       for (const listener of listeners.get(event) ?? []) listener(payload)
     },
     login: ({ success }) => success({ code: 'test-code' }),
+    showModal: ({ complete }) => complete(),
     showToast() {}
   }
   const account = { token: 'token-A', refreshToken: 'refresh-A', userInfo: { id: 'A', phone: 'wechat_A' } }
@@ -77,7 +81,9 @@ function setup(destination = home, { platform = 'h5', isNewUser = true, selectio
     },
     './logger': { logger },
     '@/utils/logger': { logger },
+    '@/utils/share': { resolveShareLanding: async () => null },
     '@/api/auth': {
+      register: async ({ phone }) => ({ ...account, userInfo: { id: 'registered', phone } }),
       loginWithUsername: async () => account,
       wechatLogin: async () => ({ ...account, isNewUser: true }),
       alipayLogin: async () => ({ ...account, isNewUser }),
@@ -96,10 +102,10 @@ function setup(destination = home, { platform = 'h5', isNewUser = true, selectio
     '@/api/community': { getPosts: async () => ({ list: [] }) }
   }
 
-  function run(script) {
+  function run(script, globals = {}) {
     const exports = {}
     runInNewContext(script, {
-      exports, require: name => deps[name], uni, getCurrentPages: () => stack,
+      ...globals, exports, require: name => deps[name], uni, getCurrentPages: () => stack,
       setTimeout: (callback, delay) => timers.push({ callback, delay })
     })
     return exports
@@ -126,6 +132,37 @@ function setup(destination = home, { platform = 'h5', isNewUser = true, selectio
     }
     return page
   }
+  const registerPage = async (recording = true) => {
+    assert.equal(current(), login)
+    loginPage().goToRegister()
+    assert.equal(current(), register)
+    const { ref, watch, reactive } = require('vue')
+    Object.assign(deps.vue, { ref, watch, reactive, onBeforeUnmount() {} })
+    const page = run(registerScript)
+    await load(stack.at(-1).options)
+    deps['../../shared/ui/consent-panel'] = deps['../../../shared/ui/consent-panel']
+    const documents = [
+      { businessType: 'user_agreement', version: 7, pdfPath: '/terms.pdf' },
+      { businessType: 'privacy_policy', version: 3, pdfPath: '/privacy.pdf' }
+    ]
+    const own = { documents: documents.map(row => ({ ...row, status: 'required' })), records: [] }
+    const api = {
+      getPublishedAgreements: async () => ({ documents, consentRecordingEnabled: recording }),
+      getMyConsents: async () => own,
+      confirmMyConsent: async input => {
+        consentCalls.push({ ...input, id: auth.getCurrentUser()?.id })
+        return own
+      }
+    }
+    const panel = run(panelScript, {
+      defineProps: () => ({ account: page.consentAccount, api }),
+      withDefaults: (props, defaults) => ({ ...defaults, ...props }), defineExpose() {}
+    })
+    page.consentPanel.value = panel
+    await mount()
+    Object.assign(page.formData.value, { phone: '13800000000', code: '123456' })
+    return { ...page, panel, documents }
+  }
   const profilePage = () => {
     const page = run(completeInfoScript)
     load(stack.at(-1).options)
@@ -133,13 +170,63 @@ function setup(destination = home, { platform = 'h5', isNewUser = true, selectio
   }
   return {
     page, pending, stack, current, open, uni, auth, authSession, signIn, loginPage, profilePage, savedProfiles, consentCalls,
-    show, unload, listeners, finishDelay: () => {
+    registerPage, show, unload, listeners, finishDelay: () => {
       const index = timers.findIndex(({ delay }) => delay === 1500)
       assert.notEqual(index, -1)
       timers.splice(index, 1)[0].callback()
     }
   }
 }
+
+async function finishRegistration(fixture, page) {
+  await page.handleRegister()
+  fixture.finishDelay()
+  assert.equal(fixture.auth.getCurrentUser()?.id, 'registered')
+}
+
+for (const [fromBell, index] of [[true, 0], [false, 1]]) {
+  test(fromBell ? '首页铃铛转手机号注册后直达通知，仅确认本人选中的服务协议' : '普通手机号注册返回登录，仅确认本人选中的隐私政策', async () => {
+    const fixture = setup(home, { selections: { user_agreement: 1, privacy_policy: 2 } })
+    if (fromBell) fixture.page.openNotifications()
+    else fixture.open(login)
+    const page = await fixture.registerPage()
+    const row = page.documents[index]
+    page.panel.toggle(row, true)
+    await finishRegistration(fixture, page)
+    assert.equal(fixture.current(), fromBell ? notifications : login)
+    assert.deepEqual(fixture.consentCalls, [{ id: 'registered', businessType: row.businessType, version: row.version, confirmed: true }])
+  })
+}
+
+test('取消通知注册再普通注册不残留目标或勾选，换号也清空勾选', async () => {
+  const fixture = setup()
+  fixture.page.openNotifications()
+  const first = await fixture.registerPage()
+  first.panel.toggle(first.documents[0], true)
+  first.goToLogin()
+  assert.equal(Object.keys(first.panel.selections()).length, 0)
+  assert.equal(fixture.current(), login)
+  fixture.uni.navigateBack()
+  assert.equal(fixture.current(), home)
+  fixture.open(login)
+  const next = await fixture.registerPage()
+  assert.equal(Object.keys(next.panel.selections()).length, 0)
+  next.panel.toggle(next.documents[1], true)
+  next.formData.value.phone = '13900000000'
+  await finishRegistration(fixture, next)
+  assert.equal(fixture.current(), login)
+  assert.deepEqual(fixture.consentCalls, [])
+})
+
+test('协议记录关闭时勾选不写入且不阻断通知注册', async () => {
+  const fixture = setup()
+  fixture.page.openNotifications()
+  const page = await fixture.registerPage(false)
+  page.panel.toggle(page.documents[0], true)
+  await finishRegistration(fixture, page)
+  assert.equal(fixture.current(), notifications)
+  assert.deepEqual(fixture.consentCalls, [])
+})
 
 async function finishAccountLogin(fixture) {
   const page = fixture.loginPage()

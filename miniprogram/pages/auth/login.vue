@@ -716,7 +716,9 @@ const handleForgetPassword = () => {
 const goToRegister = () => {
 	intent.clear()
 	uni.navigateTo({
-		url: '/pages/auth/register'
+		url: buildRedirectUrl('/pages/auth/register', {
+			redirect: getRedirectUrl() === NOTIFICATIONS_URL ? NOTIFICATIONS_URL : undefined
+		})
 	})
 }
 
