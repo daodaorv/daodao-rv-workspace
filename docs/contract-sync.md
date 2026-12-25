@@ -146,6 +146,13 @@
 
 `GET /api/ops/v1/rental-orders` 接受可选的 `rentalSource`，与 PC 租赁订单查询共用条件。`ordinary` 为普通租赁，`special-offer` 包含全部特惠订单，`special-offer-return-exception` 从特惠订单中筛出已有错店还车记录、已按逾期结算或使用中已超过约定还车时间的订单。省略参数时查询所有来源。查询结果和分页总数均受当前门店、职责、日期、状态和关键词限制。
 
+### 社区评论与回复点赞（2026-12-25）
+
+- 登录后调用 `POST /api/v1/community/posts/{id}/comments/{commentId}/like` 或 `POST /api/v1/community/posts/{id}/comments/{commentId}/unlike`。顶层评论与二级回复均用自身 ID，无需请求体。返回 `data.isLiked` 和 `data.likeCount`，重复相同动作不重复计数。
+- 帖子、顶层评论、目标回复必须同帖且全部为 `PUBLISHED`。未登录写入返回 401，不存在、不可见、串帖或超出两层的点赞目标返回 404。创建回复只接受本帖已发布顶层评论的 `replyToId`，非法目标返回 400，回复对象由服务端推导。
+- 评论列表按顶层分页，在同一快照内批量读取本页两层的本人点赞关系。游客 `isLiked` 恒为 `false`。媒体、审核、管理权限、帖子点赞接口保持原契约。
+- 先部署 MySQL 迁移 `20261225000100_community_comment_like`，再发布后端与小程序。旧计数保留，不推断历史点赞人。回滚先撤入口再撤后端，保留新表和已有关系，禁止直接删表或重算旧计数。
+
 ### 微信社区运营
 
 `/api/ops/v1/community/topics` 支持 GET 筛选、POST 创建以及 PATCH `/:id` 更新；`/api/ops/v1/community/recommendations` 支持 GET 分页与筛选、POST 创建、PATCH `/:id` 编辑和 DELETE `/:id` 删除。推荐起止时间以 ISO UTC 传输。两端操作同一组话题、推荐、帖子精选标记和审计记录。服务端对微信各请求读取在职平台员工的当前 `community.operations.manage` 权限。

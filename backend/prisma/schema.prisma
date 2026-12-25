@@ -72,6 +72,7 @@ model Account {
   communityComments                       CommunityComment[]                    @relation("CommunityCommentAuthor")
   reviewedCommunityComments               CommunityComment[]                    @relation("CommunityCommentReviewer")
   communityPostLikes                      CommunityPostLike[]
+  communityCommentLikes                   CommunityCommentLike[]
   communityPostFavorites                  CommunityPostFavorite[]
   communityFollowing                      CommunityFollow[]                     @relation("CommunityFollowFollower")
   communityFollowers                      CommunityFollow[]                     @relation("CommunityFollowFollowing")
@@ -3876,10 +3877,23 @@ model CommunityComment {
   reviewer     Account?           @relation("CommunityCommentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   parent       CommunityComment?  @relation("CommunityCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
   replies      CommunityComment[] @relation("CommunityCommentReplies")
+  likes        CommunityCommentLike[]
 
   @@index([postId, status, createdAt])
   @@index([authorId, status, createdAt])
   @@index([status, createdAt])
+}
+
+model CommunityCommentLike {
+  id        String           @id
+  accountId String
+  commentId String
+  createdAt DateTime         @default(now())
+  account   Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  comment   CommunityComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, commentId])
+  @@index([commentId])
 }
 
 model CommunityReport {

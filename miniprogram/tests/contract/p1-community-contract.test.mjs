@@ -152,6 +152,29 @@ test('miniprogram P1 community and home content contract stays aligned with back
   assert.equal(typeof commentPayload.data.userName, 'string')
   assert.equal(typeof commentPayload.data.userAvatar, 'string')
 
+  const thread = `/v1/community/posts/${targetPost.id}/comments`
+  const reply = await requestJson(thread, {
+    method: 'POST', headers, body: JSON.stringify({ content: '二级回复', replyToId: commentPayload.data.id })
+  })
+  const ids = [commentPayload.data.id, reply.data.id]
+  for (const id of ids) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await requestJson(`${thread}/${id}/like`, { method: 'POST', headers })
+      assert.deepEqual(result.data, { isLiked: true, likeCount: 1 })
+    }
+  }
+  for (const authenticated of [true, false]) {
+    const page = await requestJson(thread, authenticated ? { headers } : {})
+    const root = page.data.list.find(item => item.id === ids[0])
+    assert.ok(root)
+    assert.equal(root.isLiked, authenticated)
+    assert.equal(root.replies.find(item => item.id === ids[1])?.isLiked, authenticated)
+  }
+  for (const id of ids) {
+    const result = await requestJson(`${thread}/${id}/unlike`, { method: 'POST', headers })
+    assert.deepEqual(result.data, { isLiked: false, likeCount: 0 })
+  }
+
   const profilePayload = await requestJson(`/v1/community/users/${detailPayload.data.userId}/profile`, {
     headers
   })

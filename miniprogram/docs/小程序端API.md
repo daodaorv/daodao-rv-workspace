@@ -397,10 +397,14 @@
 - `POST /api/v1/community/posts/{id}/unfavorite`
 - `GET /api/v1/community/posts/{id}/comments`
 - `POST /api/v1/community/posts/{id}/comments`
+- `POST /api/v1/community/posts/{id}/comments/{commentId}/like`
+- `POST /api/v1/community/posts/{id}/comments/{commentId}/unlike`
 - `GET /api/v1/community/users/{id}/profile`
 - `POST /api/v1/community/users/{id}/follow`
 - `POST /api/v1/community/users/{id}/unfollow`
 - `POST /api/v1/community/upload/image`
+
+`likeComment(postId, commentId)`、`unlikeComment(postId, commentId)` 使用目标顶评或二级回复自身 ID，登录后发送，无需请求体。重复请求返回当前 `{ isLiked, likeCount }`，仅按服务端成功结果更新该项。游客列表两层 `isLiked` 均为 `false`。写入未登录返回 401，目标不可见或跨帖返回 404。创建回复的 `replyToId` 只能是本帖已发布顶评 ID，跨帖或回复二级返回 400。换号重载，忽略旧会话、旧页面和已被新操作取代的列表响应，失败保留原状态。
 
 ### P1 Support 链路
 
