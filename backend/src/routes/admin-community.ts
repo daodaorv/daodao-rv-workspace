@@ -997,35 +997,24 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
 
     const { id } = request.params as { id: string }
     const body = handleReportSchema.parse(request.body)
+    // Locate the edge before starting the transaction. The count must see replies
+    // committed while the handler waited for the post lock.
+    const existing = await app.prisma.communityReport.findUnique({
+      where: { id }, select: { targetType: true, targetId: true, status: true }
+    })
+    if (!existing) throw createHttpError(404, '举报记录不存在')
+    const edge = body.action === 'hide_comment' && existing.targetType === 'comment'
+      ? await app.prisma.communityComment.findUnique({
+        where: { id: existing.targetId }, select: { postId: true, parentId: true }
+      })
+      : null
+
     return app.prisma.$transaction(async transaction => {
       const context = { prisma: transaction }
-      const existing = await transaction.communityReport.findUnique({
-        where: { id },
-        include: {
-          reporter: {
-            select: {
-              id: true,
-              nickname: true,
-              avatarAsset: { select: { url: true } },
-              phone: true
-            }
-          },
-          handler: {
-            select: {
-              id: true,
-              nickname: true,
-              avatarAsset: { select: { url: true } },
-              phone: true
-            }
-          }
-        }
+      const claim = await transaction.communityReport.updateMany({
+        where: { id, status: 'pending', targetType: existing.targetType, targetId: existing.targetId },
+        data: { handledById: request.user.sub }
       })
-
-      if (!existing) {
-        throw createHttpError(404, '举报记录不存在')
-      }
-
-      const claim = await transaction.communityReport.updateMany({ where: { id, status: 'pending' }, data: { handledById: request.user.sub } })
       if (!claim.count) throw createHttpError(409, '这条举报已经处理，请刷新列表')
 
       let targetPost: { id: string; title: string; type: string; status: string } | null = null
@@ -1034,6 +1023,22 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
       if (body.action === 'hide_comment') {
         if (existing.targetType !== 'comment') {
           throw createHttpError(409, '被举报的内容不是评论')
+        }
+
+        if (!edge) throw createHttpError(404, '评论不存在')
+        const [post] = await transaction.$queryRaw<{ id: string }[]>`
+          SELECT id FROM CommunityPost WHERE id = ${edge.postId} FOR UPDATE`
+        if (!post) throw createHttpError(404, '帖子不存在')
+        const lockComment = async (commentId: string) => {
+          const [row] = await transaction.$queryRaw<{ parentId: string | null }[]>`
+            SELECT parentId FROM CommunityComment WHERE id = ${commentId} AND postId = ${post.id} FOR UPDATE`
+          return row
+        }
+        if (edge.parentId !== null && (await lockComment(edge.parentId))?.parentId !== null) {
+          throw createHttpError(409, '上级评论已变更，请刷新列表')
+        }
+        if ((await lockComment(existing.targetId))?.parentId !== edge.parentId) {
+          throw createHttpError(409, '评论归属已变更，请刷新列表')
         }
 
         const comment = await transaction.communityComment.update({

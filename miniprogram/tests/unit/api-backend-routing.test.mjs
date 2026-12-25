@@ -12,7 +12,7 @@ test.after(() => { globalThis.uni = originalUni })
 let pageInstance = 0
 const nextTurn = () => new Promise(resolve => setImmediate(resolve))
 
-async function openCommunityPage(initialViewer = 'a') {
+async function openCommunityPage(initialViewer = 'a', pending = false) {
   const source = await readFile(`${root}/pages/community-sub/detail.vue`, 'utf8')
   for (const item of ['comment', 'reply']) assert.ok(source.includes(`@click.stop="handleCommentLike(${item})"`))
   const script = source.split('<script setup lang="ts">')[1].split('</script>')[0]
@@ -28,7 +28,10 @@ async function openCommunityPage(initialViewer = 'a') {
   const toasts = []
   let viewer = initialViewer
   let navigated = false
+  const listeners = new Set()
   globalThis.uni = {
+    $on(name, fn) { if (name === 'auth-session-cleared') listeners.add(fn) },
+    $off(name, fn) { if (name === 'auth-session-cleared') listeners.delete(fn) },
     computed, ref, onLoad: fn => { hooks.load = fn }, onShow: fn => { hooks.show = fn },
     onUnload: fn => { hooks.unload = fn }, onShareAppMessage() {},
     getStorageSync: key => key === 'token' ? viewer : key === 'userInfo' ? { id: viewer } : '',
@@ -51,9 +54,67 @@ async function openCommunityPage(initialViewer = 'a') {
     await nextTurn()
   }
   hooks.load({ id: 'p' })
-  await refresh()
-  return { page, hooks, calls, toasts, take, refresh, navigated: () => navigated, switchTo(id) { viewer = id; hooks.show() } }
+  if (!pending) await refresh()
+  return { page, hooks, calls, toasts, take, refresh, listeners,
+    clear() { viewer = ''; for (const fn of [...listeners]) fn() },
+    navigated: () => navigated, switchTo(id) { viewer = id; hooks.show() } }
 }
+
+for (const beforeShow of [false, true]) {
+  for (const failure of [false, true]) {
+    test(`首次显示${beforeShow ? '前' : '后'}清凭证只补拉一次，忽略旧${failure ? '失败' : '成功'}`, async () => {
+      const { page, hooks, calls, toasts, clear, take, refresh, listeners } = await openCommunityPage('a', true)
+      const oldPost = take('')
+      const oldList = take('/comments')
+      if (!beforeShow) hooks.show()
+      clear()
+      clear()
+      await nextTurn()
+      assert.equal(calls.length, 2)
+      hooks.show()
+      assert.equal(calls.length, 2)
+      if (beforeShow) await refresh()
+      oldPost({ id: 'old' }, failure ? 500 : 0)
+      oldList({ list: [{ id: 'old' }] }, failure ? 500 : 0)
+      await nextTurn()
+      if (!beforeShow) {
+        assert.equal(page.loading.value, true)
+        await refresh()
+      }
+      assert.equal(page.loading.value, false)
+      assert.equal(page.post.value.id, 'p')
+      assert.equal(page.comments.value[0].id, 'top')
+      assert.deepEqual(toasts, [])
+      hooks.unload()
+      assert.equal(listeners.size, 0)
+      assert.equal(calls.length, 0)
+    })
+  }
+}
+
+test('首次显示后清凭证，旧请求结束后游客详情能退出加载', async () => {
+  const { hooks, calls, clear, page, take, refresh } = await openCommunityPage('a', true)
+  hooks.show()
+  clear()
+  take('')({ id: 'old' })
+  take('/comments')({ list: [{ id: 'old' }] })
+  await nextTurn()
+  if (calls.length) await refresh()
+  assert.equal(page.loading.value, false)
+  assert.equal(page.post.value.id, 'p')
+  assert.equal(calls.length, 0)
+  hooks.unload()
+})
+
+test('详情卸载后清凭证不补拉', async () => {
+  const { hooks, calls, clear, listeners } = await openCommunityPage()
+  hooks.show()
+  hooks.unload()
+  clear()
+  await nextTurn()
+  assert.equal(listeners.size, 0)
+  assert.equal(calls.length, 0)
+})
 
 test('社区详情页接入真实状态工具和 API，隔离帖子赞、两层评论赞与迟到请求', async () => {
   const { page, hooks, calls, toasts, take, refresh, navigated, switchTo } = await openCommunityPage('')

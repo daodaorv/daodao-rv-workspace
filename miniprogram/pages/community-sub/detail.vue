@@ -177,6 +177,7 @@ import {
   type Comment,
   type CommunityPost
 } from '@/api/community'
+import { AUTH_SESSION_CLEARED_EVENT } from '@/utils/auth-session'
 import { createCommentLikeState, readCommunityViewerKey } from '@/utils/community-comment-likes'
 import { logger } from '@/utils/logger'
 import { renderRichContent } from '@/utils/rich-content'
@@ -511,6 +512,29 @@ onShareAppMessage(() => ({
   imageUrl: post.value?.images[0] || undefined
 }))
 
+let unloaded = false
+
+function handleSessionCleared() {
+  if (unloaded || !likes.syncViewer()) return
+
+  comments.value = []
+  closeInput()
+  commentInput.value = ''
+  submittingComment.value = false
+  post.value = createEmptyPost()
+  isFollowing.value = false
+  loading.value = false
+  if (postId.value) void refreshPage()
+}
+
+uni.$on(AUTH_SESSION_CLEARED_EVENT, handleSessionCleared)
+onShow(handleSessionCleared)
+onUnload(() => {
+  unloaded = true
+  uni.$off(AUTH_SESSION_CLEARED_EVENT, handleSessionCleared)
+  likes.dispose()
+})
+
 onLoad((options) => {
   postId.value = typeof options?.id === 'string' ? options.id : ''
 
@@ -528,20 +552,6 @@ onLoad((options) => {
 
   refreshPage()
 })
-
-onShow(() => {
-  if (likes.syncViewer()) {
-    comments.value = []
-    closeInput()
-    commentInput.value = ''
-    submittingComment.value = false
-    post.value = createEmptyPost()
-    isFollowing.value = false
-    refreshPage()
-  }
-})
-
-onUnload(() => likes.dispose())
 </script>
 
 <style lang="scss" scoped>
