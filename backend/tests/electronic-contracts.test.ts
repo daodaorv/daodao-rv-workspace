@@ -16,11 +16,44 @@ const archiveAssets: string[] = []
 let assetId:string
 const templateKey='private/contracts/template-rental-pdf-v1-1/template/template.pdf'
 const pdfBytes=Buffer.from('%PDF-1.4 test')
-beforeAll(async () => { app=await createApp(); await memoryOss.put(templateKey,pdfBytes,{mime:'application/pdf',headers:{'x-oss-object-acl':'private'}});assetId=(await prisma.fileAsset.create({data:{kind:'contract-template-private',url:'',path:templateKey,objectKey:templateKey,storageProvider:'oss',mirrorStatus:'synced',filename:'template.pdf',mimeType:'application/pdf',size:pdfBytes.length}})).id; for(const phone of ['13900000000','13800000000']){const login=await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{phone,password:'Passw0rd!'}});const account=await prisma.account.findUniqueOrThrow({where:{phone}});if(phone==='13900000000'){adminId=account.id;adminToken=login.json().data.token}else{ownerId=account.id;ownerToken=login.json().data.token}} const vehicle=await prisma.vehicle.findFirstOrThrow();storeId=vehicle.storeId })
+beforeAll(async () => { app=await createApp()
+ const database = new URL(process.env.TEST_DATABASE_URL!).pathname.slice(1)
+ expect(database).toMatch(/^daodao_test_run_[a-z0-9]+$/)
+ const identity = await app.inject({ url: '/ready/identity', headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN } })
+ expect(identity.json().data.databaseName).toBe(database)
+ console.info('合同测试首写前已核对临时库', database)
+ await memoryOss.put(templateKey,pdfBytes,{mime:'application/pdf',headers:{'x-oss-object-acl':'private'}});assetId=(await prisma.fileAsset.create({data:{kind:'contract-template-private',url:'',path:templateKey,objectKey:templateKey,storageProvider:'oss',mirrorStatus:'synced',filename:'template.pdf',mimeType:'application/pdf',size:pdfBytes.length}})).id; for(const phone of ['13900000000','13800000000']){const login=await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{phone,password:'Passw0rd!'}});const account=await prisma.account.findUniqueOrThrow({where:{phone}});if(phone==='13900000000'){adminId=account.id;adminToken=login.json().data.token}else{ownerId=account.id;ownerToken=login.json().data.token}} const vehicle=await prisma.vehicle.findFirstOrThrow();storeId=vehicle.storeId })
 afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks()})
-afterAll(async()=>{await prisma.electronicContractEvent.deleteMany({where:{contractId:{in:ids}}});await prisma.electronicContract.deleteMany({where:{id:{in:ids}}});await prisma.fileAsset.deleteMany({where:{id:{in:archiveAssets}}});await prisma.fileAsset.delete({where:{id:assetId}});await memoryOss.delete(templateKey);await app.close()})
+afterAll(async()=>{if (!assetId) { await app?.close(); return } await prisma.electronicContractEvent.deleteMany({where:{contractId:{in:ids}}});await prisma.electronicContract.deleteMany({where:{id:{in:ids}}});await prisma.fileAsset.deleteMany({where:{id:{in:archiveAssets}}});await prisma.fileAsset.delete({where:{id:assetId}});await memoryOss.delete(templateKey);await app.close()})
 async function fixture(status='draft'){const row=await prisma.electronicContract.create({data:{businessType:'rental',businessId:'TEST-JZQ-'+crypto.randomUUID(),accountId:ownerId,storeId,templateId:'rental-pdf-v1',version:1,title:'测试PDF合同',html:JSON.stringify({format:'pdf',fileAssetId:assetId,fileHash:contractHash(pdfBytes),templateVersion:1,templateNo:'TPL-1',templateParams:{orderNo:'TEST-1'}}),contentHash:'test',status,signers:[{accountId:ownerId,identityType:1,fullName:'测试',identityCard:'TEST-ID',mobile:'13800000000',searchKey:'承租方签署处'}],createdBy:adminId}});ids.push(row.id);return row}
 describe('电子合同 PDF 模板流程',()=>{
+ it('客户列表和签署链接按合同真实业务类型隔离，保留本人查阅和管理端权限', async () => {
+  vi.stubEnv('JUNZIQIAN_APP_KEY', crypto.randomUUID())
+  vi.stubEnv('JUNZIQIAN_APP_SECRET', crypto.randomUUID())
+  vi.stubEnv('JUNZIQIAN_ENVIRONMENT', 'sandbox')
+  const provider = vi.spyOn(JunziqianClient.prototype, 'signingLink').mockResolvedValue('https://sign.example.test/')
+  const allowed = ['rental', 'rental_incident', 'hosting']
+  const blocked = ['new_vehicle_sale', 'used_vehicle_sale', 'consignment']
+  const headers = { authorization: 'Bearer ' + ownerToken }
+  const other = { authorization: 'Bearer ' + adminToken }
+  const base = '/api/v1/electronic-contracts'
+  for (const businessType of [...allowed, ...blocked]) {
+   const row = await fixture('pending')
+   await prisma.electronicContract.update({ where: { id: row.id }, data: { businessType, applyNo: crypto.randomUUID() } })
+   const path = base + '/' + row.id
+   const link = path + '/signing-link?businessType=rental'
+   const list = await app.inject({ url: base, headers })
+   expect(list.json().data.some((item: { id: string }) => item.id === row.id)).toBe(allowed.includes(businessType))
+   expect((await app.inject({ url: path, headers })).json().data.businessType).toBe(businessType)
+   expect((await app.inject({ url: path, headers: other })).statusCode).toBe(404)
+   expect((await app.inject({ method: 'POST', url: link, headers: other })).statusCode).toBe(404)
+   expect((await app.inject({ url: '/api/admin/v1/electronic-contracts/' + row.id, headers: other })).statusCode).toBe(200)
+   provider.mockClear()
+   const response = await app.inject({ method: 'POST', url: link, headers, payload: { businessType: 'rental' } })
+   expect(response.statusCode).toBe(allowed.includes(businessType) ? 200 : 403)
+   expect(provider).toHaveBeenCalledTimes(allowed.includes(businessType) ? 1 : 0)
+  }
+ })
  it('主合同拒签按净费用比例退款，忽略旧版本及使用中订单', async () => {
   const vehicle = await prisma.vehicle.findFirstOrThrow({ where: { storeId } })
   const order = await prisma.order.create({ data: { orderNo: 'TEST-REFUSE-' + crypto.randomUUID(), accountId: ownerId, vehicleId: vehicle.id, pickupStoreId: storeId, returnStoreId: storeId, pickupTime: new Date(Date.now() + 7 * 86400000), returnTime: new Date(Date.now() + 9 * 86400000), status: 'ready', totalAmount: 10000, actualAmount: 9000, contactName: '测试承租人', contactPhone: '13800000000', pricingSnapshot: { couponDiscountCents: 1000 }, commissionFeeSnapshot: [{ id: 'rental_fee', amountCents: 10000 }] } })

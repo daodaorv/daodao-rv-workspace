@@ -2,7 +2,7 @@
   <view class="mall-page">
     <view class="hero"><text class="hero-title">房车商城</text><text class="hero-subtitle">新车、二手车与寄售车源</text></view>
     <view class="entry-grid">
-      <view v-for="entry in entries" :key="entry.title" class="entry" :class="{ upcoming: entry.upcoming }" @tap="entry.action"><text class="entry-title">{{ entry.title }}</text><text class="entry-desc">{{ entry.desc }}</text></view>
+      <view v-for="entry in visibleEntries" :key="entry.title" class="entry" :class="{ upcoming: entry.upcoming }" @tap="entry.action"><text class="entry-title">{{ entry.title }}</text><text class="entry-desc">{{ entry.desc }}</text></view>
     </view>
     <button class="progress-entry" @tap="openProgress">我的咨询进度</button>
     <view class="section-title">精选车源</view>
@@ -30,9 +30,10 @@ const entries = [
   { title: '新车', desc: '现车与车型预售', action: () => uni.navigateTo({ url: '/pages/mall-sub/index?type=new_stock' }) },
   { title: '二手车', desc: '车况透明可预约', action: () => uni.navigateTo({ url: '/pages/mall-sub/index?type=used' }) },
   { title: '卖车寄售', desc: '提交资料获取评估', action: () => uni.navigateTo({ url: '/pages/mall-sub/sell' }) },
-  { title: '房车配件', desc: '即将开放', upcoming: true, action: () => uni.showToast({ title: '房车配件即将开放', icon: 'none' }) },
-  { title: '维修保养', desc: '即将开放', upcoming: true, action: () => uni.showToast({ title: '维修保养即将开放', icon: 'none' }) }
+  { title: '房车配件', desc: '即将开放', upcoming: true, visible: false, action: () => uni.showToast({ title: '房车配件即将开放', icon: 'none' }) },
+  { title: '维修保养', desc: '即将开放', upcoming: true, visible: false, action: () => uni.showToast({ title: '维修保养即将开放', icon: 'none' }) }
 ]
+const visibleEntries = entries.filter(entry => entry.visible !== false)
 
 async function load(listingType?: string) {
   loading.value = true; error.value = ''
@@ -77,6 +78,9 @@ onShareAppMessage(() => ({ title: '房车商城｜新车、二手车与寄售', 
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16rpx;
   margin: 24rpx 0;
+}
+.entry:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 .entry,
 .listing,

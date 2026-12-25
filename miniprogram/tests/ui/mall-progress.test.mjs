@@ -153,7 +153,7 @@ test('取消事件只传四个约定字段，详情按释放结果刷新选槽�
 
 test('商城入口位于所有车源状态之前，直接导航并保留原入口', () => {
   for (const account of [visitor, accountA]) {
-    const page = fixture('mall/index', 'openProgress, entries, loading, error, items', { session: account })
+    const page = fixture('mall/index', 'openProgress, entries, visibleEntries, loading, error, items', { session: account })
     assert.match(page.template, /<button[^>]+@tap="openProgress">我的咨询进度<\/button>[\s\S]*?<view v-if="loading"/)
     for (const [loading, error, items] of [[true, '', []], [false, '失败', []], [false, '', []], [false, '', [{ id: '1' }]]]) {
       page.loading.value = loading
@@ -164,6 +164,10 @@ test('商城入口位于所有车源状态之前，直接导航并保留原入�
     assert.deepEqual(names(page), Array(4).fill('navigateTo'))
     assert.ok(page.calls.every(([, options]) => options.url === progressUrl))
     assert.deepEqual(Array.from(page.entries, entry => entry.title), ['新车', '二手车', '卖车寄售', '房车配件', '维修保养'])
+    assert.match(page.template, /v-for="entry in visibleEntries"/)
+    assert.doesNotMatch(page.template, /v-for="entry in entries"|房车配件|维修保养/)
+    assert.deepEqual(Array.from(page.visibleEntries, entry => entry.title), ['新车', '二手车', '卖车寄售'])
+    assert.ok(page.entries.slice(3).every(entry => entry.visible === false && !page.visibleEntries.includes(entry)))
     page.entries[2].action()
     page.entries[3].action()
     page.entries[4].action()

@@ -861,7 +861,7 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 - PC系统设置→电子合同新增“检查君子签沙箱”；凭证仅取后端环境，不由浏览器发送。`enabled/autoSign`旧配置不代表接入闭环，不触发真实签署。
 - `backend/src/services/junziqian-client.ts`只允许沙箱；SHA256请求鉴权、SHA1原文回调验签。旧`lib/junziqian.ts`的15分钟窗口不用于实际回调。
 - 管理员`/api/admin/v1/electronic-contracts`：GET列表、POST冻结创建；`/templates` GET模板元数据；`/:id` GET模板参数与实例信息；`/:id/send`和`/:id/sync` POST发起及同步；`/:id/signing-link` POST本人链接；`/:id/file` GET鉴权PDF。须`system.settings.manage`和门店范围。创建仅允许已发布的`rental-pdf-v1`、`hosting-pdf-v1`及其他已登记 PDF 模板，验证真实业务及签署角色；相同业务/模板/版本不可改写。
-- 客户`/api/v1/electronic-contracts`及`/:id` GET仅本人；`/:id/signing-link` POST只返回本人链接；`/:id/file` GET仅本人归档PDF。列表不返回证件、链接或私有路径。小程序个人中心新增“我的电子合同”。
+- 客户 GET `/api/v1/electronic-contracts` 按本人及实际业务类型过滤后取最新 100 条，支持 rental、rental_incident、hosting。订单筛选仍限本单租赁及关联事故协议。本人详情和归档文件读取不变，非本人返回 404。POST `/:id/signing-link` 对本人新车销售、二手车销售、寄售交易及未开放类型返回 403，不调用签署渠道。管理端权限和寄售车辆入场双签不变。商城首页隐藏房车配件及维修保养，保留配置和操作。
 - 现场`GET /api/ops/v1/tasks/:id/electronic-contracts`仅指派员工读取所关联租赁订单的合同摘要，不返回正文、证件及代签链接。
 - `POST /api/integrations/junziqian/callback`接收原始六字段表单，验签后持久化去重才返回`{"success":true}`；不按单方回调直接标记整单完成。后台每30秒查询整单状态；PDF与证据ZIP归档到非公开目录并计算哈希；下载重新校验哈希。归档失败可同步重试。
 - 发起通过数据库条件更新防重；结果不确定进入`uncertain`，禁止自动重发。签约不自动推进付款、交车、过户或结算。状态`draft/sending/uncertain/pending/signed/preserved/refused/voided`；归档状态`pending/archived/failed`独立。

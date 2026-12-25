@@ -91,7 +91,7 @@
 
 ## 电子合同（君子签沙箱）
 
-个人中心入口`pages/contracts/index`，签署页面`pages/contracts/sign?id=合同ID`。GET `/api/v1/electronic-contracts`返回本人列表；GET同路径`/:id`返回本人冻结正文；POST `/:id/signing-link`返回`{url}`本人临时签署链接；GET `/:id/file`为鉴权PDF文件流，尚未归档返回409。普通接口使用统一响应信封。列表包含`id/businessType/businessId/templateId/version/title/contentHash/status/archiveStatus/createdAt/updatedAt`，不含签署方证件或私有归档地址。
+个人中心入口`pages/contracts/index`，签署页面`pages/contracts/sign?id=合同ID`。GET `/api/v1/electronic-contracts`仅列出本人 `rental`、`rental_incident`、`hosting` 合同。GET 同路径 `/:id` 返回本人合同摘要和格式。签署页按详情的 `businessType` 核验，忽略路由传入类型。POST `/:id/signing-link` 仅为开放业务的本人签署角色返回 `{url}`，`new_vehicle_sale`、`used_vehicle_sale`、`consignment` 及未开放类型返回 403，非本人返回 404。寄售入场验收签署、异议和完结规则不变。GET `/:id/file`为鉴权PDF文件流，尚未归档返回409。普通接口使用统一响应信封。列表包含`id/businessType/businessId/templateId/version/title/contentHash/status/archiveStatus/createdAt/updatedAt`，不含签署方证件或私有归档地址。
 
 页面不接收外部传入的签署URL；必须登录向后端换取链接。微信web-view业务域名需另行配置。签署返回后刷新列表；`signed`为已签待保全、`preserved`为已保全，`archiveStatus=archived`才可下载最终件。真实沙箱签署及微信真机尚未验证，发起默认关闭。
 
@@ -871,7 +871,7 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 
 ## 2026-12-24 · v2026.12.24-mall-progress · 商城本人进度
 
-商城首页「我的咨询进度」和提交后的进度入口共用 `/pages/mall-sub/progress`。以下 GET 均须登录，服务端按认证账号查询，成功时 `data` 为数组。
+商城首页暂时隐藏房车配件和维修保养，保留配置及操作。商城首页「我的咨询进度」和提交后的进度入口共用 `/pages/mall-sub/progress`。以下 GET 均须登录，服务端按认证账号查询，成功时 `data` 为数组。
 
 | 路径 | 每项返回字段 | 排序 |
 | --- | --- | --- |

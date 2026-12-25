@@ -9,7 +9,7 @@
       <button v-if="['pending', 'signed'].includes(item.status)"
         class="contract-action"
         :class="{ 'contract-action--primary': item.id === firstPendingId }"
-        @tap="sign(item.id)">阅读并本人签署</button>
+        @tap="sign(item)">阅读并本人签署</button>
     </view>
     <text v-if="!records.length && !message">暂无电子合同</text>
   </view>
@@ -17,13 +17,24 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import { isCustomerContract } from '@/utils/customer-contract'
 import { request } from '@/utils/request'
-const records = ref<Array<{id:string; title:string;version:number;status:string;archiveStatus:string}>>([])
+type Contract = { id: string; businessType: string; title: string; version: number; status: string; archiveStatus: string }
+const records = ref<Contract[]>([])
 const firstPendingId = computed(() => records.value.find(record => record.status === 'pending')?.id)
 const message=ref('')
 const labels:Record<string,string>={draft:'合同准备中',sending:'发起中',uncertain:'发起待核实',pending:'待签署',signed:'已签待保全',preserved:'已保全',refused:'已拒签',voided:'已作废',superseded:'换车前合同'}
-async function load(){try{const result=await request({url:'/v1/electronic-contracts',method:'GET'});records.value=result.data as typeof records.value;message.value=''}catch{message.value='请先登录后重试'}}
-function sign(id:string){uni.navigateTo({url:'/pages/contracts/sign?id='+encodeURIComponent(id)})}
+async function load() {
+  records.value = []
+  try {
+    const result = await request<Contract[]>({ url: '/v1/electronic-contracts', method: 'GET' })
+    records.value = result.data.filter(isCustomerContract)
+    message.value = ''
+  } catch { message.value = '请先登录后重试' }
+}
+function sign(item: Contract) {
+  if (isCustomerContract(item)) uni.navigateTo({ url: '/pages/contracts/sign?id=' + encodeURIComponent(item.id) })
+}
 onShow(load)
 </script>
 <style scoped lang="scss">
