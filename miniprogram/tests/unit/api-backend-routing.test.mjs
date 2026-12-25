@@ -19,7 +19,7 @@ async function openCommunityPage(initialViewer = 'a', pending = false) {
     .replace("import { computed, ref } from 'vue'", 'const { computed, ref } = uni')
     .replace(/import \{[^}]+\} from '@dcloudio\/uni-app'/, 'const { onLoad, onShow, onUnload, onShareAppMessage } = uni')
   const bundled = await build({
-    stdin: { contents: `${script}\nexport { handleCommentLike, handleLike, comments, post, loadComments, loadPost, sendComment, commentInput, replyTarget, submittingComment, showInput, isFollowing, loading }`, loader: 'ts', resolveDir: root },
+    stdin: { contents: `${script}\nexport { handleCommentLike, handleLike, comments, post, loadComments, loadPost, refreshRevision, sendComment, commentInput, replyTarget, submittingComment, showInput, isFollowing, loading }`, loader: 'ts', resolveDir: root },
     alias: { '@': root }, bundle: true, platform: 'node', format: 'esm', write: false,
     define: { 'import.meta.env': JSON.stringify({ VITE_API_BASE_URL: 'http://current.invalid/api' }) }
   })
@@ -49,66 +49,51 @@ async function openCommunityPage(initialViewer = 'a', pending = false) {
     return (data, code = 0) => call.success({ statusCode: code || 200, data: { code, data }, header: {} })
   }
   const refresh = async () => {
-    take('')({ id: 'p', likeCount: 9 })
+    take('')({ id: 'p', status:'PUBLISHED', likeCount: 9 })
+    await nextTurn()
     take('/comments')({ list: [{ id: 'top', postId: 'p', replies: [{ id: 'reply', postId: 'p' }] }] })
     await nextTurn()
   }
   hooks.load({ id: 'p' })
+  hooks.show()
   if (!pending) await refresh()
   return { page, hooks, calls, toasts, take, refresh, listeners,
     clear() { viewer = ''; for (const fn of [...listeners]) fn() },
     navigated: () => navigated, switchTo(id) { viewer = id; hooks.show() } }
 }
 
-for (const beforeShow of [false, true]) {
-  for (const failure of [false, true]) {
-    test(`首次显示${beforeShow ? '前' : '后'}清凭证只补拉一次，忽略旧${failure ? '失败' : '成功'}`, async () => {
-      const { page, hooks, calls, toasts, clear, take, refresh, listeners } = await openCommunityPage('a', true)
-      const oldPost = take('')
-      const oldList = take('/comments')
-      if (!beforeShow) hooks.show()
-      clear()
-      clear()
-      await nextTurn()
-      assert.equal(calls.length, 2)
-      hooks.show()
-      assert.equal(calls.length, 2)
-      if (beforeShow) await refresh()
-      oldPost({ id: 'old' }, failure ? 500 : 0)
-      oldList({ list: [{ id: 'old' }] }, failure ? 500 : 0)
-      await nextTurn()
-      if (!beforeShow) {
-        assert.equal(page.loading.value, true)
-        await refresh()
-      }
-      assert.equal(page.loading.value, false)
-      assert.equal(page.post.value.id, 'p')
-      assert.equal(page.comments.value[0].id, 'top')
-      assert.deepEqual(toasts, [])
-      hooks.unload()
-      assert.equal(listeners.size, 0)
-      assert.equal(calls.length, 0)
-    })
-  }
+for (const failure of [false,true]) {
+  test('清凭证只补拉一次并忽略旧详情'+(failure?'失败':'成功'),async()=>{
+    const {page,hooks,calls,toasts,clear,take,refresh,listeners}=await openCommunityPage('a',true)
+    const oldPost=take('')
+    clear();clear();await nextTurn()
+    assert.equal(calls.length,1)
+    oldPost({id:'old',status:'PUBLISHED'},failure?500:0)
+    await nextTurn()
+    assert.equal(page.loading.value,true)
+    await refresh()
+    assert.equal(page.loading.value,false)
+    assert.equal(page.post.value.id,'p')
+    assert.equal(page.comments.value[0].id,'top')
+    assert.deepEqual(toasts,[])
+    hooks.unload();assert.equal(listeners.size,0);assert.equal(calls.length,0)
+  })
 }
-
-test('首次显示后清凭证，旧请求结束后游客详情能退出加载', async () => {
-  const { hooks, calls, clear, page, take, refresh } = await openCommunityPage('a', true)
-  hooks.show()
-  clear()
-  take('')({ id: 'old' })
-  take('/comments')({ list: [{ id: 'old' }] })
-  await nextTurn()
-  if (calls.length) await refresh()
-  assert.equal(page.loading.value, false)
-  assert.equal(page.post.value.id, 'p')
-  assert.equal(calls.length, 0)
-  hooks.unload()
+test('待检详情不加载评论，不允许互动',async()=>{
+  const {page,calls,take}=await openCommunityPage('a',true)
+  take('')({id:'p',status:'PENDING'})
+  await nextTurn();page.commentInput.value='测试';await page.sendComment();await page.handleLike()
+  assert.equal(calls.length,0);assert.equal(page.comments.value.length,0)
 })
-
+test('待检回复不得入列或增加计数',async()=>{
+  const {page,calls,take,toasts}=await openCommunityPage()
+  page.commentInput.value='测试';page.replyTarget.value=page.comments.value[0]
+  const sent=page.sendComment();take('/comments')({id:'pending',status:'PENDING'});await sent
+  assert.equal(page.post.value?.commentCount,0);assert.equal(calls.length,0)
+  assert.equal(page.comments.value[0].replies.length,1);assert.match(toasts[0],/审核中/)
+})
 test('详情卸载后清凭证不补拉', async () => {
   const { hooks, calls, clear, listeners } = await openCommunityPage()
-  hooks.show()
   hooks.unload()
   clear()
   await nextTurn()
@@ -172,7 +157,7 @@ for (const reply of [false, true]) {
         page.commentInput.value = '新内容'
         if (reply) page.replyTarget.value = top
         const send = page.sendComment()
-        take('/comments')({ id: 'new', content: '新内容' })
+        take('/comments')({ id: 'new', status:'PUBLISHED', content: '新内容' })
         await nextTurn()
         const finishList = take('/comments')
         const fresh = { id: 'new', postId: 'p', content: '新内容' }
@@ -208,7 +193,7 @@ for (const mode of ['切号', '卸载']) {
     const { page, hooks, take, refresh, switchTo, calls, toasts } = await openCommunityPage()
     page.commentInput.value = '旧评论'
     const send = page.sendComment()
-    take('/comments')({ id: 'old' })
+    take('/comments')({ id: 'old',status:'PUBLISHED' })
     await nextTurn()
     const reload = take('/comments')
     if (mode === '切号') { switchTo('b'); await refresh() } else hooks.unload()
@@ -216,17 +201,17 @@ for (const mode of ['切号', '卸载']) {
     reload(null, 404)
     await send
     assert.equal(page.submittingComment.value, true)
-    assert.deepEqual(toasts, [])
+    assert.deepEqual(toasts, ['评论已公开'])
     assert.equal(calls.length, 0)
   })
 
   test(`${mode}后旧详情和作者资料不得覆盖当前页`, async () => {
     const { page, hooks, take, refresh, switchTo } = await openCommunityPage()
-    const oldProfile = page.loadPost()
-    take('')({ id: 'p', userId: 'author' })
+    const oldProfile = page.loadPost(page.refreshRevision)
+    take('')({ id: 'p',status:'PUBLISHED', userId: 'author' })
     await nextTurn()
     const profile = take('/users/author/profile')
-    const oldPost = page.loadPost()
+    const oldPost = page.loadPost(page.refreshRevision)
     const detail = take('')
     if (mode === '切号') { switchTo('b'); await refresh() } else hooks.unload()
     const before = page.post.value
@@ -248,15 +233,15 @@ for (const mode of ['切号', '卸载']) {
     page.replyTarget.value = page.comments.value[0]
     page.showInput.value = true
     page.submittingComment.value = true
-    const count = page.post.value.commentCount
+    const count = page.post.value?.commentCount
     finish({ id: 'old' })
     await nextTurn()
     assert.equal(page.commentInput.value, '保留草稿')
     if (mode === '切号') assert.equal(wasBusy, false)
-    assert.equal(page.replyTarget.value?.id, 'top')
+    assert.equal(page.replyTarget.value?.id, mode==='切号'?'top':undefined)
     assert.equal(page.showInput.value, true)
     assert.equal(page.submittingComment.value, true)
-    assert.equal(page.post.value.commentCount, count)
+    assert.equal(page.post.value?.commentCount, count)
     assert.equal(calls.length, 0)
     await oldSend
     assert.deepEqual(toasts, [])

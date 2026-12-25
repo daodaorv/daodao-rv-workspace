@@ -14,7 +14,7 @@
 | 营地 | 封面、相册、设施和详情图片 | PC 营地资源、小程序营地详情 | 公共 | `public/campsites/{campsiteId}/{cover|gallery|detail}` |
 | 旅游 | 线路封面、行程图、相册、详情图片 | PC 旅游资源、小程序旅游详情 | 公共 | `public/tours/{tourId}/{cover|gallery|detail}` |
 | 门店 | 门店封面、环境图、位置辅助图 | PC 门店、门店详情 | 公共 | `public/stores/{storeId}/{cover|gallery|location}` |
-| 社区 | 帖子图片、帖子视频、草稿媒体 | 小程序社区发布、社区管理 | 公共或审核中 | `public/community/{postId}/{images|videos}`；当前仅启用图片入口，草稿会话在发帖事务中迁移并绑定帖子引用 |
+| 社区 | 帖子图片、草稿图片 | 小程序社区发布、社区管理 | 全程私有 | `private/community/{postId}/gallery`，发帖事务登记归档任务，归档完成后建立私有引用，按版本和状态代理读取 |
 | 评价 | 评价图片、评价视频（如启用） | 订单评价、管理审核 | 公共或审核中 | `public/ratings/{ratingId}/{images|videos}` |
 | 内容装修 | 页面 Banner、栏目图、装修视频、富文本媒体 | PC 内容装修 | 公共 | `public/content-pages/{pageKey}/{versionNo}/{purpose}` |
 | 帮助/租车须知 | 文章封面、正文图片、正文视频 | PC 帮助和规则 | 公共 | `public/help/{articleId}/{cover|content}`、`public/rental-rules/{ruleId}/{content}` |
@@ -53,7 +53,7 @@
 | 营地 | `campsites.ts:/v1/campsites/:id/images/upload`、PC 营地资源页 | 已接入实体 OSS 上传和 `FileAssetReference`；入口要求稳定营地 ID，先保存实体再上传 | 无实体 ID 的草稿不在本批；真实桶、删除/排序和浏览器回归待执行 |
 | 旅游 | `tours.ts:/v1/tours/:id/images/upload`、PC 旅游资源页 | 已接入实体 OSS 上传和稳定实体引用；入口要求稳定旅游 ID | 无实体 ID 的草稿不在本批；真实桶、用途和页面刷新回归待执行 |
 | 门店 | `admin-stores.ts` 门店保存；PC 门店页 | 已按门店 ID 使用实体 OSS 上传并创建公共引用；自动化覆盖保存后上传、预览和刷新 | 历史 URL 数组不迁移；真实桶和浏览器删除/排序回归待执行 |
-| 社区 | `v1/community.ts:/v1/community/upload/image`、小程序发布页 | 图片上传使用 OSS 公共 descriptor；草稿会话发布时迁移到 `public/community/{postId}` 并在帖子事务创建引用；拒绝 URL-only 图片 | 当前只覆盖图片，未启用视频入口；历史 URL 不迁移 |
+| 社区 | `v1/media-upload-sessions.ts`、小程序发布页 | 只接受私有图片草稿会话和资产编号，服务端派生存储路径，逐图使用短时送检票据，撤下后拒绝匿名读取 | 不启用视频，旧对象和缓存另案处理 |
 | 评价 | `v1/ratings.ts:/v1/ratings/upload-image`、小程序评价页 | 上传返回 `assetId`；创建和更新都要求 `images` 与 `imageAssetIds` 成对提交，并按评价 ID 创建/替换引用 | 当前只覆盖图片，未启用视频入口；历史 URL 不迁移 |
 | 内容装修 | `admin-content.ts:/v1/content/assets/upload`、PC 内容页和富文本编辑器 | 按 `pageKey` 和内容实体使用公共 OSS descriptor，富文本媒体节点保存 `assetId` | 历史页面版本不迁移；真实桶和页面刷新继续回归 |
 | 帮助/租车须知 | `admin-help.ts`、`v1/rules.ts`、PC 帮助和规则页 | 正文上传按文章/规则实体写入 OSS 并保存 `assetId`；新媒体入口拒绝任意 URL | 历史封面和图片数组不迁移；真实桶和页面刷新继续回归 |

@@ -21,7 +21,7 @@ function compile(path, exposed = '') {
   }).outputText
 }
 
-const homeScript = compile('pages/index/index.vue', '\nexport { unreadCount, openNotifications }')
+const homeScript = compile('pages/index/index.vue', '\nexport { unreadCount, openNotifications, communityList, removeCommunityImage }')
 const loginScript = compile('pages/auth/login.vue', '\nexport { consentPanel, loginType, usernameForm, handleLogin, handleWechatOneClickLogin, finishWechatLogin, handleOneClickLogin }')
 const completeInfoScript = compile('pages/profile-sub/complete-info.vue', '\nexport { userInfo, handleSave, handleSkip }')
 const authScript = compile('utils/auth.ts')
@@ -37,7 +37,7 @@ function setup(destination = home, { platform = 'h5', isNewUser = true, selectio
   const savedProfiles = []
   const consentCalls = []
   const logger = { debug() {}, info() {}, error() {} }
-  let show, load, unload, mount
+  let hide, show, load, unload, mount
 
   function open(url) {
     const [path, query] = url.split('?')
@@ -71,6 +71,7 @@ function setup(destination = home, { platform = 'h5', isNewUser = true, selectio
       onMounted: callback => { mount = callback }, onUnmounted() {}, watch() {}
     },
     '@dcloudio/uni-app': {
+      onHide: callback => { hide = callback },
       onShow: callback => { show = callback },
       onLoad: callback => { load = callback },
       onUnload: callback => { unload = callback }
@@ -93,6 +94,7 @@ function setup(destination = home, { platform = 'h5', isNewUser = true, selectio
       getUnreadNotifications: () => new Promise((resolve, reject) => { pending.push({ resolve, reject }) })
     },
     '@/api/content': { getBanners: async () => [], getNotices: async () => [] },
+    '@/utils/rich-content': { richContentPlainText: () => '' },
     '@/api/community': { getPosts: async () => ({ list: [] }) }
   }
 
@@ -133,7 +135,7 @@ function setup(destination = home, { platform = 'h5', isNewUser = true, selectio
   }
   return {
     page, pending, stack, current, open, uni, auth, authSession, signIn, loginPage, profilePage, savedProfiles, consentCalls,
-    show, unload, listeners, finishDelay: () => {
+    hide, show, unload, deps, listeners, finishDelay: () => {
       const index = timers.findIndex(({ delay }) => delay === 1500)
       assert.notEqual(index, -1)
       timers.splice(index, 1)[0].callback()
@@ -368,4 +370,34 @@ test('清除会话会作废在途请求，即使相同会话凭据已重新写�
   fixture.pending[0].resolve(5)
   await setImmediate()
   assert.equal(fixture.page.unreadCount.value, 0)
+})
+
+test('首页社区推荐忽略后台迟到响应和旧图片错误，当前坏图只影响自身', async () => {
+  const { show, hide, page, deps, unload } = setup()
+  const pending = []
+  deps['@/api/community'].getPosts = () => new Promise(resolve => pending.push(resolve))
+  const result = image => ({ list: [{ id: 'a', images: [image] }, { id: 'b', images: ['second'] }] })
+  show()
+  hide()
+  show()
+  pending[1](result('current'))
+  await setImmediate()
+  pending[0](result('late'))
+  await setImmediate()
+  const old = page.communityList.value[0]
+  assert.equal(old.image, 'current')
+  show()
+  pending[2](result('new'))
+  await setImmediate()
+  page.removeCommunityImage(old)
+  const [first, second] = page.communityList.value
+  assert.equal(first.image, 'new')
+  page.removeCommunityImage(first)
+  assert.equal(first.image, '')
+  assert.equal(second.image, 'second')
+  show()
+  unload()
+  pending[3](result('unloaded'))
+  await setImmediate()
+  assert.ok(!page.communityList.value.some(row => row.image === 'unloaded'))
 })

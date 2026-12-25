@@ -1,3 +1,4 @@
+import { runChecks } from './services/community-check.js'
 import { getConfig } from './config.js'
 import { buildApp } from './app.js'
 import { prisma } from './lib/prisma.js'
@@ -18,6 +19,14 @@ await verifyMySqlDatabase(prisma, config.databaseUrl)
 const app = await buildApp(config)
 const isTest = config.nodeEnv === 'test'
 if (!isTest) {
+  let busy=false
+  const checks=setInterval(async()=>{
+    if(busy) return
+    busy=true
+    try { await runChecks(prisma) } catch { app.log.error('社区检测任务处理失败') } finally { busy=false }
+  },5000)
+  checks.unref()
+  app.addHook('onClose', async()=>{ clearInterval(checks) })
   startContractWorker(app)
   startMallReservationWorker(app)
   startNotificationWorker(app)

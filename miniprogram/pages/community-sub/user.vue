@@ -4,7 +4,7 @@
       <u-loading-icon size="32" text="加载中..." />
     </view>
 
-    <template v-else>
+    <template v-else-if="userProfile.id">
       <view class="user-card">
         <image :src="userProfile.avatar || defaultAvatar" class="avatar" mode="aspectFill" />
         <text class="username">{{ userProfile.userName || '匿名用户' }}</text>
@@ -13,7 +13,7 @@
         <view class="stats">
           <view class="stat-item">
             <text class="stat-value">{{ userProfile.postCount }}</text>
-            <text class="stat-label">发布</text>
+            <text class="stat-label">内容</text>
           </view>
           <view class="stat-item">
             <text class="stat-value">{{ userProfile.followerCount }}</text>
@@ -43,14 +43,17 @@
         <view v-if="userProfile.posts.length > 0" class="post-list">
           <view v-for="post in userProfile.posts" :key="post.id" class="post-item" @click="viewPost(post.id)">
             <image
-              v-if="post.images.length > 0"
+              v-if="post.images.length && !failedCovers.includes(post.images[0])"
               :src="post.images[0]"
               class="post-cover"
               mode="aspectFill"
+              @error="markCoverFailed(post.images[0])"
             />
+            <view v-else-if="post.images.length" class="post-cover cover-placeholder">图片暂不可用</view>
             <view class="post-info">
               <view class="post-header">
                 <view class="type-tag">{{ getTypeLabel(post.type) }}</view>
+                <view v-if="post.status !== 'PUBLISHED'" class="type-tag">{{ statusLabel(post.status) }}</view>
               </view>
               <text class="post-title">{{ post.title }}</text>
               <view class="post-meta">
@@ -74,13 +77,16 @@
         </view>
       </view>
     </template>
+    <view v-else class="page-state">用户主页暂不可用</view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { followUser, getUserProfile, unfollowUser, type UserProfile } from '@/api/community'
+import { AUTH_SESSION_CLEARED_EVENT } from '@/utils/auth-session'
+import { readCommunityViewerKey } from '@/utils/community-comment-likes'
 import { logger } from '@/utils/logger'
 
 const defaultAvatar = '/static/default-avatar.png'
@@ -88,7 +94,7 @@ const defaultAvatar = '/static/default-avatar.png'
 const userId = ref('')
 const loading = ref(true)
 
-const userProfile = ref<UserProfile>({
+const emptyProfile = (): UserProfile => ({
   id: '',
   userName: '',
   avatar: '',
@@ -101,26 +107,41 @@ const userProfile = ref<UserProfile>({
   posts: []
 })
 
-const currentUserId = computed(() => {
-  const raw = uni.getStorageSync('userInfo')
-  if (!raw) {
-    return ''
-  }
-
-  if (typeof raw === 'string') {
-    try {
-      const parsed = JSON.parse(raw) as { id?: string; userId?: string }
-      return parsed.id || parsed.userId || ''
-    } catch {
-      return ''
-    }
-  }
-
-  const parsed = raw as { id?: string; userId?: string }
-  return parsed.id || parsed.userId || ''
-})
-
+const userProfile = ref(emptyProfile())
+const failedCovers = ref<string[]>([])
+const viewer = ref(readCommunityViewerKey())
+let revision = 0
+let unloaded = false
+const currentUserId = computed(() => viewer.value ? (JSON.parse(viewer.value) as [string, string])[1] : '')
 const isSelfProfile = computed(() => userProfile.value.id !== '' && userProfile.value.id === currentUserId.value)
+
+function clearProfile() {
+  userProfile.value = emptyProfile()
+  failedCovers.value = []
+}
+
+function syncViewer() {
+  const next = readCommunityViewerKey()
+  if (viewer.value === next) return
+  viewer.value = next
+  revision++
+  clearProfile()
+}
+
+function capture() {
+  const generation = revision
+  const actor = viewer.value
+  return () => !unloaded && generation === revision && actor === readCommunityViewerKey()
+}
+
+function statusLabel(status: string) {
+  const labels: Record<string, string> = { PENDING: '审核中', REJECTED: '未通过', HIDDEN: '已下架' }
+  return labels[status] || '未公开'
+}
+
+function markCoverFailed(url: string) {
+  if (!failedCovers.value.includes(url)) failedCovers.value.push(url)
+}
 
 function ensureLogin() {
   const token = uni.getStorageSync('token')
@@ -173,33 +194,48 @@ function formatTime(time: string) {
 }
 
 async function loadUserProfile() {
+  if (!userId.value || unloaded) return
+  syncViewer()
+  revision++
+  const current = capture()
   loading.value = true
   try {
-    userProfile.value = await getUserProfile(userId.value)
+    const profile = await getUserProfile(userId.value)
+    if (!current()) return
+    failedCovers.value = []
+    userProfile.value = {
+      ...profile,
+      posts: profile.posts.filter((post) => post.status === 'PUBLISHED' || profile.id === currentUserId.value)
+    }
   } catch (error) {
+    if (!current()) return
+    clearProfile()
     logger.error('加载用户主页失败', error)
     uni.showToast({
       title: '加载失败',
       icon: 'none'
     })
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
 }
 
 async function handleFollow() {
-  if (!userProfile.value.id || isSelfProfile.value || !ensureLogin()) {
+  if (viewer.value !== readCommunityViewerKey() || !userProfile.value.id || isSelfProfile.value || !ensureLogin()) {
     return
   }
 
+  const current = capture()
   try {
     const result = userProfile.value.isFollowing
       ? await unfollowUser(userProfile.value.id)
       : await followUser(userProfile.value.id)
 
+    if (!current()) return
     userProfile.value.isFollowing = result.isFollowing
     userProfile.value.followerCount = result.followerCount
   } catch (error) {
+    if (!current()) return
     logger.error('关注用户失败', error)
     uni.showToast({
       title: '操作失败',
@@ -209,6 +245,7 @@ async function handleFollow() {
 }
 
 function viewPost(postId: string) {
+  if (viewer.value !== readCommunityViewerKey() || !userProfile.value.posts.some(({ id }) => id === postId)) return
   uni.navigateTo({
     url: `/pages/community-sub/detail?id=${postId}`
   })
@@ -222,11 +259,19 @@ onLoad((options) => {
       title: '缺少用户 ID',
       icon: 'none'
     })
-    setTimeout(() => uni.navigateBack(), 800)
+    const current = capture()
+    setTimeout(() => { if (current()) uni.navigateBack() }, 800)
     return
   }
 
-  loadUserProfile()
+})
+
+uni.$on(AUTH_SESSION_CLEARED_EVENT, loadUserProfile)
+onShow(loadUserProfile)
+onUnload(() => {
+  unloaded = true
+  uni.$off(AUTH_SESSION_CLEARED_EVENT, loadUserProfile)
+  clearProfile()
 })
 </script>
 
@@ -350,6 +395,14 @@ onLoad((options) => {
 .post-item:last-child {
   border-bottom: none;
   margin-bottom: 0;
+}
+
+.cover-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dd-text-secondary);
+  font-size: 24rpx;
 }
 
 .post-cover {

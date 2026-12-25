@@ -3806,7 +3806,9 @@ model CommunityPost {
   id             String                  @id
   authorId       String
   type           String @db.LongText
-  status         String                  @default("PUBLISHED")
+  status String @default("PENDING")
+  checkVersion Int @default(0)
+  checkStatus String @default("LEGACY")
   title          String @db.LongText
   richContent Json @default("{\"schema\":\"daodaorv.rich-content\",\"version\":1,\"nodes\":[],\"assets\":[]}")
   images         Json
@@ -3865,7 +3867,9 @@ model CommunityComment {
   authorId     String
   parentId     String?
   content      String @db.LongText
-  status       String             @default("PUBLISHED")
+  status String @default("PENDING")
+  checkVersion Int @default(0)
+  checkStatus String @default("LEGACY")
   likeCount    Int                @default(0)
   reviewReason String? @db.LongText
   reviewedAt   DateTime?
@@ -4929,4 +4933,23 @@ model HandoffFinanceEntry {
   @@unique([actorId, requestKey])
   @@unique([lineId,kind,reference])
   @@index([createdAt,id])
+}
+
+model CommunityCheck {
+  id String @id @default(cuid())
+  postId String
+  commentId String?
+  version Int
+  appId String
+  channelId String
+  channelVersion Int
+  identityId String
+  assetId String?
+  traceId String? @unique
+  state String @default("QUEUED")
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([state, expiresAt])
+  @@index([postId, commentId, version])
 }

@@ -402,7 +402,7 @@
 - `GET /api/v1/community/users/{id}/profile`
 - `POST /api/v1/community/users/{id}/follow`
 - `POST /api/v1/community/users/{id}/unfollow`
-- `POST /api/v1/community/upload/image`
+- 社区图片先 POST `/api/v1/media-upload-sessions`，传 `domain=community`、`purpose=gallery`、`visibility=private`，再 POST `/api/v1/media-upload-sessions/{sessionId}/assets` 上传 `file`。
 
 `likeComment(postId, commentId)`、`unlikeComment(postId, commentId)` 使用目标顶评或二级回复自身 ID，登录后发送，无需请求体。重复请求返回当前 `{ isLiked, likeCount }`，仅按服务端成功结果更新该项。游客列表两层 `isLiked` 均为 `false`。写入未登录返回 401，目标不可见或跨帖返回 404。创建回复的 `replyToId` 只能是本帖已发布顶评 ID，跨帖或回复二级返回 400。换号重载，忽略旧会话、旧页面和已被新操作取代的列表响应，失败保留原状态。
 
@@ -424,8 +424,9 @@
 ### 历史冲突收口
 
 - 用户主页现行路径是 `GET /api/v1/community/users/{id}/profile`，旧路径 `GET /api/v1/community/users/{id}` 作废。
-- 图片上传现行路径是 `POST /api/v1/community/upload/image`，旧路径 `POST /api/v1/community/upload-image` 作废。
-- 图片上传现行方式是 `multipart/form-data` + `file`，不再使用 JSON `{ filePath }`。
+- 帖子、评论、回复创建要求绑定同一微信小程序 AppID 的 openid，缺失返回 403 并提示绑定。内容与本版检测任务在同一事务入库，初始状态为 PENDING。只有当前版本文本与逐图检测全部通过、媒体 ready 且上级可见才自动公开。受理、配置缺失、关闭、异常、复核、超时、撤下及历史未检内容均不公开。
+- 社区正文仍支持 5000 字。服务端按标题、正文纯文本、地点、各标签和关联商品的顺序用换行拼接非空内容，每段最多 2500 个 UTF-16 代码单元，保留分隔符且不拆分代理对。当前版本所有文本段与每张图片均通过且媒体就绪后才能公开。任一段拒绝、复核、异常或超时均停止放行。
+- 带图发帖提交 `uploadSessionId` 和有序的 `imageAssetIds`，禁止提交 `images` 或外部地址。服务端校验归属并派生私有对象，响应 `images` 为 `/v1/community/images/{postId}/{version}/{assetId}` 路径。客户端拼接 API 基址，私有预览携带登录凭据，公开读取仍逐次校验状态，禁止缓存。
 - 首页社区精选直接复用 `GET /api/v1/community/posts?featured=true&page=1&pageSize=4`。
 
 ### 当前真实联调状态
@@ -898,8 +899,8 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 
 # 2026-10-07 OSS 媒体资产引用
 
-- 社区发布的图片上传响应包含 `assetId`；创建帖子请求必须携带 `imageAssetIds`，不能只提交外部 URL。
-- 社区草稿发布响应增加 `mediaStatus`：`pending` 表示媒体晋升任务仍在重试，`ready` 表示图片已归档到 `public/community/{postId}`；发布详情在 `pending` 时图片数组可能为空，客户端不应把草稿 key 当作展示地址。
+- 社区图片上传返回 `assetId`，删除的草稿图片不得提交。
+- 媒体状态 `pending`、`ready`、`failed` 分别表示归档中、就绪、失败。仅 `PUBLISHED` 且 `checkStatus=PASSED` 的就绪帖子可以公开展示。
 - 卖车申请图片上传响应为 `{ applicationId, assetId }`，读取通过本人或授权后台的受保护媒体接口，不能把私有对象 URL 写入业务字段。
 - 历史媒体不迁移、不兼容；本条只约束新上传。
 

@@ -18,6 +18,7 @@ export function normalizeCommunityComment(input: unknown) {
   const record = asRecord(input)
   return {
     id: typeof record.id === 'string' ? record.id : '',
+    status: typeof record.status==='string'?record.status:'PENDING',
     postId: typeof record.postId === 'string' ? record.postId : '',
     userId: typeof record.userId === 'string' ? record.userId : '',
     userName: typeof record.userName === 'string' ? record.userName : '',
@@ -53,6 +54,7 @@ export function normalizeCommunityPostPayload(input: unknown, defaults: { type: 
     favoriteCount: typeof record.favoriteCount === 'number' ? record.favoriteCount : 0,
     isLiked: typeof record.isLiked === 'boolean' ? record.isLiked : false,
     isFavorited: typeof record.isFavorited === 'boolean' ? record.isFavorited : false,
+    checkStatus: record.checkStatus, mediaStatus:record.mediaStatus,
     status: typeof record.status === 'string' && record.status ? record.status : defaults.status,
     createdAt: typeof record.createdAt === 'string' ? record.createdAt : ''
   }

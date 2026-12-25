@@ -94,7 +94,6 @@ const PROMOTION_LEASE_MS = 15 * 60 * 1000
 
 const MEDIA_ENTITY_DOMAINS: Record<string, string> = {
   value_fee: 'value-fees',
-  community_post: 'community',
   rating: 'ratings',
   vehicle_model: 'vehicle-models',
   vehicle: 'vehicles',
@@ -251,6 +250,7 @@ export interface PromoteDraftAssetsInput {
 }
 
 export async function promoteDraftAssets(input: PromoteDraftAssetsInput) {
+  if (input.ownerType === 'community_post') throw new MediaUploadSessionError(403, '社区图片必须通过发帖事务归档')
   const session = await input.prisma.mediaUploadSession.findUnique({
     where: { id: input.sessionId },
     include: { assets: true }
@@ -493,6 +493,7 @@ export async function persistOssAsset(input: {
   storage: OssMediaStorage
   database: MediaAssetDatabase
 }) {
+  if(input.descriptor.domain==='community' && input.descriptor.visibility!=='private') throw new MediaUploadSessionError(403,'社区图片必须私有存储')
   const suffix = buildMediaObjectKey(input.descriptor, `${randomUUID()}-${input.filename.replaceAll('\\', '/').split('/').pop()}`)
   const prefix = (input.pathPrefix ?? '').replace(/^\/+|\/+$/g, '')
   if (prefix.split('/').some(segment => segment === '..' || segment === '.') || prefix.includes('\\')) throw new Error('媒体目录前缀无效')

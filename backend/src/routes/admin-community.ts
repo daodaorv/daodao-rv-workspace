@@ -1,3 +1,4 @@
+import { imagePaths, publicPost, visibleThread } from '../services/community-check.js'
 import { authorizeOpsContent } from './ops-content-permissions.js'
 import type { FastifyRequest } from 'fastify'
 import { normalizeRichContent } from '../lib/rich-content.js'
@@ -9,7 +10,7 @@ import { buildPagination, createHttpError, ensurePcAdminUser, toIsoString } from
 
 const POST_TYPES = ['GUIDE', 'EXPERIENCE', 'ACTIVITY', 'QA'] as const
 const POST_STATUSES = ['PENDING', 'PUBLISHED', 'REJECTED'] as const
-const COMMENT_STATUSES = ['PUBLISHED', 'HIDDEN'] as const
+const COMMENT_STATUSES = ['PENDING','PUBLISHED','HIDDEN','REJECTED'] as const
 const REPORT_STATUSES = ['pending', 'handled', 'rejected'] as const
 
 const listPostsQuerySchema = z.object({
@@ -21,10 +22,9 @@ const listPostsQuerySchema = z.object({
 })
 
 const reviewPostSchema = z.object({
-  action: z.enum(['approve', 'reject']),
+  action: z.literal('reject'),
   remark: z.string().trim().max(300).optional(),
-  isFeatured: z.boolean().optional()
-})
+}).strict()
 
 const listCommentsQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -35,7 +35,7 @@ const listCommentsQuerySchema = z.object({
 })
 
 const reviewCommentSchema = z.object({
-  action: z.enum(['hide', 'restore']),
+  action: z.literal('hide'),
   reason: z.string().trim().max(300).optional()
 })
 
@@ -127,7 +127,7 @@ function normalizePostType(value: unknown) {
 function normalizeCommentStatus(value: unknown) {
   return typeof value === 'string' && COMMENT_STATUSES.includes(value as (typeof COMMENT_STATUSES)[number])
     ? value
-    : 'PUBLISHED'
+    : 'PENDING'
 }
 
 function normalizeReportStatus(value: unknown) {
@@ -145,12 +145,21 @@ function toAuthorPayload(author: { id: string; nickname: string; avatarAsset?: {
   }
 }
 
+function assertCanHideComment(comment: { status: string; checkStatus: string; checkVersion: number }) {
+  if (comment.status !== 'PUBLISHED' || comment.checkStatus !== 'PASSED' ||
+      !Number.isInteger(comment.checkVersion) || comment.checkVersion < 1) {
+    throw createHttpError(409, '评论尚未公开或已隐藏')
+  }
+}
+
 function toCommentPayload(comment: {
   id: string
   postId: string
   authorId: string
   content: string
   status?: string
+  checkStatus?: string
+  checkVersion?: number
   likeCount: number
   parentId: string | null
   reviewedAt?: Date | null
@@ -169,7 +178,8 @@ function toCommentPayload(comment: {
     authorId: comment.authorId,
     author: toAuthorPayload(comment.author),
     content: comment.content,
-    status: normalizeCommentStatus(comment.status),
+    status: normalizeCommentStatus(comment.status),checkStatus:comment.checkStatus??'LEGACY',
+    checkVersion: comment.checkVersion,
     likeCount: comment.likeCount,
     parentId: comment.parentId,
     reviewedAt: toIsoString(comment.reviewedAt),
@@ -244,7 +254,7 @@ function toPostPayload(post: CommunityPostRecord & {
     status: normalizePostStatus(post.status),
     title: post.title,
     richContent: normalizeRichContent(post.richContent),
-    images: pickStringArray(post.images),
+    images: imagePaths(post), checkStatus:post.checkStatus,
     tags: pickStringArray(post.tags),
     location: post.location ?? '',
     relatedProduct: post.relatedProduct ?? null,
@@ -264,7 +274,7 @@ async function refreshPostCommentCount(app: { prisma: Prisma.TransactionClient }
   const commentCount = await app.prisma.communityComment.count({
     where: {
       postId,
-      status: 'PUBLISHED'
+      ...visibleThread
     }
   })
 
@@ -352,7 +362,7 @@ async function buildTopicPostCountMap(app: FastifyInstance, topicNames: string[]
   }
 
   const posts = await app.prisma.communityPost.findMany({
-    where: { status: 'PUBLISHED' },
+    where: publicPost,
     select: { tags: true }
   })
 
@@ -393,7 +403,7 @@ function toRecommendationPostPayload(post: {
     title: post.title,
     type: normalizePostType(post.type),
     status: normalizePostStatus(post.status),
-    images: pickStringArray(post.images),
+    images: [],
     tags: pickStringArray(post.tags),
     isFeatured: post.isFeatured
   }
@@ -469,19 +479,6 @@ async function buildRecommendationPostMap(app: FastifyInstance, postIds: string[
   return new Map(posts.map((post) => [post.id, post]))
 }
 
-async function syncCommunityPostFeatured(app: FastifyInstance, postId: string) {
-  const activeRecommendationCount = await app.prisma.communityRecommendation.count({
-    where: {
-      postId,
-      active: true
-    }
-  })
-
-  await app.prisma.communityPost.update({
-    where: { id: postId },
-    data: { isFeatured: activeRecommendationCount > 0 }
-  }).catch(() => undefined)
-}
 function toReportPayload(
   report: {
     id: string
@@ -565,6 +562,8 @@ async function buildReportTargetMap(
             id: true,
             content: true,
             status: true,
+            checkVersion: true,
+            checkStatus: true,
             post: {
               select: {
                 id: true,
@@ -609,6 +608,8 @@ async function buildReportTargetMap(
             ? {
                 id: comment.id,
                 content: comment.content,
+                checkVersion: comment.checkVersion,
+                checkStatus: comment.checkStatus,
                 status: normalizeCommentStatus(comment.status)
               }
             : null,
@@ -712,10 +713,26 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
     })
 
     if (!post) {
-      return reply.status(404).send({ code: 404, message: 'community post not found', data: null })
+      return reply.status(404).send({ code: 404, message: '帖子不存在', data: null })
     }
 
     return success(toPostPayload(post))
+  })
+
+  app.patch('/v1/community/posts/:id/featured',{preHandler:[app.authenticate]},async request=>{
+    await authorize(request,'community.posts.review')
+    const {id}=request.params as {id:string}
+    const {isFeatured}=z.object({isFeatured:z.boolean()}).strict().parse(request.body)
+    return app.prisma.$transaction(async tx=>{
+      await tx.$queryRaw`SELECT id FROM CommunityPost WHERE id=${id} FOR UPDATE`
+      const existing=await tx.communityPost.findFirst({where:{id,...publicPost}})
+      if(!existing) throw createHttpError(409,'仅可设置已通过检测且已公开的帖子')
+      const post=await tx.communityPost.update({where:{id},data:{isFeatured},include:{author:{include:{avatarAsset:true}}}})
+      await writeCommunityAuditLog({prisma:tx},request,{action:'community.posts.featured',targetType:'community_post',targetId:id,before:{isFeatured:existing.isFeatured},after:{isFeatured}})
+      // A featured toggle has no comment snapshot. Do not overwrite a loaded detail.
+      const { comments: _comments, ...summary } = toPostPayload(post)
+      return success({ post: summary })
+    })
   })
 
   app.patch('/v1/community/posts/:id/review', { preHandler: [app.authenticate] }, async (request, reply) => {
@@ -723,7 +740,9 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
 
     const { id } = request.params as { id: string }
     const body = reviewPostSchema.parse(request.body)
-    const existing = await app.prisma.communityPost.findUnique({
+    return app.prisma.$transaction(async tx=>{
+    await tx.$queryRaw`SELECT id FROM CommunityPost WHERE id=${id} FOR UPDATE`
+    const existing = await tx.communityPost.findUnique({
       where: { id },
       select: {
         id: true,
@@ -734,17 +753,13 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
     })
 
     if (!existing) {
-      return reply.status(404).send({ code: 404, message: 'community post not found', data: null })
+      return reply.status(404).send({ code: 404, message: '帖子不存在', data: null })
     }
 
-    if (body.action === 'approve' && existing.mediaStatus !== 'ready') {
-      return reply.status(409).send({ code: 409, message: '社区媒体尚未完成，暂不能审核发布', data: null })
-    }
-
-    const nextStatus = body.action === 'approve' ? 'PUBLISHED' : 'REJECTED'
-    const isFeatured = nextStatus === 'PUBLISHED' && Boolean(body.isFeatured)
-    const [updated] = await app.prisma.$transaction([app.prisma.communityPost.update({
-      where: { id, mediaStatus: existing.mediaStatus },
+    const nextStatus='REJECTED'
+    const isFeatured=false
+    const updated = await tx.communityPost.update({
+      where: { id, status:existing.status, isFeatured:existing.isFeatured },
       data: {
         status: nextStatus,
         isFeatured
@@ -775,16 +790,18 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
           take: 20
         }
       }
-    }), app.prisma.adminAuditLog.create({ data: {
+    })
+    await tx.adminAuditLog.create({ data: {
       module: 'community', action: 'community.posts.review', actorId: request.user.sub, actorPhone: request.user.phone,
       targetType: 'community_post', targetId: id, reason: body.remark,
       before: { status: existing.status, isFeatured: existing.isFeatured }, after: { status: nextStatus, isFeatured }
-    } })])
+    } })
 
     return success({
       post: toPostPayload(updated),
       action: body.action,
       remark: body.remark ?? null
+    })
     })
   })
 
@@ -875,14 +892,17 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
     })
 
     if (!existing) {
-      return reply.status(404).send({ code: 404, message: 'community comment not found', data: null })
+      return reply.status(404).send({ code: 404, message: '评论不存在', data: null })
     }
 
-    const nextStatus = body.action === 'hide' ? 'HIDDEN' : 'PUBLISHED'
-    const updated = await app.prisma.communityComment.update({
+    return app.prisma.$transaction(async tx=>{
+    await tx.$queryRaw`SELECT id FROM CommunityPost WHERE id=${existing.postId} FOR UPDATE`
+    const current=await tx.communityComment.findUniqueOrThrow({where:{id}})
+    assertCanHideComment(current)
+    const updated = await tx.communityComment.update({
       where: { id },
       data: {
-        status: nextStatus,
+        status: 'HIDDEN',
         reviewReason: body.reason ?? null,
         reviewedAt: new Date(),
         reviewedById: request.user.sub
@@ -907,14 +927,14 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
       }
     })
 
-    await refreshPostCommentCount(app, updated.postId)
-    await writeCommunityAuditLog(app, request, {
-      action: body.action === 'hide' ? 'community.comments.hide' : 'community.comments.restore',
+    await refreshPostCommentCount({prisma:tx}, updated.postId)
+    await writeCommunityAuditLog({prisma:tx}, request, {
+      action: 'community.comments.hide',
       targetType: 'community_comment',
       targetId: id,
       reason: body.reason,
       before: {
-        status: existing.status
+        status: current.status
       },
       after: {
         status: updated.status
@@ -925,6 +945,7 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
       comment: toCommentModerationPayload(updated),
       action: body.action,
       reason: body.reason ?? null
+    })
     })
   })
 
@@ -1018,7 +1039,7 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
       if (!claim.count) throw createHttpError(409, '这条举报已经处理，请刷新列表')
 
       let targetPost: { id: string; title: string; type: string; status: string } | null = null
-      let targetComment: { id: string; content: string; status: string; postId: string } | null = null
+      let targetComment: { id: string; content: string; status: string; postId: string; checkStatus: string; checkVersion: number } | null = null
 
       if (body.action === 'hide_comment') {
         if (existing.targetType !== 'comment') {
@@ -1041,6 +1062,8 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
           throw createHttpError(409, '评论归属已变更，请刷新列表')
         }
 
+        const current = await transaction.communityComment.findUniqueOrThrow({ where: { id: existing.targetId } })
+        assertCanHideComment(current)
         const comment = await transaction.communityComment.update({
           where: { id: existing.targetId },
           data: {
@@ -1053,6 +1076,8 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
             id: true,
             content: true,
             status: true,
+            checkStatus: true,
+            checkVersion: true,
             postId: true
           }
         })
@@ -1082,6 +1107,8 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
               id: true,
               content: true,
               status: true,
+              checkStatus: true,
+              checkVersion: true,
               postId: true
             }
           })
@@ -1140,6 +1167,8 @@ function registerCommunityContent(app: FastifyInstance, authorize: (request: Fas
           ? {
               id: targetComment.id,
               content: targetComment.content,
+              checkVersion: targetComment.checkVersion,
+              checkStatus: targetComment.checkStatus,
               status: normalizeCommentStatus(targetComment.status)
             }
           : null,
@@ -1363,7 +1392,6 @@ function registerCommunityOperations(app: FastifyInstance, authorize: (request: 
         endsAt: toOptionalDate(body.endsAt)
       }
     })
-    await syncCommunityPostFeatured(app, recommendation.postId)
     const postMap = await buildRecommendationPostMap(app, [recommendation.postId])
     await writeCommunityAuditLog(app, request, {
       action: 'community.recommendation.create',
@@ -1406,10 +1434,7 @@ function registerCommunityOperations(app: FastifyInstance, authorize: (request: 
         ...(body.endsAt !== undefined ? { endsAt: toOptionalDate(body.endsAt) } : {})
       }
     })
-    await syncCommunityPostFeatured(app, existing.postId)
-    if (existing.postId !== recommendation.postId) {
-      await syncCommunityPostFeatured(app, recommendation.postId)
-    }
+
     const postMap = await buildRecommendationPostMap(app, [recommendation.postId])
     await writeCommunityAuditLog(app, request, {
       action: 'community.recommendation.update',
@@ -1432,7 +1457,6 @@ function registerCommunityOperations(app: FastifyInstance, authorize: (request: 
     }
 
     await app.prisma.communityRecommendation.delete({ where: { id } })
-    await syncCommunityPostFeatured(app, existing.postId)
     await writeCommunityAuditLog(app, request, {
       action: 'community.recommendation.delete',
       targetType: 'community_recommendation',

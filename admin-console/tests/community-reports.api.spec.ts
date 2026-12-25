@@ -167,7 +167,7 @@ describe('community reports api', () => {
           action: 'delete'
         } as any)
       )
-    ).rejects.toThrow('action must be hide or restore')
+    ).rejects.toThrow('action 仅允许隐藏')
     await expect(
       Promise.resolve().then(() =>
         handleAdminCommunityReport({

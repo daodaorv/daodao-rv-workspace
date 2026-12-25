@@ -67,6 +67,9 @@ export function normalizeCommunityCommentPayload(value: unknown): AdminCommunity
     authorId: normalizeString(source.authorId),
     author: normalizeAuthor(source.author),
     content: normalizeString(source.content),
+    ...(typeof source.status==='string'?{status:source.status}:{}),
+    ...(typeof source.checkVersion === 'number' ? { checkVersion: source.checkVersion } : {}),
+    ...(typeof source.checkStatus==='string'?{checkStatus:source.checkStatus}:{}),
     likeCount: normalizeNumber(source.likeCount),
     parentId: normalizeString(source.parentId) || null,
     createdAt: normalizeString(source.createdAt)
@@ -82,6 +85,8 @@ export function normalizeCommunityPostPayload(value: unknown): AdminCommunityPos
     author: normalizeAuthor(source.author),
     type: normalizeString(source.type),
     status: normalizeString(source.status),
+    checkStatus: normalizeString(source.checkStatus),
+    mediaStatus: normalizeString(source.mediaStatus),
     title: normalizeString(source.title),
     richContent: source.richContent ?? null,
     displayContent: richContentPlainText(source.richContent),
@@ -137,7 +142,6 @@ export function buildCommunityPostReviewPlan(options: {
   postId: unknown
   action: unknown
   remark?: unknown
-  isFeatured?: unknown
 }) {
   if (options.activePostId) {
     return { status: 'busy' } as const
@@ -145,19 +149,18 @@ export function buildCommunityPostReviewPlan(options: {
 
   const postId = normalizeString(options.postId)
   if (!postId) {
-    return { status: 'invalid', message: 'missing post id' } as const
+    return { status: 'invalid', message: '缺少帖子编号' } as const
   }
 
   const action = normalizeString(options.action)
-  if (action !== 'approve' && action !== 'reject') {
-    return { status: 'invalid', message: 'invalid review action' } as const
+  if (action !== 'reject') {
+    return { status: 'invalid', message: '仅支持下架' } as const
   }
 
   const payload: ReviewAdminCommunityPostParams = {
     postId,
     action,
-    remark: normalizeString(options.remark) || undefined,
-    isFeatured: typeof options.isFeatured === 'boolean' ? options.isFeatured : undefined
+    remark: normalizeString(options.remark) || undefined
   }
 
   return {

@@ -218,3 +218,16 @@ export function requestCooperationApplication(token, id) {
   if (!token) return Promise.reject(new Error('请先登录合作商账号'))
   return send(cooperationApplicationsPath + '/' + encodeURIComponent(id), { showPermissionAndNotFoundMessages: true }, token)
 }
+
+export function setAdminCommunityFeatured(postId,isFeatured) {
+  return request('/ops/v1/community/posts/'+encodeURIComponent(postId)+'/featured',{method:'PATCH',data:{isFeatured}})
+}
+export async function previewCommunityImages(images) {
+  const token=getAccessToken()
+  if(!token) return []
+  const paths=images.filter(path=>/^\/v1\/community\/images\/[\w-]+\/\d+\/[\w-]+$/.test(path))
+  return (await Promise.all(paths.map(path=>new Promise(resolve=>uni.downloadFile({
+    url:API_BASE_URL+path,header:{Authorization:'Bearer '+token},
+    success:r=>resolve(r.statusCode===200 && token===getAccessToken()?r.tempFilePath:''),fail:()=>resolve('')
+  }))))).filter(Boolean)
+}
