@@ -31,21 +31,35 @@
     <view v-for="row in rows" :key="row.id" class="card">
       <view class="section-title">
         {{ row.title || row.targetName || row.post?.title || row.target?.post?.title || selected.label }} ·
-        {{ labels[row.status] }}
+        {{ statusLabel(row) }}
       </view>
       <view class="support">{{ row.author?.nickname || row.account?.nickname || row.reporter?.nickname }}</view>
       <view v-if="row.rating">{{ row.rating }} 星</view>
       <view>{{ row.content || row.description || row.target?.comment?.content }}</view>
       <view v-if="row.reason">举报原因：{{ row.reason }}</view>
+      <view v-if="selected.key === 'posts'" class="support">{{ checkLabels[row.checkStatus] || '检测状态未知' }}</view>
+      <view v-if="selected.key === 'comments' && row.reviewedAt" class="support">
+        隐藏记录 {{ formatReplyTime(row.reviewedAt) }} · {{ row.reviewReason || '无备注' }}
+      </view>
+      <view v-if="selected.key === 'reports' && row.handledAt" class="support">
+        {{ labels[row.handledAction] || '已处理' }} · {{ formatReplyTime(row.handledAt) }} · {{ row.handledRemark || '无备注' }}
+      </view>
       <view v-if="row.richContent">
         <view v-for="(node, n) in row.richContent.nodes" :key="n">
           <text v-if="node.type === 'text'">{{ node.text }}</text>
-          <image v-else-if="node.type === 'image'" :src="asset(row, node.assetId)" mode="widthFix" />
-          <video v-else-if="node.type === 'video'" :src="asset(row, node.assetId)" />
-          <rich-text v-else :nodes="node.html" />
+          <image v-else-if="selected.key === 'items' && node.type === 'image'" :src="asset(row, node.assetId)" mode="widthFix" />
+          <video v-else-if="selected.key === 'items' && node.type === 'video'" :src="asset(row, node.assetId)" />
+          <rich-text v-else-if="selected.key === 'items'" :nodes="node.html" />
+          <text v-else>{{ String(node.html || '').replace(/<[^>]*>/g, ' ').trim() }}</text>
         </view>
       </view>
-      <image v-for="url in row.images || []" :key="url" :src="url" mode="widthFix" />
+      <template v-if="selected.key === 'items'">
+        <image v-for="url in row.images || []" :key="url" :src="url" mode="widthFix" />
+      </template>
+      <template v-else>
+        <view v-if="imagePreviews[row.id]?.message" class="support">{{ imagePreviews[row.id].message }}</view>
+        <image v-for="url in imagePreviews[row.id]?.urls || []" :key="url" :src="url" mode="widthFix" @tap="openPreview(row, url)" @error="dropPreview(row, url)" />
+      </template>
       <view v-if="selected.key === 'items'" class="rating-reply">
         <view v-if="row.replyContent" class="reply-content">官方回复：{{ row.replyContent }}</view>
         <view v-else class="support">暂无回复</view>
@@ -80,7 +94,7 @@
           :class="reviewActionClass(code)"
           :disabled="busy"
           @tap="review(row, code)"
-        >{{ labels[code] }}</button>
+        >{{ actionLabel(row, code) }}</button>
       </view>
     </view>
     <button v-if="page < pages" class="action" :disabled="busy" @tap="load(page + 1)">更多记录</button>
@@ -88,7 +102,8 @@
 </template>
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { request, getSessionAccountId, replyRating } from '../../utils/api.js'
+import { onHide, onShow, onUnload } from '@dcloudio/uni-app'
+import { request, getSessionAccountId, previewCommunityImages, replyRating, setAdminCommunityFeatured } from '../../utils/api.js'
 import { useStaffIdentity } from '../../utils/staff-identity.js'
 const { identity, identityError } = useStaffIdentity()
 const definitions = [
@@ -113,7 +128,7 @@ const definitions = [
     key: 'comments',
     path: 'community/comments',
     permission: 'community.reports.handle',
-    statuses: ['PUBLISHED', 'HIDDEN'],
+    statuses: ['PENDING', 'PUBLISHED', 'REJECTED', 'HIDDEN'],
     types: ['GUIDE', 'EXPERIENCE', 'ACTIVITY', 'QA']
   },
   {
@@ -142,15 +157,31 @@ const labels = {
   TOUR: '旅游',
   post: '帖子',
   comment: '评论',
-  approve: '审核通过',
-  featured: '通过并精选',
+  featured: '设为精选排序',
   reject: '驳回',
   publish: '发布',
   hide: '隐藏',
-  restore: '恢复',
   resolve: '处理完成',
   hide_comment: '隐藏被举报评论',
   take_down_post: '下架被举报帖子'
+}
+const checkLabels = {
+  LEGACY: '历史内容',
+  PENDING: '检测中',
+  PASSED: '检测通过',
+  REJECTED: '检测未通过',
+  REVIEW: '待进一步核查'
+}
+function statusLabel(row) {
+  if (selected.value?.key !== 'items' && row.status === 'PENDING') return '审核中'
+  return labels[row.status] || '状态未知'
+}
+function actionLabel(row, code) {
+  if (selected.value?.key === 'posts') {
+    if (code === 'featured' && row.isFeatured) return '取消精选排序'
+    if (code === 'reject' && row.status === 'PUBLISHED') return '下架违规帖子'
+  }
+  return labels[code]
 }
 const tabs = computed(() =>
   identity.value?.isPlatform
@@ -176,13 +207,54 @@ const busy = ref(false),
 const replyRowId = ref('')
 const replyDraft = ref('')
 const replyError = ref('')
+const imagePreviews = ref({})
+let visible = true
 let revision = 0,
   applied = {}
 function asset(row, id) {
   return row.richContent.assets.find((x) => x.assetId === id)?.url || ''
 }
+function clearPreviews() {
+  imagePreviews.value = {}
+}
+async function loadPreview(row, images, current) {
+  if (!images.length || !current()) return
+  imagePreviews.value[row.id] = { urls: [], message: '正在读取图片' }
+  try {
+    const urls = (await previewCommunityImages(images)).filter(Boolean)
+    if (current()) imagePreviews.value[row.id] = { urls, message: urls.length === images.length ? '' : '部分或全部图片无法预览' }
+  } catch {
+    if (current()) imagePreviews.value[row.id] = { urls: [], message: '图片暂无法预览' }
+  }
+}
+function openPreview(row, url) {
+  const urls = imagePreviews.value[row.id]?.urls
+  if (visible && urls?.includes(url)) uni.previewImage({ urls, current: url })
+}
+function dropPreview(row, url) {
+  const preview = imagePreviews.value[row.id]
+  if (!preview?.urls.includes(url)) return
+  preview.urls = preview.urls.filter((image) => image !== url)
+  preview.message = '部分或全部图片无法预览'
+}
+function leavePage() {
+  visible = false
+  revision++
+  clearPreviews()
+  rows.value = []
+  busy.value = false
+}
+onHide(leavePage)
+onUnload(leavePage)
+onShow(() => {
+  if (!visible) {
+    visible = true
+    if (selected.value) void load(1)
+  }
+})
 watch(selected, (tab) => {
   revision++
+  clearPreviews()
   rows.value = []
   page.value = 0
   pages.value = 0
@@ -194,13 +266,14 @@ watch(selected, (tab) => {
 })
 async function load(next) {
   const tab = selected.value
-  if (!tab) return
+  if (!tab || !visible) return
   const v = ++revision,
     actor = getSessionAccountId()
   busy.value = true
   error.value = ''
   if (next === 1) {
     closeReply()
+    clearPreviews()
     rows.value = []
     page.value = 0
     pages.value = 0
@@ -213,7 +286,13 @@ async function load(next) {
   try {
     const result = await request('/ops/v1/' + tab.path, { data: { ...applied, page: next, pageSize: 20 } })
     if (v !== revision || actor !== getSessionAccountId()) return
-    rows.value.push(...result[tab.key])
+    const received = result[tab.key]
+    rows.value.push(...received)
+    if (tab.key !== 'items') {
+      const current = () => visible && v === revision && actor === getSessionAccountId()
+      await Promise.all(received.map((row) => loadPreview(row, row.images || row.target?.post?.images || [], current)))
+    }
+    if (v !== revision || actor !== getSessionAccountId()) return
     page.value = next
     pages.value = result.pagination?.pages ?? Math.ceil(result.total / 20)
   } catch (cause) {
@@ -264,34 +343,54 @@ async function saveReply(row) {
     if (v === revision) busy.value = false
   }
 }
+function canFeature(row) {
+  return identity.value?.isPlatform && identity.value.accountId === getSessionAccountId() &&
+    identity.value.permissions.includes('community.posts.review') &&
+    row.status === 'PUBLISHED' && row.mediaStatus === 'ready' && row.checkStatus === 'PASSED'
+}
+function canHideComment(row) {
+  return identity.value?.isPlatform && identity.value.accountId === getSessionAccountId() &&
+    identity.value.permissions.includes('community.reports.handle') && row.status === 'PUBLISHED' &&
+    row.checkStatus === 'PASSED' && Number.isInteger(row.checkVersion) && (row.checkVersion ?? 0) >= 1
+}
+function canHideReportedComment(row) {
+  const comment = row.target?.comment
+  return row.status === 'pending' && row.targetType === 'comment' && typeof comment?.id === 'string' &&
+    Boolean(comment.id.trim()) && comment.id === row.targetId && canHideComment(comment)
+}
 function actions(row) {
   switch (selected.value?.key) {
     case 'posts':
-      return ['approve', 'featured', 'reject']
+      if (!identity.value?.isPlatform || identity.value.accountId !== getSessionAccountId() ||
+        !identity.value.permissions.includes('community.posts.review')) return []
+      return [
+        ...(canFeature(row) ? ['featured'] : []),
+        ...(['PENDING', 'PUBLISHED'].includes(row.status) ? ['reject'] : [])
+      ]
     case 'items':
       return [
         row.status === 'PUBLISHED' ? 'hide' : 'publish',
         ...(row.status === 'REJECTED' ? [] : ['reject'])
       ]
     case 'comments':
-      return [row.status === 'HIDDEN' ? 'restore' : 'hide']
+      return canHideComment(row) ? ['hide'] : []
     case 'reports':
-      return row.status === 'pending'
-        ? ['resolve', 'reject', row.targetType === 'comment' ? 'hide_comment' : 'take_down_post']
-        : []
+      if (row.status !== 'pending') return []
+      if (row.targetType !== 'comment') return ['resolve', 'reject', 'take_down_post']
+      return canHideReportedComment(row) ? ['resolve', 'reject', 'hide_comment'] : ['resolve', 'reject']
     default:
       return []
   }
 }
 function reviewActionClass(code) {
-  if (selected.value?.key === 'comments' || ['approve', 'publish', 'resolve'].includes(code)) {
+  if (['featured', 'publish', 'resolve'].includes(code)) {
     return 'action-primary'
   }
   if (['reject', 'hide', 'hide_comment', 'take_down_post'].includes(code)) return 'action-danger'
   return ''
 }
 async function review(row, code) {
-  if (busy.value) return
+  if (busy.value || !selected.value || !rows.value.includes(row) || !actions(row).includes(code)) return
   const tab = selected.value,
     actor = getSessionAccountId(),
     v = revision
@@ -300,20 +399,26 @@ async function review(row, code) {
   try {
     const answer = await new Promise((resolve, reject) =>
       uni.showModal({
-        title: labels[code],
-        editable: tab.key !== 'items',
+        title: actionLabel(row, code),
+        editable: tab.key !== 'items' && code !== 'featured',
         placeholderText: '填写办理说明',
-        content: tab.key === 'items' ? '确认更改这条评价的状态？' : '',
+        content: tab.key === 'items' ? '确认更改这条评价的状态？' : code === 'featured' ? '确认更改帖子精选状态？' : '',
         success: resolve,
         fail: reject
       })
     )
-    if (!answer.confirm || v !== revision || actor !== getSessionAccountId()) return
+    if (!answer.confirm || v !== revision || actor !== getSessionAccountId() || !actions(row).includes(code)) return
+    if (tab.key === 'posts' && code === 'featured') {
+      if (!canFeature(row)) return
+      const { post } = await setAdminCommunityFeatured(row.id, !row.isFeatured)
+      if (v === revision && actor === getSessionAccountId()) row.isFeatured = post.isFeatured
+      return
+    }
     const remark = answer.content?.trim() || undefined
     const data = {
-      action: code === 'featured' ? 'approve' : code,
+      action: code,
       ...(tab.key === 'posts'
-        ? { remark, isFeatured: code === 'featured' }
+        ? { remark }
         : tab.key === 'comments'
           ? { reason: remark }
           : tab.key === 'reports'
@@ -324,7 +429,7 @@ async function review(row, code) {
       `/ops/v1/${tab.path}/${encodeURIComponent(row.id)}/${tab.key === 'reports' ? 'handle' : 'review'}`,
       { method: 'PATCH', data }
     )
-    if (v === revision) await load(1)
+    if (v === revision && actor === getSessionAccountId()) await load(1)
   } catch (cause) {
     if (v === revision) error.value = cause.message
   } finally {

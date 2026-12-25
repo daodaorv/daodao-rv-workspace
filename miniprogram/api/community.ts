@@ -1,3 +1,4 @@
+import { bindWechatIdentity } from './auth'
 import { API_BASE_URL } from '@/config/api'
 import { request } from '@/utils/request'
 import {
@@ -38,6 +39,8 @@ export interface CommunityPost {
   isLiked: boolean
   isFavorited: boolean
   status: PostStatus
+  checkStatus?: string
+  mediaStatus?: string
   createdAt: string
 }
 
@@ -51,7 +54,6 @@ export interface CreatePostParams extends Record<string, unknown> {
   type: PostType
   title: string
   richContent: unknown
-  images: string[]
   imageAssetIds: string[]
   uploadSessionId?: string
   tags: string[]
@@ -60,6 +62,7 @@ export interface CreatePostParams extends Record<string, unknown> {
 }
 
 export interface Comment {
+  status: 'PENDING' | 'PUBLISHED' | 'REJECTED' | 'HIDDEN'
   id: string
   postId: string
   userId: string
@@ -122,7 +125,7 @@ export interface GetPostsParams {
 
 const COMMUNITY_DEFAULTS = {
   type: PostType.GUIDE,
-  status: PostStatus.PUBLISHED
+  status: PostStatus.PENDING
 }
 
 export async function createPost(params: CreatePostParams): Promise<CommunityPost> {
@@ -131,7 +134,7 @@ export async function createPost(params: CreatePostParams): Promise<CommunityPos
     method: 'POST',
     data: params
   })
-  return normalizeCommunityPostPayload(response.data, COMMUNITY_DEFAULTS) as CommunityPost
+  return displayPost(normalizeCommunityPostPayload(response.data, COMMUNITY_DEFAULTS) as CommunityPost)
 }
 
 export async function getPostDetail(id: string): Promise<CommunityPost> {
@@ -139,7 +142,7 @@ export async function getPostDetail(id: string): Promise<CommunityPost> {
     url: `/v1/community/posts/${id}`,
     method: 'GET'
   })
-  return normalizeCommunityPostPayload(response.data, COMMUNITY_DEFAULTS) as CommunityPost
+  return displayPost(normalizeCommunityPostPayload(response.data, COMMUNITY_DEFAULTS) as CommunityPost)
 }
 
 export async function likePost(id: string): Promise<{ isLiked: boolean; likeCount: number }> {
@@ -210,7 +213,9 @@ export async function getComments(
     method: 'GET',
     data: params
   })
-  return normalizeCommunityPaginatedList(response.data, (item) => normalizeCommunityComment(item)) as PaginatedResult<Comment>
+  return normalizeCommunityPaginatedList(response.data, (item) =>
+    normalizeCommunityComment(item)
+  ) as PaginatedResult<Comment>
 }
 
 export async function getUserProfile(id: string): Promise<UserProfile> {
@@ -218,7 +223,9 @@ export async function getUserProfile(id: string): Promise<UserProfile> {
     url: `/v1/community/users/${id}/profile`,
     method: 'GET'
   })
-  return normalizeCommunityUserProfile(response.data, COMMUNITY_DEFAULTS) as UserProfile
+  const profile = normalizeCommunityUserProfile(response.data, COMMUNITY_DEFAULTS) as UserProfile
+  profile.posts = await Promise.all(profile.posts.map(displayPost))
+  return profile
 }
 
 export async function followUser(id: string): Promise<{ isFollowing: boolean; followerCount: number }> {
@@ -241,12 +248,13 @@ export async function createCommunityUploadSession(): Promise<CommunityUploadSes
   const response = await request<CommunityUploadSession>({
     url: '/v1/media-upload-sessions',
     method: 'POST',
-    data: { domain: 'community', purpose: 'gallery', visibility: 'public' }
+    data: { domain: 'community', purpose: 'gallery', visibility: 'private' }
   })
   return response.data
 }
 
-export async function uploadImage(filePath: string, sessionId?: string): Promise<UploadImageResult> {
+export async function uploadImage(filePath: string, sessionId: string): Promise<UploadImageResult> {
+  if (!sessionId) throw new Error('请先创建上传会话')
   if (!filePath) {
     throw new Error('请选择图片')
   }
@@ -260,9 +268,7 @@ export async function uploadImage(filePath: string, sessionId?: string): Promise
     }
 
     uni.uploadFile({
-      url: sessionId
-        ? `${API_BASE_URL}/v1/media-upload-sessions/${encodeURIComponent(sessionId)}/assets`
-        : `${API_BASE_URL}/v1/community/upload/image`,
+      url: `${API_BASE_URL}/v1/media-upload-sessions/${encodeURIComponent(sessionId)}/assets`,
       filePath,
       name: 'file',
       header,
@@ -274,8 +280,8 @@ export async function uploadImage(filePath: string, sessionId?: string): Promise
             data?: UploadImageResult
           }
 
-          if (payload.code === 0 && payload.data?.url && payload.data?.assetId) {
-            resolve(payload.data)
+          if (payload.code === 0 && payload.data?.assetId) {
+            resolve({ assetId: payload.data.assetId, url: filePath, thumbnail: filePath })
             return
           }
 
@@ -297,5 +303,53 @@ export async function getPosts(params: GetPostsParams = {}): Promise<PaginatedRe
     method: 'GET',
     data: params
   })
-  return normalizeCommunityPaginatedList(response.data, (item) => normalizeCommunityPostPayload(item, COMMUNITY_DEFAULTS)) as PaginatedResult<CommunityPost>
+  const page = normalizeCommunityPaginatedList(response.data, (item) =>
+    normalizeCommunityPostPayload(item, COMMUNITY_DEFAULTS)
+  ) as PaginatedResult<CommunityPost>
+  page.list = await Promise.all(
+    page.list.filter((post) => post.status === PostStatus.PUBLISHED).map(displayPost)
+  )
+  return page
+}
+
+export function isCommunityBindingRequired(error: unknown) {
+  return (
+    !!error &&
+    typeof error === 'object' &&
+    'message' in error &&
+    error.message === '请先绑定当前小程序微信账号'
+  )
+}
+export async function bindCommunityWechat(): Promise<void> {
+  const code = await new Promise<string>((resolve, reject) =>
+    uni.login({
+      provider: 'weixin',
+      success: (result) => (result.code ? resolve(result.code) : reject(new Error('未取得微信授权'))),
+      fail: () => reject(new Error('微信授权失败'))
+    })
+  )
+  if (!(await bindWechatIdentity(code)).bound) throw new Error('微信绑定失败')
+}
+async function displayPost(post: CommunityPost) {
+  const paths = post.images.filter((path) => /^\/v1\/community\/images\/[\w-]+\/\d+\/[\w-]+$/.test(path))
+  const token = uni.getStorageSync('token')
+  post.images = (
+    await Promise.all(
+      paths.map((path) => {
+        const url = API_BASE_URL + path
+        if (post.status === PostStatus.PUBLISHED) return url
+        if (!token) return ''
+        return new Promise<string>((resolve) =>
+          uni.downloadFile({
+            url,
+            header: { Authorization: 'Bearer ' + token },
+            success: (r) =>
+              resolve(r.statusCode === 200 && token === uni.getStorageSync('token') ? r.tempFilePath : ''),
+            fail: () => resolve('')
+          })
+        )
+      })
+    )
+  ).filter(Boolean)
+  return post
 }

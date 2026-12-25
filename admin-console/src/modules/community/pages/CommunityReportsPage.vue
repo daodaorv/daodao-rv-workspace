@@ -18,8 +18,10 @@
           <el-input v-model="commentKeyword" clearable placeholder="评论 / 作者 / 帖子" @keyup.enter="loadComments" />
           <el-select v-model="commentStatus" placeholder="评论状态" @change="handleCommentFilterChange">
             <el-option label="全部状态" value="all" />
+            <el-option label="审核中" value="PENDING" />
             <el-option label="公开" value="PUBLISHED" />
             <el-option label="已隐藏" value="HIDDEN" />
+            <el-option label="未通过" value="REJECTED" />
           </el-select>
           <el-select v-model="commentType" placeholder="帖子类型" @change="handleCommentFilterChange">
             <el-option label="全部类型" value="all" />
@@ -36,6 +38,7 @@
             <template #default="{ row }">
               <strong>{{ row.content }}</strong>
               <small class="muted">{{ row.post.title || '--' }}</small>
+              <small class="muted">帖子状态：{{ getPostStatusLabel(row.post.status) }}</small>
             </template>
           </el-table-column>
           <el-table-column label="作者" min-width="160">
@@ -46,7 +49,11 @@
           </el-table-column>
           <el-table-column label="状态" min-width="100">
             <template #default="{ row }">
-              <el-tag :type="row.status === 'HIDDEN' ? 'danger' : 'success'">{{ getCommentStatusLabel(row.status) }}</el-tag>
+              <el-tag :type="getCommentStatusType(row.status)">{{ getCommentStatusLabel(row.status) }}</el-tag>
+              <small class="muted">{{ getCheckStatusLabel(row.checkStatus) }}</small>
+              <small v-if="row.reviewedAt || row.reviewReason" class="muted">
+                {{ row.reviewedAt ? formatDateTime(row.reviewedAt) : '' }} {{ row.reviewReason }}
+              </small>
             </template>
           </el-table-column>
           <el-table-column label="时间" min-width="170">
@@ -55,22 +62,13 @@
           <el-table-column label="操作" min-width="150" fixed="right">
             <template #default="{ row }">
               <el-button
-                v-if="row.status !== 'HIDDEN'"
+                v-if="canHideComment(row)"
                 link
                 type="danger"
                 :loading="activeCommentId === row.id"
-                @click="reviewComment(row.id, 'hide')"
+                @click="hideComment(row.id)"
               >
                 隐藏
-              </el-button>
-              <el-button
-                v-else
-                link
-                type="primary"
-                :loading="activeCommentId === row.id"
-                @click="reviewComment(row.id, 'restore')"
-              >
-                恢复
               </el-button>
             </template>
           </el-table-column>
@@ -151,7 +149,7 @@
                   驳回
                 </el-button>
                 <el-button
-                  v-if="row.targetType === 'comment'"
+                  v-if="canHideReportedComment(row)"
                   link
                   type="danger"
                   :loading="activeReportId === row.id"
@@ -184,7 +182,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   ElAlert,
   ElButton,
@@ -207,15 +205,18 @@ import {
 } from '@/api/community'
 import type { AdminCommunityModeratedCommentRecord, AdminCommunityReportRecord, HandleAdminCommunityReportParams } from '@/api/types/community'
 import { formatDateTime } from '@/modules/orders/order-utils'
+import { useAuthStore } from '@/stores/auth'
 import {
   buildCommunityCommentReviewPlan,
   buildCommunityReportHandlePlan,
-  evaluateCommunityReportsLoad,
   normalizeCommunityCommentModerationListPayload,
   normalizeCommunityModerationFilter,
   normalizeCommunityReportListPayload
 } from '../community-reports-page-logic'
 
+const auth = useAuthStore()
+let commentsRevision = 0
+let reportsRevision = 0
 const activeTab = ref('comments')
 const comments = ref<AdminCommunityModeratedCommentRecord[]>([])
 const reports = ref<AdminCommunityReportRecord[]>([])
@@ -245,12 +246,40 @@ const reportPagination = ref({
 })
 
 function getCommentStatusLabel(status?: string | null) {
-  return (
-    {
-      PUBLISHED: '公开',
-      HIDDEN: '已隐藏'
-    }[status || ''] || status || '--'
-  )
+  const labels: Record<string, string> = {
+    PENDING: '审核中',
+    PUBLISHED: '公开',
+    HIDDEN: '已隐藏',
+    REJECTED: '未通过'
+  }
+  return labels[status || ''] || '状态未知'
+}
+
+function getCommentStatusType(status: string) {
+  if (status === 'PUBLISHED') return 'success'
+  if (status === 'PENDING') return 'warning'
+  if (status === 'HIDDEN' || status === 'REJECTED') return 'danger'
+  return 'info'
+}
+
+function getCheckStatusLabel(status?: string | null) {
+  const labels: Record<string, string> = {
+    LEGACY: '历史内容',
+    PENDING: '检测中',
+    PASSED: '检测通过',
+    REJECTED: '检测未通过',
+    REVIEW: '待进一步核查'
+  }
+  return labels[status || ''] || '检测状态未知'
+}
+
+function getPostStatusLabel(status?: string | null) {
+  const labels: Record<string, string> = {
+    PENDING: '审核中',
+    PUBLISHED: '已发布',
+    REJECTED: '已驳回'
+  }
+  return labels[status || ''] || '状态未知'
 }
 
 function getReportStatusLabel(status?: string | null) {
@@ -283,10 +312,9 @@ function getReportTargetTitle(report: AdminCommunityReportRecord) {
 }
 
 async function loadComments() {
-  if (evaluateCommunityReportsLoad({ loading: commentsLoading.value }).status === 'busy') {
-    return
-  }
-
+  const revision = ++commentsRevision
+  const token = auth.token
+  const current = () => revision === commentsRevision && token === auth.token
   commentsLoading.value = true
   errorMessage.value = ''
   try {
@@ -297,21 +325,28 @@ async function loadComments() {
       page: commentPagination.value.current,
       pageSize: commentPagination.value.pageSize
     })
+    if (!current()) return
     const normalized = normalizeCommunityCommentModerationListPayload(payload, commentPagination.value)
-    comments.value = normalized.comments
+    const source = new Map(
+      (Array.isArray(payload.comments) ? payload.comments : [])
+        .filter((row) => typeof row?.id === 'string')
+        .map((row) => [row.id.trim(), row])
+    )
+    comments.value = normalized.comments.map((row) => ({
+      ...row, checkStatus: source.get(row.id)?.checkStatus, checkVersion: source.get(row.id)?.checkVersion
+    }))
     commentPagination.value = normalized.pagination
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '社区评论加载失败'
+    if (current()) errorMessage.value = error instanceof Error ? error.message : '社区评论加载失败'
   } finally {
-    commentsLoading.value = false
+    if (current()) commentsLoading.value = false
   }
 }
 
 async function loadReports() {
-  if (evaluateCommunityReportsLoad({ loading: reportsLoading.value }).status === 'busy') {
-    return
-  }
-
+  const revision = ++reportsRevision
+  const token = auth.token
+  const current = () => revision === reportsRevision && token === auth.token
   reportsLoading.value = true
   errorMessage.value = ''
   try {
@@ -323,22 +358,53 @@ async function loadReports() {
       page: reportPagination.value.current,
       pageSize: reportPagination.value.pageSize
     })
+    if (!current()) return
     const normalized = normalizeCommunityReportListPayload(payload, reportPagination.value)
-    reports.value = normalized.reports
+    const source = new Map(
+      (Array.isArray(payload.reports) ? payload.reports : [])
+        .filter((row) => typeof row?.id === 'string')
+        .map((row) => [row.id.trim(), row])
+    )
+    reports.value = normalized.reports.map((row) => {
+      const original = source.get(row.id)
+      const comment = original?.target?.comment
+      if (!row.target.comment || !comment || comment.id !== original?.targetId) return row
+      return {
+        ...row,
+        target: {
+          ...row.target,
+          comment: { ...row.target.comment, checkStatus: comment.checkStatus, checkVersion: comment.checkVersion }
+        }
+      }
+    })
     reportPagination.value = normalized.pagination
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '社区举报加载失败'
+    if (current()) errorMessage.value = error instanceof Error ? error.message : '社区举报加载失败'
   } finally {
-    reportsLoading.value = false
+    if (current()) reportsLoading.value = false
   }
 }
 
-async function reviewComment(commentId: string, action: 'hide' | 'restore') {
+function canHideComment(comment: { status?: string; checkStatus?: string; checkVersion?: number }) {
+  return auth.hasPermission('community.reports.handle') && comment.status === 'PUBLISHED' && comment.checkStatus === 'PASSED' &&
+    Number.isInteger(comment.checkVersion) && (comment.checkVersion ?? 0) >= 1
+}
+
+function canHideReportedComment(report: AdminCommunityReportRecord) {
+  const comment = report.target?.comment
+  return report.status === 'pending' && report.targetType === 'comment' && !!comment && Boolean(comment.id) &&
+    comment.id === report.targetId && canHideComment(comment)
+}
+
+async function hideComment(commentId: string) {
+  const comment = comments.value.find((row) => row.id === commentId)
+  if (!comment || !canHideComment(comment)) return
+
   const plan = buildCommunityCommentReviewPlan({
     activeCommentId: activeCommentId.value,
     commentId,
-    action,
-    reason: action === 'hide' ? 'PC 管理端内容治理' : 'PC 管理端复核恢复'
+    action: 'hide',
+    reason: 'PC 管理端内容治理'
   })
   if (plan.status !== 'ready') {
     return
@@ -348,7 +414,7 @@ async function reviewComment(commentId: string, action: 'hide' | 'restore') {
   errorMessage.value = ''
   try {
     await reviewAdminCommunityComment(plan.payload)
-    ElMessage.success(action === 'hide' ? '评论已隐藏' : '评论已恢复')
+    ElMessage.success('评论已隐藏')
     await Promise.all([loadComments(), loadReports()])
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '评论处理失败'
@@ -358,6 +424,10 @@ async function reviewComment(commentId: string, action: 'hide' | 'restore') {
 }
 
 async function handleReport(reportId: string, action: HandleAdminCommunityReportParams['action']) {
+  if (action === 'hide_comment') {
+    const report = reports.value.find((row) => row.id === reportId)
+    if (!report || !canHideReportedComment(report)) return
+  }
   const plan = buildCommunityReportHandlePlan({
     activeReportId: activeReportId.value,
     reportId,
@@ -405,6 +475,10 @@ function refreshAll() {
   void Promise.all([loadComments(), loadReports()])
 }
 
+onBeforeUnmount(() => {
+  commentsRevision++
+  reportsRevision++
+})
 onMounted(refreshAll)
 </script>
 

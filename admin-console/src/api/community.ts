@@ -1,4 +1,4 @@
-import { request } from './http'
+import { request, requestBlob } from './http'
 import {
   appendOptionalPositiveIntegerParam,
   appendOptionalStringParam,
@@ -177,13 +177,13 @@ function buildRecommendationUpdatePayload(params: UpdateAdminCommunityRecommenda
   return payload as unknown as UpdateAdminCommunityRecommendationParams
 }
 
-function normalizeCommentReviewActionParam(value: unknown, fieldName = 'action') {
+function normalizeCommentReviewActionParam(value: unknown, fieldName = 'action'): 'hide' {
   const normalized = normalizeOptionalStringParam(value)
   if (!normalized) {
     throw new TypeError(`${fieldName} is required`)
   }
-  if (normalized !== 'hide' && normalized !== 'restore') {
-    throw new TypeError(`${fieldName} must be hide or restore`)
+  if (normalized !== 'hide') {
+    throw new TypeError(`${fieldName} 仅允许隐藏`)
   }
   return normalized
 }
@@ -218,6 +218,7 @@ export function fetchAdminCommunityPostDetail(postId: string) {
 export function reviewAdminCommunityPost(data: ReviewAdminCommunityPostParams) {
   const input = data as Partial<ReviewAdminCommunityPostParams> | null | undefined
   const action = normalizeReviewActionParam(input?.action)
+  if(action!=='reject') throw new TypeError('仅允许下架帖子')
   const body: Partial<Omit<ReviewAdminCommunityPostParams, 'postId'>> = {
     action
   }
@@ -225,9 +226,6 @@ export function reviewAdminCommunityPost(data: ReviewAdminCommunityPostParams) {
 
   if (remark) {
     body.remark = remark
-  }
-  if (typeof input?.isFeatured === 'boolean') {
-    body.isFeatured = input.isFeatured
   }
 
   return request<ReviewAdminCommunityPostResult>(
@@ -341,4 +339,14 @@ export function deleteAdminCommunityRecommendation(recommendationId: string) {
     `/admin/v1/community/recommendations/${encodeRequiredPathParam(recommendationId, 'recommendationId')}`,
     { method: 'DELETE' }
   )
+}
+
+export function setAdminCommunityFeatured(postId:string,isFeatured:boolean) {
+  return request<{post:AdminCommunityPostRecord}>(`/admin/v1/community/posts/${encodeRequiredPathParam(postId,'postId')}/featured`,{method:'PATCH',body:JSON.stringify({isFeatured})})
+}
+export async function previewCommunityImages(images:string[]):Promise<string[]> {
+  const paths=images.filter(path=>/^\/v1\/community\/images\/[\w-]+\/\d+\/[\w-]+$/.test(path))
+  return (await Promise.all(paths.map(async path=>{
+    try { return URL.createObjectURL(await requestBlob(path,{cache:'no-store'})) } catch { return '' }
+  }))).filter(Boolean)
 }

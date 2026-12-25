@@ -143,7 +143,7 @@ describe('admin community moderation contract', () => {
             type: 'GUIDE',
             status: 'PENDING',
             title: 'admin community review contract post',
-            images: ['https://example.com/community/admin-review.jpg'],
+            images: [],checkStatus:'LEGACY',
             tags: ['review', 'contract'],
             author: expect.objectContaining({
               id: customerAccountId,
@@ -187,7 +187,7 @@ describe('admin community moderation contract', () => {
     })
   })
 
-  it('approves a post and keeps featured state only for published posts', async () => {
+  it('refuses approval and gates independent featuring', async () => {
     const response = await app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/community/posts/${TEST_POST_ID}/review`,
@@ -200,20 +200,12 @@ describe('admin community moderation contract', () => {
         remark: 'contract approve'
       }
     })
-
-    expect(response.statusCode).toBe(200)
-    expect(response.json()).toMatchObject({
-      code: 0,
-      data: {
-        action: 'approve',
-        remark: 'contract approve',
-        post: {
-          id: TEST_POST_ID,
-          status: 'PUBLISHED',
-          isFeatured: true
-        }
-      }
-    })
+    expect(response.statusCode).toBe(400)
+    const feature=(token:string)=>app.inject({method:'PATCH',url:'/api/admin/v1/community/posts/'+TEST_POST_ID+'/featured',headers:{authorization:'Bearer '+token},payload:{isFeatured:true}})
+    expect((await feature(customerToken)).statusCode).toBe(403)
+    expect((await feature(adminToken)).statusCode).toBe(409)
+    await prisma.communityPost.update({where:{id:TEST_POST_ID},data:{status:'PUBLISHED',checkVersion:1,checkStatus:'PASSED'}})
+    expect((await feature(adminToken)).json().data.post.isFeatured).toBe(true)
   })
 
   it('rejects a post and clears featured state', async () => {
@@ -230,7 +222,6 @@ describe('admin community moderation contract', () => {
       },
       payload: {
         action: 'reject',
-        isFeatured: true,
         remark: 'contract reject'
       }
     })

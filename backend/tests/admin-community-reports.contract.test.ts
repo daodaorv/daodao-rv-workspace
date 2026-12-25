@@ -1,7 +1,9 @@
+import { setupCommunityIdentity } from './fixtures/community-identity.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
+let cleanupIdentity:()=>Promise<void>
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let customerToken = ''
@@ -53,7 +55,7 @@ async function resetCommunityReportFixture() {
       id: TEST_POST_ID,
       authorId: customerAccountId,
       type: 'GUIDE',
-      status: 'PUBLISHED',
+      status: 'PUBLISHED',checkVersion:1,checkStatus:'PASSED',
       title: 'admin community report contract post',
       richContent: 'admin community report contract content',
       images: ['https://example.com/community/admin-report.jpg'],
@@ -74,7 +76,7 @@ async function resetCommunityReportFixture() {
 
   await prisma.communityComment.create({
     data: {
-      id: TEST_COMMENT_ID,
+      id: TEST_COMMENT_ID,status:'PUBLISHED',checkVersion:1,checkStatus:'PASSED',
       postId: TEST_POST_ID,
       authorId: customerAccountId,
       content: 'admin community report contract comment'
@@ -113,6 +115,7 @@ async function createCommentReport(targetId = TEST_COMMENT_ID) {
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  cleanupIdentity=await setupCommunityIdentity()
 
   const customer = await prisma.account.findUnique({
     where: { phone: '13800000000' }
@@ -136,6 +139,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   await cleanupCommunityReportFixture()
+  await cleanupIdentity?.()
   await app.close()
 })
 
@@ -145,6 +149,7 @@ describe('admin community comment report moderation contract', () => {
     const headers = { authorization: `Bearer ${customerToken}` }
     const reply = () => app.inject({ method: 'POST', url: base, headers, payload: { content: '并发回复', replyToId: TEST_COMMENT_ID } })
     const childId = (await reply()).json().data.id as string
+    await prisma.communityComment.update({where:{id:childId},data:{status:'PUBLISHED',checkStatus:'PASSED'}})
     const target = child ? childId : TEST_COMMENT_ID
     const reportId = await createCommentReport(target)
     const handle = () => app.inject({ method: 'PATCH', url: `/api/admin/v1/community/reports/${reportId}/handle`,
@@ -166,7 +171,7 @@ describe('admin community comment report moderation contract', () => {
       }
       await tx.$queryRaw`SELECT id FROM CommunityComment WHERE id = ${TEST_COMMENT_ID} FOR UPDATE`
       if (child) await tx.$queryRaw`SELECT id FROM CommunityComment WHERE id = ${childId} FOR UPDATE`
-      await tx.communityComment.create({ data: { id: 'report_concurrent_reply', postId: TEST_POST_ID,
+      await tx.communityComment.create({ data: { id: 'report_concurrent_reply',status:'PUBLISHED',checkVersion:1,checkStatus:'PASSED', postId: TEST_POST_ID,
         parentId: TEST_COMMENT_ID, authorId: customerAccountId, content: '先提交的回复' } })
       await tx.communityPost.update({ where: { id: TEST_POST_ID }, data: { commentCount: { increment: 1 } } })
       competing = Promise.all([handle(), reply(), ...ids.flatMap(id => ['unlike', 'like'].map(action => react(id, action)))]
@@ -186,7 +191,7 @@ describe('admin community comment report moderation contract', () => {
     }
     expect(await prisma.adminAuditLog.count({ where: { targetId: reportId, action: 'community.reports.hide_comment' } })).toBe(1)
     const post = await prisma.communityPost.findUniqueOrThrow({ where: { id: TEST_POST_ID } })
-    expect(post.commentCount).toBe(await prisma.communityComment.count({ where: { postId: TEST_POST_ID, status: 'PUBLISHED' } }))
+    expect(post.commentCount).toBe(child?2:0)
   })
 
   it('rejects non-pc-admin access to comment and report moderation', async () => {
@@ -217,7 +222,7 @@ describe('admin community comment report moderation contract', () => {
     })
   })
 
-  it('hides and restores comments while keeping public comment lists clean', async () => {
+  it('hides and refuses to restore comments while keeping public comment lists clean', async () => {
     const listResponse = await app.inject({
       method: 'GET',
       url: '/api/admin/v1/community/comments?status=PUBLISHED&type=GUIDE&keyword=contract&page=1&pageSize=20',
@@ -299,25 +304,14 @@ describe('admin community comment report moderation contract', () => {
       }
     })
 
-    expect(restoreResponse.statusCode).toBe(200)
-    expect(restoreResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        action: 'restore',
-        comment: {
-          id: TEST_COMMENT_ID,
-          status: 'PUBLISHED'
-        }
-      }
-    })
-
+    expect(restoreResponse.statusCode).toBe(400)
     const restoredPublicComments = await app.inject({
       method: 'GET',
       url: `/api/v1/community/posts/${TEST_POST_ID}/comments`
     })
     expect(restoredPublicComments.statusCode).toBe(200)
     expect(restoredPublicComments.json().data.list).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: TEST_COMMENT_ID })])
+      expect.not.arrayContaining([expect.objectContaining({ id: TEST_COMMENT_ID })])
     )
   })
 
@@ -359,6 +353,29 @@ describe('admin community comment report moderation contract', () => {
     expect(listResponse.statusCode).toBe(200)
     const reports = listResponse.json().data.reports.filter((report: { targetId: string }) => report.targetId === TEST_COMMENT_ID)
     expect(reports).toHaveLength(1)
+  })
+
+  it('评论版本为零时两个隐藏入口均关闭，仍可正常处理举报', async () => {
+    const reportId = await createCommentReport()
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const url = `/api/admin/v1/community/reports/${reportId}/handle`
+    await prisma.communityComment.update({ where: { id: TEST_COMMENT_ID }, data: { checkVersion: 0 } })
+    const response = await app.inject({ method: 'GET', url: '/api/admin/v1/community/reports?keyword=' + TEST_COMMENT_ID, headers })
+    expect(response.json().data.reports.find((row: {id:string}) => row.id === reportId).target.comment).toMatchObject({id:TEST_COMMENT_ID,checkVersion:0,checkStatus:'PASSED'})
+    expect((await app.inject({method:'PATCH',url,headers,payload:{action:'hide_comment'}})).statusCode).toBe(409)
+    expect((await app.inject({method:'PATCH',url:'/api/admin/v1/community/comments/'+TEST_COMMENT_ID+'/review',headers,payload:{action:'hide'}})).statusCode).toBe(409)
+    expect((await app.inject({method:'PATCH',url,headers,payload:{action:'resolve'}})).statusCode).toBe(200)
+    expect((await prisma.communityComment.findUniqueOrThrow({where:{id:TEST_COMMENT_ID}})).status).toBe('PUBLISHED')
+  })
+
+  it('精选响应不伪造空评论，详情仍含有效检测版本', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const url = '/api/admin/v1/community/posts/' + TEST_POST_ID
+    const response = await app.inject({method:'PATCH',url:url+'/featured',headers,payload:{isFeatured:true}})
+    expect(response.statusCode).toBe(200)
+    expect(response.json().data.post).not.toHaveProperty('comments')
+    const detail = await app.inject({method:'GET',url,headers})
+    expect(detail.json().data.comments).toContainEqual(expect.objectContaining({id:TEST_COMMENT_ID,checkVersion:1,checkStatus:'PASSED'}))
   })
 
   it('handles comment reports and can hide the target comment', async () => {
@@ -425,6 +442,11 @@ describe('admin community comment report moderation contract', () => {
 
     expect(reportResponse.statusCode).toBe(200)
     const reportId = reportResponse.json().data.id as string
+    const wrongTarget = await app.inject({
+      method: 'PATCH', url: `/api/admin/v1/community/reports/${reportId}/handle`,
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { action: 'hide_comment' }
+    })
+    expect(wrongTarget.statusCode).toBe(409)
 
     const handleResponse = await app.inject({
       method: 'PATCH',

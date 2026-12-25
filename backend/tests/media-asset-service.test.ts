@@ -99,7 +99,11 @@ describe('media asset service', () => {
     expect(objects.get('public/photo.jpg')).toEqual(source)
   })
 
-  it('promotes community draft assets to the post key and writes references atomically', async () => {
+  it('拒绝在社区发帖事务之外直接归档图片',async()=>{
+    await expect(promoteDraftAssets({prisma:{},sessionId:'session',actorId:'alice',ownerType:'community_post',ownerId:'post',field:'images',storage:{move:async()=>{throw Error('不应移动')}}})).rejects.toThrow('社区图片必须通过发帖事务归档')
+  })
+
+  it('promotes ratings draft assets to the rating key and writes references atomically', async () => {
     const events: string[] = []
     const asset = {
       id: 'asset_1', filename: 'photo.jpg', mimeType: 'image/jpeg', size: 10,
@@ -110,7 +114,7 @@ describe('media asset service', () => {
       uploadSessionId: 'session_1', references: []
     }
     const session = {
-      id: 'session_1', domain: 'community', purpose: 'gallery', visibility: 'public',
+      id: 'session_1', domain: 'ratings', purpose: 'gallery', visibility: 'public',
       createdBy: 'alice', ownerType: null, ownerId: null, status: 'draft',
       expiresAt: new Date(Date.now() + 60_000), boundAt: null, assets: [asset]
     }
@@ -133,15 +137,15 @@ describe('media asset service', () => {
       prisma,
       sessionId: 'session_1',
       actorId: 'alice',
-      ownerType: 'community_post',
+      ownerType: 'rating',
       ownerId: 'post_1',
       field: 'images',
       purpose: 'gallery',
       visibility: 'public',
       storage: { move: async (source, target) => { moved.push(`${source}->${target}`) } }
     })
-    expect(moved).toEqual(['public/draft/session_1/gallery/photo.jpg->public/community/post_1/gallery/photo.jpg'])
-    expect(events).toEqual(['session:promoting', 'asset:public/community/post_1/gallery/photo.jpg', 'refs:1', 'session:bound'])
+    expect(moved).toEqual(['public/draft/session_1/gallery/photo.jpg->public/ratings/post_1/gallery/photo.jpg'])
+    expect(events).toEqual(['session:promoting', 'asset:public/ratings/post_1/gallery/photo.jpg', 'refs:1', 'session:bound'])
     expect(result.assetIds).toEqual(['asset_1'])
     expect(result.status).toBe('bound')
   })
@@ -156,7 +160,7 @@ describe('media asset service', () => {
       uploadSessionId: 'session_1', references: []
     }
     const state = {
-      id: 'session_1', domain: 'community', purpose: 'gallery', visibility: 'public',
+      id: 'session_1', domain: 'ratings', purpose: 'gallery', visibility: 'public',
       createdBy: 'alice', ownerType: null as string | null, ownerId: null as string | null,
       status: 'draft', expiresAt: new Date(Date.now() + 60_000), boundAt: null as Date | null,
       assets: [asset]
@@ -195,20 +199,20 @@ describe('media asset service', () => {
     }
 
     const [first, second] = await Promise.all([
-      promoteDraftAssets({ prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'community_post', ownerId: 'post_1', field: 'images', storage }),
-      promoteDraftAssets({ prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'community_post', ownerId: 'post_1', field: 'images', storage })
+      promoteDraftAssets({ prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'rating', ownerId: 'post_1', field: 'images', storage }),
+      promoteDraftAssets({ prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'rating', ownerId: 'post_1', field: 'images', storage })
     ])
 
     expect(first).toMatchObject({ status: 'bound', ownerId: 'post_1', assetIds: ['asset_1'] })
     expect(second).toMatchObject({ status: 'bound', ownerId: 'post_1', assetIds: ['asset_1'] })
-    expect(moved).toEqual(['public/draft/session_1/gallery/photo.jpg->public/community/post_1/gallery/photo.jpg'])
+    expect(moved).toEqual(['public/draft/session_1/gallery/photo.jpg->public/ratings/post_1/gallery/photo.jpg'])
   })
 
   it('rejects an entity type from another media domain before moving OSS objects', async () => {
     const storage = { move: async () => { throw new Error('must not move') } }
     const prisma = {
       mediaUploadSession: { findUnique: async () => ({
-        id: 'session_1', domain: 'community', purpose: 'gallery', visibility: 'public', createdBy: 'alice',
+        id: 'session_1', domain: 'ratings', purpose: 'gallery', visibility: 'public', createdBy: 'alice',
         ownerType: null, ownerId: null, status: 'draft', expiresAt: new Date(Date.now() + 60_000), boundAt: null,
         assets: [{ id: 'asset_1', filename: 'photo.jpg', mimeType: 'image/jpeg', size: 1, uploadedBy: 'alice', storageProvider: 'oss', objectKey: 'public/draft/session_1/gallery/photo.jpg', path: 'public/draft/session_1/gallery/photo.jpg', url: '', uploadSessionId: 'session_1', references: [] }]
       }) }
@@ -219,36 +223,36 @@ describe('media asset service', () => {
 
   it('rejects an asset whose draft key belongs to another upload session', async () => {
     const prisma = { mediaUploadSession: { findUnique: async () => ({
-      id: 'session_1', domain: 'community', purpose: 'gallery', visibility: 'public', createdBy: 'alice',
+      id: 'session_1', domain: 'ratings', purpose: 'gallery', visibility: 'public', createdBy: 'alice',
       ownerType: null, ownerId: null, status: 'draft', expiresAt: new Date(Date.now() + 60_000), boundAt: null,
       assets: [{ id: 'asset_1', filename: 'photo.jpg', mimeType: 'image/jpeg', size: 1, uploadedBy: 'alice', storageProvider: 'oss', objectKey: 'public/draft/session_2/gallery/photo.jpg', path: 'public/draft/session_2/gallery/photo.jpg', url: '', uploadSessionId: 'session_1', references: [] }]
     }) } }
-    await expect(promoteDraftAssets({ prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'community_post', ownerId: 'post_1', field: 'images', storage: { move: async () => undefined } }))
+    await expect(promoteDraftAssets({ prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'rating', ownerId: 'post_1', field: 'images', storage: { move: async () => undefined } }))
       .rejects.toThrow('草稿媒体对象目录无效')
   })
 
   it('treats an already-bound session as an idempotent retry for the same entity', async () => {
     const prisma = { mediaUploadSession: { findUnique: async () => ({
-      id: 'session_1', domain: 'community', purpose: 'gallery', visibility: 'public', createdBy: 'alice',
-      ownerType: 'community_post', ownerId: 'post_1', status: 'bound', expiresAt: new Date(Date.now() - 60_000), boundAt: new Date(),
+      id: 'session_1', domain: 'ratings', purpose: 'gallery', visibility: 'public', createdBy: 'alice',
+      ownerType: 'rating', ownerId: 'post_1', status: 'bound', expiresAt: new Date(Date.now() - 60_000), boundAt: new Date(),
       assets: [{ id: 'asset_1' }]
     }) } }
-    const result = await promoteDraftAssets({ prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'community_post', ownerId: 'post_1', field: 'images', storage: { move: async () => { throw new Error('must not move') } } })
+    const result = await promoteDraftAssets({ prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'rating', ownerId: 'post_1', field: 'images', storage: { move: async () => { throw new Error('must not move') } } })
     expect(result).toMatchObject({ status: 'bound', assetIds: ['asset_1'] })
   })
 
   it('rejects binding after the draft session expiry', async () => {
     const prisma = { mediaUploadSession: { findUnique: async () => ({
-      id: 'session_1', domain: 'community', purpose: 'gallery', visibility: 'public', createdBy: 'alice',
+      id: 'session_1', domain: 'ratings', purpose: 'gallery', visibility: 'public', createdBy: 'alice',
       ownerType: null, ownerId: null, status: 'draft', expiresAt: new Date(Date.now() - 1), boundAt: null, assets: []
     }) } }
-    await expect(promoteDraftAssets({ prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'community_post', ownerId: 'post_1', field: 'images', storage: { move: async () => undefined } }))
+    await expect(promoteDraftAssets({ prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'rating', ownerId: 'post_1', field: 'images', storage: { move: async () => undefined } }))
       .rejects.toThrow('上传会话已过期')
   })
 
   it('restores the draft key when the binding transaction fails', async () => {
     const session = {
-      id: 'session_1', domain: 'community', purpose: 'gallery', visibility: 'public', createdBy: 'alice',
+      id: 'session_1', domain: 'ratings', purpose: 'gallery', visibility: 'public', createdBy: 'alice',
       ownerType: null, ownerId: null, status: 'draft', expiresAt: new Date(Date.now() + 60_000), boundAt: null,
       assets: [{ id: 'asset_1', filename: 'photo.jpg', mimeType: 'image/jpeg', size: 1, uploadedBy: 'alice', storageProvider: 'oss', objectKey: 'public/draft/session_1/gallery/photo.jpg', path: 'public/draft/session_1/gallery/photo.jpg', url: '', uploadSessionId: 'session_1', references: [] }]
     }
@@ -264,23 +268,23 @@ describe('media asset service', () => {
       fileAssetReference: { createMany: async () => ({ count: 1 }) },
       $transaction: async (callback: any) => callback(prisma)
     }
-    await expect(promoteDraftAssets({ prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'community_post', ownerId: 'post_1', field: 'images', storage: { move: async (source, target) => { events.push(`move:${source}->${target}`); moved.push(`${source}->${target}`) } } }))
+    await expect(promoteDraftAssets({ prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'rating', ownerId: 'post_1', field: 'images', storage: { move: async (source, target) => { events.push(`move:${source}->${target}`); moved.push(`${source}->${target}`) } } }))
       .rejects.toThrow('database unavailable')
     expect(moved).toEqual([
-      'public/draft/session_1/gallery/photo.jpg->public/community/post_1/gallery/photo.jpg',
-      'public/community/post_1/gallery/photo.jpg->public/draft/session_1/gallery/photo.jpg'
+      'public/draft/session_1/gallery/photo.jpg->public/ratings/post_1/gallery/photo.jpg',
+      'public/ratings/post_1/gallery/photo.jpg->public/draft/session_1/gallery/photo.jpg'
     ])
     expect(events).toEqual([
       'session:promoting',
-      'move:public/draft/session_1/gallery/photo.jpg->public/community/post_1/gallery/photo.jpg',
-      'move:public/community/post_1/gallery/photo.jpg->public/draft/session_1/gallery/photo.jpg',
+      'move:public/draft/session_1/gallery/photo.jpg->public/ratings/post_1/gallery/photo.jpg',
+      'move:public/ratings/post_1/gallery/photo.jpg->public/draft/session_1/gallery/photo.jpg',
       'session:draft'
     ])
   })
 
   it('rejects partial asset binding so unselected draft assets cannot become permanent orphans', async () => {
     const session = {
-      id: 'session_1', domain: 'community', purpose: 'gallery', visibility: 'public', createdBy: 'alice',
+      id: 'session_1', domain: 'ratings', purpose: 'gallery', visibility: 'public', createdBy: 'alice',
       ownerType: null, ownerId: null, status: 'draft', expiresAt: new Date(Date.now() + 60_000), boundAt: null,
       assets: [
         { id: 'asset_1', filename: 'one.jpg', mimeType: 'image/jpeg', size: 1, uploadedBy: 'alice', storageProvider: 'oss', objectKey: 'public/draft/session_1/gallery/one.jpg', path: '', url: '', uploadSessionId: 'session_1' },
@@ -290,7 +294,7 @@ describe('media asset service', () => {
     const prisma = { mediaUploadSession: { findUnique: async () => session } }
     const moved: string[] = []
     await expect(promoteDraftAssets({
-      prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'community_post', ownerId: 'post_1',
+      prisma, sessionId: 'session_1', actorId: 'alice', ownerType: 'rating', ownerId: 'post_1',
       field: 'images', assetIds: ['asset_1'], storage: { move: async source => { moved.push(source) } }
     })).rejects.toThrow('必须完整绑定上传会话中的全部媒体资产')
     expect(moved).toEqual([])

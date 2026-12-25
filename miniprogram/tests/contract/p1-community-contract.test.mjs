@@ -139,24 +139,11 @@ test('miniprogram P1 community and home content contract stays aligned with back
   })
   assert.equal(unfavoritePayload.data.isFavorited, false)
 
-  const commentPayload = await requestJson(`/v1/community/posts/${targetPost.id}/comments`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      content: 'miniprogram p1 contract comment'
-    })
-  })
-  assert.equal(typeof commentPayload.data.id, 'string')
-  assert.equal(commentPayload.data.postId, targetPost.id)
-  assert.equal(commentPayload.data.content, 'miniprogram p1 contract comment')
-  assert.equal(typeof commentPayload.data.userName, 'string')
-  assert.equal(typeof commentPayload.data.userAvatar, 'string')
-
-  const thread = `/v1/community/posts/${targetPost.id}/comments`
-  const reply = await requestJson(thread, {
-    method: 'POST', headers, body: JSON.stringify({ content: '二级回复', replyToId: commentPayload.data.id })
-  })
-  const ids = [commentPayload.data.id, reply.data.id]
+  const thread = '/v1/community/posts/'+targetPost.id+'/comments'
+  const pending=await fetch(baseUrl+thread,{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({content:'无绑定不可评论'})})
+  assert.ok([403,503].includes(pending.status))
+  const rootComment=commentsPayload.data.list[0]
+  const ids=[rootComment.id,rootComment.replies[0].id]
   for (const id of ids) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await requestJson(`${thread}/${id}/like`, { method: 'POST', headers })
@@ -201,37 +188,9 @@ test('miniprogram P1 community and home content contract stays aligned with back
     'miniprogram-community-contract.txt',
     'miniprogram community upload contract'
   )
-  if (uploadResult.status === 503) {
-    assert.equal(uploadResult.payload.code, 503)
-  } else {
-    assert.equal(uploadResult.status, 200)
-    assert.equal(uploadResult.payload.code, 0)
-    assert.equal(typeof uploadResult.payload.data.assetId, 'string')
-    assert.equal(typeof uploadResult.payload.data.url, 'string')
-  }
-
-  const createPostPayload = await requestJson('/v1/community/posts', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      type: 'GUIDE',
-      title: 'miniprogram community contract created post',
-      richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '<p>miniprogram community contract created content</p>' }], assets: [] },
-      images: uploadResult.status === 200 ? [uploadResult.payload.data.url] : [],
-      imageAssetIds: uploadResult.status === 200 ? [uploadResult.payload.data.assetId] : [],
-      tags: ['contract', 'community'],
-      location: '杭州'
-    })
-  })
-
-  assert.equal(typeof createPostPayload.data.id, 'string')
-  assert.equal(createPostPayload.data.title, 'miniprogram community contract created post')
-  assert.equal(createPostPayload.data.status, 'PENDING')
-  assert.deepEqual(createPostPayload.data.tags, ['contract', 'community'])
-
-  const createdPostDetailPayload = await requestJson(`/v1/community/posts/${createPostPayload.data.id}`, {
-    headers
-  })
-  assert.equal(createdPostDetailPayload.data.id, createPostPayload.data.id)
-  assert.equal(createdPostDetailPayload.data.title, 'miniprogram community contract created post')
+  assert.equal(uploadResult.status,404)
+  const session=await requestJson('/v1/media-upload-sessions',{method:'POST',headers,body:JSON.stringify({domain:'community',purpose:'gallery',visibility:'private'})})
+  assert.ok(session.data.sessionId)
+  const post=await fetch(baseUrl+'/v1/community/posts',{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({type:'GUIDE',title:'未绑定',richContent:{schema:'daodaorv.rich-content',version:1,nodes:[{type:'text',text:'测试'}],assets:[]},imageAssetIds:[]})})
+  assert.ok([403,503].includes(post.status))
 })

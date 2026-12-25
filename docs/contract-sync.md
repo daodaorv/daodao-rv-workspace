@@ -155,7 +155,9 @@
 
 ### 微信社区运营
 
-`/api/ops/v1/community/topics` 支持 GET 筛选、POST 创建以及 PATCH `/:id` 更新；`/api/ops/v1/community/recommendations` 支持 GET 分页与筛选、POST 创建、PATCH `/:id` 编辑和 DELETE `/:id` 删除。推荐起止时间以 ISO UTC 传输。两端操作同一组话题、推荐、帖子精选标记和审计记录。服务端对微信各请求读取在职平台员工的当前 `community.operations.manage` 权限。
+管理端 `/community/topics` 和 `/community/recommendations` 沿用 `community.operations.manage`，推荐起止时间按 ISO UTC 传输。仅 `community.posts.review` 可 PATCH 管理端 `/community/posts/{id}/featured`，以布尔 `isFeatured` 切换已公开、全检通过且媒体就绪帖的社区排序。运营推荐独立维护，首页 `featured=true` 只选取 `community_featured` 生效排期内的公开帖，双方不互写。
+- 社区正文仍支持 5000 字。服务端按标题、正文纯文本、地点、各标签和关联商品的顺序用换行拼接非空内容，每段最多 2500 个 UTF-16 代码单元，保留分隔符且不拆分代理对。当前版本所有文本段与每张图片均通过且媒体就绪后才能公开。任一段拒绝、复核、异常或超时均停止放行。
+- 精选响应 `data.post` 不含未查询的 `comments`，客户端保留同一帖已加载的详情评论。评论列表、帖子详情评论和举报 `target.comment` 返回 `status`、`checkStatus` 和 `checkVersion`。隐藏须有 `community.reports.handle`，评论为 `PUBLISHED`、`PASSED` 且版本为正整数。举报隐藏另须举报待处理、目标为评论且编号一致。其他举报处置不受检测版本限制。
 
 ### 托管成本事先授权
 
@@ -469,7 +471,7 @@ PC 和微信平台财务分别使用 `/api/admin` 与 `/api/ops` 下的 `/v1/hos
 
 - 托管旧车申请和社区草稿发帖在创建业务记录的同一数据库事务中写入 `MediaPromotionJob`，上传会话进入 `promoting`；OSS move 在事务外由请求首次尝试和后台 worker 执行，短事务 finalize 同时写入稳定 `objectKey/path/url`、全部 `FileAssetReference`、上传会话 `bound` 和业务媒体状态。
 - `MediaPromotionJob` 保存 `operationKey`、`requestHash`、计划、尝试次数、`nextAttemptAt`、租约和错误；租约到期可接管，旧租约不能覆盖新租约。相同操作键且参数一致返回原业务记录，参数、操作人、实体或资产计划漂移返回 409。
-- 托管申请和社区帖子响应增加 `mediaStatus`。OSS 暂时失败时保留申请/帖子和 job，状态为 `pending`；达到重试上限变为 `failed`。社区 `pending/failed` 媒体不能审核为 `PUBLISHED`，返回 409；社区 finalize 后才把 `images` 替换为稳定公共 URL。
+- 媒体晋升重试期间 `mediaStatus=pending`，失败为 `failed`，归档完成为 `ready`。社区归档始终私有，仅存资产标识。
 - 过期媒体清理会跳过仍由 `pending/processing` promotion job 持有的 `promoting` 会话，避免清理正在重试的草稿或稳定对象。此机制已在隔离 `_test` 数据库契约和单元测试中验证，不代表 CDN 私有访问控制已经修复。
 
 ## 2026-10-09 OSS 浏览器媒体验收与事务补偿
@@ -556,7 +558,7 @@ PC销售交易页已接入过户凭证上传/登记和交付登记：二手车�
 
 ## 微信原生客服文本回调
 
-- 微信公众平台使用已配置渠道账号生成的 `GET/POST /api/integrations/wechat/customer-message/:channelAccountId`，消息格式为 JSON 明文。GET 验签并回显 `echostr`；POST 要求渠道启用，只接收文本消息，按渠道账号和平台 `MsgId` 去重，复用开放的原生会话。
+- 微信 `GET/POST /api/integrations/wechat/customer-message/:channelAccountId` 沿用渠道 Token 和 GET 验证。`WECHAT_SECURE_APP_IDS` 中的应用由服务端注入 `WECHAT_ENCODING_AES_KEY_<AppID>`，POST 仅接受 JSON 安全模式，验签、解密、核对应用和五分钟时效后按 MsgId 分派客服文本或按 trace_id 分派图片检测结果。其他账号保持明文客服模式。
 - 管理端通过 `POST /api/admin/v1/conversations/{id}/replies` 使用该会话绑定渠道的凭据发送原生微信回复。`sendStatus` 可为 `pending / sent / failed`，其中 `sent` 表示微信 API 受理。缺少渠道配置时，小程序公开入口返回 `available: false`。
 
 ## 2026-09-25 统一接待 V0.2 PC 消费契约
@@ -978,8 +980,8 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 ### 2.5 历史快照边界
 
 - 用户主页现行路径是 `GET /api/v1/community/users/{id}/profile`，不是旧文档中的 `GET /api/v1/community/users/{id}`。
-- 社区图片上传现行路径是 `POST /api/v1/community/upload/image`，不是旧文档中的 `POST /api/v1/community/upload-image`。
-- 社区图片上传现行请求体是 `multipart/form-data` + `file`，不再接受 JSON `{ filePath }` 假上传。
+- 社区图片先 POST `/api/v1/media-upload-sessions`，传 `domain=community`、`purpose=gallery`、`visibility=private`，再 POST `/api/v1/media-upload-sessions/{sessionId}/assets` 上传 `file`。
+- 帖子、评论、回复创建要求绑定同一微信小程序 AppID 的 openid，缺失返回 403 并提示绑定。内容与本版检测任务在同一事务入库，初始状态为 PENDING。只有当前版本文本与逐图检测全部通过、媒体 ready 且上级可见才自动公开。受理、配置缺失、关闭、异常、复核、超时、撤下及历史未检内容均不公开。
 - 首页社区精选直接复用 `GET /api/v1/community/posts?featured=true&page=1&pageSize=4`，不再单造首页精选接口。
 - 众筹业务已于 2026-12-04 整体下线：`/api/v1/crowdfunding/*` 及 `GET /api/v1/users/crowdfunding/assets` 一律返回 404，不得按旧草案补入口。历史路径（`statistics`、`shares`、`share-market`、`income-records`、`withdraw` 等）仅作演进留档，不作为现行契约。`p2-crowdfunding-contract.test.mjs` 保留作为 404 回归证据。
 
@@ -2110,14 +2112,14 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 - 驾驶资质固定为 C1、C2、C6、A1、A2、B1、B2，监控统一为“监控”，选装包字段已删除。
 # 2026-10-07 OSS 媒体引用补充
 
-- 社区发帖创建必须同时提交 `images` 展示地址和 `imageAssetIds`，服务端校验资产由当前用户上传、来自 OSS 公共目录，并在帖子事务中创建 `FileAssetReference`；缺少对应资产 ID 返回 400。
+- 带图发帖提交 `uploadSessionId` 和有序的 `imageAssetIds`，禁止提交 `images` 或外部地址。服务端校验归属并派生私有对象，响应 `images` 为 `/v1/community/images/{postId}/{version}/{assetId}` 路径。客户端拼接 API 基址，私有预览携带登录凭据，公开读取仍逐次校验状态，禁止缓存。
 - 卖车申请创建不再接受 `imageUrls`。卖车图片上传返回 `assetId`，服务端将其写入 `imageAssetIds` 并通过 `/api/v1/mall/sell-applications/:applicationId/images/:assetId/content` 做私有鉴权读取。
 - 帮助文章、租车须知正文媒体使用业务实体上传接口，富文本节点保存 `assetId`，私有商城附件不返回永久 URL。
 
 # 2026-10-07 OSS 媒体全域收口续接
 
 - 正式新媒体上传统一先写 OSS，再写 `FileAsset` 和业务 `FileAssetReference`；OSS 不可用时返回 503，不落本地正式文件，不把外部 URL 或临时路径写入新业务字段。
-- 社区草稿会话在帖子事务中将 `draft/{sessionId}` 对象迁移到 `public/community/{postId}` 并创建引用；评价创建和更新都要求 `images` 与 `imageAssetIds` 成对提交，按评价 ID 维护引用。
+- 社区新对象只允许私有会话，历史对象及缓存另案处理。评价仍按评价 ID 维护成对的 `images` 与 `imageAssetIds`。
 - 媒体中心支持业务域、实体 ID、用途、可见性、引用归属筛选和单资产引用查询；存在有效引用的资产删除会被拒绝。过期未绑定草稿由后台清理 worker 重试，当前只做数据库/OSS 补偿，不迁移历史对象。
 - PC 售后、移动端静态停放和履约附件统一以 `assetId` 保存；私有媒体通过带登录态的后端读取并校验业务权限，响应使用 `private, no-store` 和 `nosniff`。特惠媒体上传按特惠活动 ID 绑定，众筹管理字段改为 `thumbnailAssetId/imageAssetIds`。
 - 兼容边界：只覆盖本版本新上传，历史本地文件、旧 URL、旧 OSS key 和已有附件不迁移、不双写；售后费用凭证 PDF 专用上传、合同媒体和真实 OSS 测试桶验收仍需独立阶段完成。

@@ -4,7 +4,7 @@ export type AdminCommunityPostType = 'GUIDE' | 'EXPERIENCE' | 'ACTIVITY' | 'QA' 
 
 export type AdminCommunityPostStatus = 'PENDING' | 'PUBLISHED' | 'REJECTED' | (string & {})
 
-export type AdminCommunityCommentStatus = 'PUBLISHED' | 'HIDDEN' | (string & {})
+export type AdminCommunityCommentStatus = 'PENDING' | 'REJECTED' | 'PUBLISHED' | 'HIDDEN' | (string & {})
 
 export type AdminCommunityReportStatus = 'pending' | 'handled' | 'rejected' | (string & {})
 
@@ -23,6 +23,8 @@ export interface AdminCommunityCommentRecord {
   authorId: string
   author: AdminCommunityAuthor
   content: string
+  checkStatus?: string
+  checkVersion?: number
   status?: AdminCommunityCommentStatus
   likeCount: number
   parentId?: string | null
@@ -61,6 +63,8 @@ export interface AdminCommunityPostRecord {
   commentCount: number
   favoriteCount: number
   isFeatured: boolean
+  checkStatus?: string
+  mediaStatus?: string
   comments?: AdminCommunityCommentRecord[]
   createdAt: string
   updatedAt: string
@@ -81,14 +85,13 @@ export interface AdminCommunityPostListPayload {
 
 export interface ReviewAdminCommunityPostParams {
   postId: string
-  action: 'approve' | 'reject'
+  action: 'reject'
   remark?: string
-  isFeatured?: boolean
 }
 
 export interface ReviewAdminCommunityPostResult {
   post: AdminCommunityPostRecord
-  action: 'approve' | 'reject'
+  action: 'reject'
   remark?: string | null
 }
 
@@ -107,13 +110,13 @@ export interface AdminCommunityCommentListPayload {
 
 export interface ReviewAdminCommunityCommentParams {
   commentId: string
-  action: 'hide' | 'restore'
+  action: 'hide'
   reason?: string
 }
 
 export interface ReviewAdminCommunityCommentResult {
   comment: AdminCommunityModeratedCommentRecord
-  action: 'hide' | 'restore'
+  action: 'hide'
   reason?: string | null
 }
 
@@ -123,6 +126,8 @@ export interface AdminCommunityReportTargetSummary {
     id: string
     content: string
     status: AdminCommunityCommentStatus
+    checkStatus?: string
+    checkVersion?: number
   } | null
 }
 

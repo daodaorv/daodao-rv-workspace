@@ -1,14 +1,16 @@
+import { setupCommunityIdentity } from './fixtures/community-identity.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 
+let cleanupIdentity:()=>Promise<void>
 let app: Awaited<ReturnType<typeof createApp>>
 let customerAccountId = ''
 let communityAuthorId = ''
 let accessToken = ''
-const richText = (text: string) => ({ schema: 'daodaorv.rich-content' as const, version: 1 as const, nodes: [{ type: 'paragraph' as const, html: `<p>${text}</p>` }], assets: [] })
+const richText = (text: string) => ({ schema: 'daodaorv.rich-content' as const, version: 1 as const, nodes: [{ type: 'paragraph' as const, html: text }], assets: [] })
 
 async function login(phone = '13800000000') {
   const response = await app.inject({
@@ -89,6 +91,7 @@ async function cleanupCommunityForAccount(accountId: string) {
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  cleanupIdentity=await setupCommunityIdentity()
 
   const [customer, communityAuthor] = await Promise.all([
     prisma.account.findUnique({
@@ -114,13 +117,14 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await cleanupCommunityForAccount(customerAccountId)
+  await cleanupIdentity?.()
   await app.close()
 })
 
 describe('community contract', () => {
   async function commentThread() {
     const postId = 'comment-like-post'
-    const data = { authorId: customerAccountId, type: 'GUIDE', title: '评论点赞测试', images: [], tags: [] }
+    const data = { status:'PUBLISHED',checkVersion:1,checkStatus:'PASSED',authorId: customerAccountId, type: 'GUIDE', title: '评论点赞测试', images: [], tags: [] }
     await prisma.communityPost.createMany({ data: [{ ...data, id: postId }, { ...data, id: 'other-thread' }] })
     const base = `/api/v1/community/posts/${postId}/comments`
     const headers = { authorization: `Bearer ${accessToken}` }
@@ -128,7 +132,9 @@ describe('community contract', () => {
       method: 'POST', url, headers, payload: { content: '评论测试', replyToId }
     })
     const root = (await create()).json().data.id as string
+    await prisma.communityComment.update({where:{id:root},data:{status:'PUBLISHED',checkStatus:'PASSED'}})
     const reply = (await create(root)).json().data.id as string
+    await prisma.communityComment.update({where:{id:reply},data:{status:'PUBLISHED',checkStatus:'PASSED'}})
     const react = (id: string, action = 'like', token = accessToken, url = base) => app.inject({
       method: 'POST', url: `${url}/${id}/${action}`, headers: token ? { authorization: `Bearer ${token}` } : {}
     })
@@ -192,7 +198,7 @@ describe('community contract', () => {
   it('lists featured and typed posts for the homepage and community feed', async () => {
     // 不依赖其他测试保留 seed 帖子，使用本测试拥有且会清理的公开攻略。
     const postId = `community-contract-featured-${customerAccountId}`
-    await prisma.communityPost.create({ data: { id: postId, authorId: customerAccountId, type: 'GUIDE', status: 'PUBLISHED', title: '社区攻略契约测试', richContent: richText('用于首页和攻略列表的独立测试资料'), images: [], tags: [], isFeatured: true } })
+    await prisma.communityPost.create({ data: { id: postId, authorId: customerAccountId, type: 'GUIDE', status: 'PUBLISHED', checkVersion:1,checkStatus:'PASSED', title: '社区攻略契约测试', richContent: richText('用于首页和攻略列表的独立测试资料'), images: [], tags: [], isFeatured: true } })
     await prisma.communityRecommendation.create({ data: { slot: 'community_featured', postId, active: true } })
     const featuredResponse = await app.inject({
       method: 'GET',
@@ -425,7 +431,7 @@ describe('community contract', () => {
     expect(commentsResponse.json()).toMatchObject({
       code: 0,
       data: {
-        list: expect.arrayContaining([
+        list: expect.not.arrayContaining([
           expect.objectContaining({
             content: 'community contract comment'
           })
@@ -448,11 +454,7 @@ describe('community contract', () => {
       payload: Buffer.concat([multipartHead, png, multipartTail])
     })
 
-    expect(uploadResponse.statusCode).toBe(200)
-    const { assetId, url, thumbnail } = uploadResponse.json().data
-    expect(assetId).toEqual(expect.any(String))
-    expect(url).toEqual(expect.stringContaining('https://media.test/'))
-    expect(thumbnail).toBe(url)
+    expect(uploadResponse.statusCode).toBe(404)
     const createPostResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/community/posts',
@@ -481,7 +483,6 @@ describe('community contract', () => {
         type: 'GUIDE',
         title: 'community contract created post',
         richContent: richText('community contract created content'),
-        images: [],
         imageAssetIds: [],
         tags: ['contract', 'p1'],
         location: '杭州'

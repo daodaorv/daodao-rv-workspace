@@ -85,7 +85,7 @@ describe('community posts page flow', () => {
             phone: '13800000000'
           },
           type: 'GUIDE',
-          status: 'PENDING',
+          status: 'PENDING',checkStatus:'',mediaStatus:'',
           title: '攻略帖',
           richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '<p>内容</p>' }], assets: [] },
           displayContent: '内容',
@@ -182,30 +182,28 @@ describe('community posts page flow', () => {
         postId: '',
         action: 'approve'
       })
-    ).toEqual({ status: 'invalid', message: 'missing post id' })
+    ).toEqual({ status: 'invalid', message: '缺少帖子编号' })
     expect(
       buildCommunityPostReviewPlan({
         activePostId: '',
         postId: 'post_001',
         action: 'delete'
       })
-    ).toEqual({ status: 'invalid', message: 'invalid review action' })
+    ).toEqual({ status: 'invalid', message: '仅支持下架' })
     expect(
       buildCommunityPostReviewPlan({
         activePostId: '',
         postId: ' post_001 ',
-        action: ' approve ',
-        remark: ' Approved ',
-        isFeatured: true
+        action: ' reject ',
+        remark: ' Approved '
       })
     ).toEqual({
       status: 'ready',
       postId: 'post_001',
       payload: {
         postId: 'post_001',
-        action: 'approve',
-        remark: 'Approved',
-        isFeatured: true
+        action: 'reject',
+        remark: 'Approved'
       }
     })
   })

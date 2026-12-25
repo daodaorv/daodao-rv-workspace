@@ -8,7 +8,15 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
-import { persistMultipartUpload } from '../../lib/upload-asset.js'
+import {
+  publicComment,
+  publicPost,
+  visibleThread,
+  checkIdentity,
+  queueChecks,
+  imagePaths
+} from '../../services/community-check.js'
+import { registerCommunityImages } from '../../services/community-images.js'
 import { createOssAssetMover } from '../../services/media-asset-service.js'
 import { enqueueMediaPromotionJob, processMediaPromotionJob } from '../../services/media-promotion-service.js'
 
@@ -35,23 +43,33 @@ const listPostsSchema = z.object({
   featured: booleanQuerySchema.default(false)
 })
 
-const createPostSchema = z.object({
-  type: z.enum(POST_TYPES),
-  title: z.string().trim().min(1).max(50),
-  richContent: richContentSchema,
-  images: z.array(z.string().trim().min(1)).max(9).default([]),
-  imageAssetIds: z.array(z.string().trim().min(1)).max(9).default([]),
-  tags: z.array(z.string().trim().min(1).max(20)).max(5).default([]),
-  location: z.string().trim().max(60).optional(),
-  relatedProduct: z
-    .object({
-      id: z.string().trim().min(1),
-      type: z.enum(['campsite', 'travel', 'rental']),
-      name: z.string().trim().min(1)
-    })
-    .optional(),
-  uploadSessionId: z.string().trim().min(1).optional()
-})
+const createPostSchema = z
+  .object({
+    type: z.enum(POST_TYPES),
+    title: z.string().trim().min(1).max(50),
+    richContent: richContentSchema.refine(
+      (doc) =>
+        !doc.assets.length &&
+        doc.nodes.every(
+          (node) =>
+            node.type === 'text' || ('html' in node && !node.html.replace(/<br\s*\/?>/gi, '').includes('<'))
+        ),
+      '社区正文仅允许纯文本'
+    ),
+
+    imageAssetIds: z.array(z.string().trim().min(1)).max(9).default([]),
+    tags: z.array(z.string().trim().min(1).max(20)).max(5).default([]),
+    location: z.string().trim().max(60).optional(),
+    relatedProduct: z
+      .object({
+        id: z.string().trim().min(1),
+        type: z.enum(['campsite', 'travel', 'rental']),
+        name: z.string().trim().min(1)
+      })
+      .optional(),
+    uploadSessionId: z.string().trim().min(1).optional()
+  })
+  .strict()
 
 const listCommentsSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -97,10 +115,6 @@ function createHttpError(statusCode: number, message: string) {
   return createBusinessHttpError(statusCode, message)
 }
 
-function isAdminUser(request: { user: { userType: string } }) {
-  return request.user.userType === 'pc_admin' || request.user.userType === 'mobile_admin'
-}
-
 async function getOptionalViewer(request: FastifyRequest): Promise<Viewer | null> {
   if (!request.headers.authorization) {
     return null
@@ -123,7 +137,7 @@ function toStringArray(value: unknown) {
 }
 
 function normalizePostStatus(status: string) {
-  return POST_STATUSES.includes(status as (typeof POST_STATUSES)[number]) ? status : 'PUBLISHED'
+  return POST_STATUSES.includes(status as (typeof POST_STATUSES)[number]) ? status : 'PENDING'
 }
 
 function buildPostPayload(
@@ -141,7 +155,7 @@ function buildPostPayload(
     type: post.type,
     title: post.title,
     richContent: normalizeRichContent(post.richContent),
-    images: toStringArray(post.images),
+    images: imagePaths(post),
     tags: toStringArray(post.tags),
     location: post.location ?? '',
     viewCount: post.viewCount,
@@ -151,7 +165,8 @@ function buildPostPayload(
     mediaStatus: post.mediaStatus ?? 'ready',
     isLiked: options?.likedPostIds?.has(post.id) ?? false,
     isFavorited: options?.favoritedPostIds?.has(post.id) ?? false,
-    status: normalizePostStatus(post.status),
+    checkStatus: post.checkStatus,
+    status: post.checkStatus === 'LEGACY' ? 'PENDING' : normalizePostStatus(post.status),
     createdAt: post.createdAt.toISOString()
   }
 }
@@ -195,30 +210,7 @@ async function buildInteractionSets(viewerId: string | undefined, postIds: strin
   }
 }
 
-async function findVisiblePost(postId: string, viewer?: Viewer | null) {
-  const post = await prisma.communityPost.findUnique({
-    where: { id: postId },
-    include: {
-      author: { include: { avatarAsset: true } }
-    }
-  })
-
-  if (!post) {
-    return null
-  }
-
-  if (post.status === 'PUBLISHED') {
-    return post
-  }
-
-  if (viewer && (viewer.sub === post.authorId || isAdminUser({ user: viewer }))) {
-    return post
-  }
-
-  return null
-}
-
-async function refreshPostCounters(postId: string) {
+async function refreshPostCounters(prisma: Prisma.TransactionClient, postId: string) {
   const [likeCount, favoriteCount, commentCount] = await Promise.all([
     prisma.communityPostLike.count({
       where: { postId }
@@ -227,7 +219,7 @@ async function refreshPostCounters(postId: string) {
       where: { postId }
     }),
     prisma.communityComment.count({
-      where: { postId, status: 'PUBLISHED' }
+      where: { postId, ...visibleThread }
     })
   ])
 
@@ -247,6 +239,7 @@ async function refreshPostCounters(postId: string) {
 function toCommentPayload(comment: CommentRecord, replies: CommentRecord[], liked: Set<string>) {
   return {
     id: comment.id,
+    status: comment.status,
     postId: comment.postId,
     userId: comment.authorId,
     userName: comment.author.nickname,
@@ -261,6 +254,7 @@ function toCommentPayload(comment: CommentRecord, replies: CommentRecord[], like
     createdAt: comment.createdAt.toISOString(),
     replies: replies.map((reply) => ({
       id: reply.id,
+      status: reply.status,
       postId: reply.postId,
       userId: reply.authorId,
       userName: reply.author.nickname,
@@ -276,16 +270,19 @@ function toCommentPayload(comment: CommentRecord, replies: CommentRecord[], like
   }
 }
 
-function toCommunityReportPayload(report: {
-  id: string
-  reporterId: string
-  targetType: string
-  targetId: string
-  reason: string
-  description: string | null
-  status: string
-  createdAt: Date
-}, duplicate = false) {
+function toCommunityReportPayload(
+  report: {
+    id: string
+    reporterId: string
+    targetType: string
+    targetId: string
+    reason: string
+    description: string | null
+    status: string
+    createdAt: Date
+  },
+  duplicate = false
+) {
   return {
     id: report.id,
     reporterId: report.reporterId,
@@ -299,8 +296,13 @@ function toCommunityReportPayload(report: {
   }
 }
 
-async function buildCommentsPayload(tx: Prisma.TransactionClient, postId: string, query: z.infer<typeof listCommentsSchema>, viewerId?: string) {
-  const where = { postId, parentId: null, status: 'PUBLISHED' }
+async function buildCommentsPayload(
+  tx: Prisma.TransactionClient,
+  postId: string,
+  query: z.infer<typeof listCommentsSchema>,
+  viewerId?: string
+) {
+  const where = { postId, parentId: null, ...publicComment }
   const total = await tx.communityComment.count({ where })
   const skip = (query.page - 1) * query.pageSize
   const pagedTopLevelComments = await tx.communityComment.findMany({
@@ -324,7 +326,7 @@ async function buildCommentsPayload(tx: Prisma.TransactionClient, postId: string
     ? await tx.communityComment.findMany({
         where: {
           postId,
-          status: 'PUBLISHED',
+          ...publicComment,
           parentId: {
             in: topLevelCommentIds
           }
@@ -343,16 +345,21 @@ async function buildCommentsPayload(tx: Prisma.TransactionClient, postId: string
       })
     : []
 
-  const ids = [...topLevelCommentIds, ...replies.map(reply => reply.id)]
-  const likes = viewerId && ids.length ? await tx.communityCommentLike.findMany({
-    where: { accountId: viewerId, commentId: { in: ids } }, select: { commentId: true }
-  }) : []
-  const liked = new Set(likes.map(like => like.commentId))
+  const ids = [...topLevelCommentIds, ...replies.map((reply) => reply.id)]
+  const likes =
+    viewerId && ids.length
+      ? await tx.communityCommentLike.findMany({
+          where: { accountId: viewerId, commentId: { in: ids } },
+          select: { commentId: true }
+        })
+      : []
+  const liked = new Set(likes.map((like) => like.commentId))
   return {
     list: pagedTopLevelComments.map((comment) =>
       toCommentPayload(
         comment,
-        replies.filter((reply) => reply.parentId === comment.id), liked
+        replies.filter((reply) => reply.parentId === comment.id),
+        liked
       )
     ),
     total,
@@ -362,22 +369,25 @@ async function buildCommentsPayload(tx: Prisma.TransactionClient, postId: string
 
 async function lockPublishedPost(tx: Prisma.TransactionClient, postId: string) {
   const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM CommunityPost WHERE id = ${postId} AND status = 'PUBLISHED' FOR UPDATE`
+    SELECT id FROM CommunityPost WHERE id = ${postId} AND status = 'PUBLISHED' AND checkStatus='PASSED' AND checkVersion>0 AND mediaStatus='ready' FOR UPDATE`
   if (!rows.length) throw createHttpError(404, '帖子不存在或已下架')
 }
 
 async function lockComment(tx: Prisma.TransactionClient, postId: string, id: string) {
   const [row] = await tx.$queryRaw<{ parentId: string | null; likeCount: number }[]>`
     SELECT parentId, likeCount FROM CommunityComment
-    WHERE id = ${id} AND postId = ${postId} AND status = 'PUBLISHED' FOR UPDATE`
+    WHERE id = ${id} AND postId = ${postId} AND status = 'PUBLISHED' AND checkStatus='PASSED' AND checkVersion>0 FOR UPDATE`
   return row
 }
 
 async function setCommentLike(postId: string, commentId: string, accountId: string, isLiked: boolean) {
-  return prisma.$transaction(async tx => {
+  return prisma.$transaction(async (tx) => {
     await lockPublishedPost(tx, postId)
     // Discover the parent without locking the child first. Recheck the edge under lock.
-    const target = await tx.communityComment.findUnique({ where: { id: commentId }, select: { postId: true, parentId: true } })
+    const target = await tx.communityComment.findUnique({
+      where: { id: commentId },
+      select: { postId: true, parentId: true }
+    })
     if (!target || target.postId !== postId) throw createHttpError(404, '评论不存在')
     if (target.parentId !== null) {
       const parent = await lockComment(tx, postId, target.parentId)
@@ -396,20 +406,28 @@ async function setCommentLike(postId: string, commentId: string, accountId: stri
       if (!removed.count) return { isLiked, likeCount: row.likeCount }
     }
     const updated = await tx.communityComment.update({
-      where: { id: commentId }, data: { likeCount: { increment: isLiked ? 1 : -1 } }, select: { likeCount: true }
+      where: { id: commentId },
+      data: { likeCount: { increment: isLiked ? 1 : -1 } },
+      select: { likeCount: true }
     })
     return { isLiked, likeCount: updated.likeCount }
   })
 }
 
 export async function registerCommunityRoutes(app: FastifyInstance) {
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (request.routeOptions.url?.includes('/v1/community/'))
+      reply.header('Cache-Control', 'private, no-store, max-age=0')
+    return payload
+  })
+  registerCommunityImages(app, getOptionalViewer)
   app.get('/v1/community/posts', async (request) => {
     const viewer = await getOptionalViewer(request)
     const query = listPostsSchema.parse(request.query)
     const skip = (query.page - 1) * query.pageSize
 
     const where: Prisma.CommunityPostWhereInput = {
-      status: 'PUBLISHED'
+      ...publicPost
     }
 
     if (query.type) {
@@ -432,7 +450,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
       where.id = { in: [...new Set(activeRecommendations.map((item) => item.postId))] }
     }
 
-    const [total, posts] = await Promise.all([
+    const [total, posts] = await prisma.$transaction([
       prisma.communityPost.count({ where }),
       prisma.communityPost.findMany({
         where,
@@ -450,8 +468,15 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
       posts.map((item) => item.id)
     )
 
+    const current = await prisma.communityPost.findMany({
+      where: { ...where, id: { in: posts.map((post) => post.id) } },
+      select: { id: true }
+    })
+    const visible = new Set(current.map((post) => post.id))
     return success({
-      list: posts.map((post) => buildPostPayload(post, interactionSets)),
+      list: posts
+        .filter((post) => visible.has(post.id))
+        .map((post) => buildPostPayload(post, interactionSets)),
       total,
       hasMore: skip + query.pageSize < total
     })
@@ -460,124 +485,156 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
   app.get('/v1/community/posts/:id', async (request) => {
     const viewer = await getOptionalViewer(request)
     const { id } = request.params as { id: string }
-    const post = await findVisiblePost(id, viewer)
-
-    if (!post) {
-      throw createHttpError(404, 'post not found')
-    }
-
-    const updatedPost = await prisma.communityPost.update({
-      where: { id: post.id },
-      data: {
-        viewCount: {
-          increment: 1
+    const updatedPost = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM CommunityPost WHERE id=${id} FOR UPDATE`
+      const post = await tx.communityPost.findFirst({
+        where: {
+          id,
+          OR: [publicPost, ...(viewer ? [{ authorId: viewer.sub, checkVersion: { gt: 0 } }] : [])]
         }
-      },
-      include: {
-        author: { include: { avatarAsset: true } }
-      }
+      })
+      if (!post) throw createHttpError(404, '帖子不存在或已下架')
+      return tx.communityPost.update({
+        where: { id },
+        data: {
+          viewCount: {
+            increment: 1
+          }
+        },
+        include: {
+          author: { include: { avatarAsset: true } }
+        }
+      })
     })
-
     const interactionSets = await buildInteractionSets(viewer?.sub, [updatedPost.id])
+    if (
+      viewer?.sub !== updatedPost.authorId &&
+      !(await prisma.communityPost.count({ where: { id, ...publicPost } }))
+    )
+      throw createHttpError(404, '帖子不存在或已下架')
     return success(buildPostPayload(updatedPost, interactionSets))
   })
 
-  app.post('/v1/community/posts', { preHandler: [app.authenticate] }, async (request) => {
-    const body = createPostSchema.parse(request.body)
-    if (body.imageAssetIds.length !== body.images.length) throw createHttpError(400, '社区图片必须使用已上传的媒体资产')
-    if (body.uploadSessionId && body.imageAssetIds.length === 0) throw createHttpError(400, '社区草稿会话没有可发布的图片')
-    const operationKey = body.uploadSessionId ? `community-post:${request.user.sub}:${body.uploadSessionId}` : null
-    const uploadSessionId = body.uploadSessionId
-    const requestHash = body.uploadSessionId
-      ? createHash('sha256').update(JSON.stringify(body)).digest('hex')
-      : null
-    const result: { post: CommunityPostWithAuthor; jobId: string | null } = await prisma.$transaction(async tx => {
-      if (operationKey) {
-        await acquireTransactionLock(tx, operationKey)
-        const existingJob = await tx.mediaPromotionJob.findUnique({ where: { operationKey } })
-        if (existingJob) {
-          if (existingJob.actorId !== request.user.sub || existingJob.requestHash !== requestHash) throw createHttpError(409, '媒体晋升操作键已绑定不同的发布参数')
-          const existingPost = await tx.communityPost.findUnique({ where: { id: existingJob.ownerId }, include: { author: { include: { avatarAsset: true } } } })
-          if (!existingPost) throw createHttpError(409, '媒体晋升任务关联的社区帖子不存在')
-          return { post: existingPost, jobId: existingJob.id }
+  app.post(
+    '/v1/community/posts',
+    { preHandler: [app.authenticate], config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request) => {
+      const body = createPostSchema.parse(request.body)
+      if (
+        (body.imageAssetIds.length && !body.uploadSessionId) ||
+        new Set(body.imageAssetIds).size !== body.imageAssetIds.length
+      )
+        throw createHttpError(400, '社区图片必须使用已上传的媒体资产')
+      if (body.uploadSessionId && body.imageAssetIds.length === 0)
+        throw createHttpError(400, '社区草稿会话没有可发布的图片')
+      const operationKey = body.uploadSessionId
+        ? `community-post:${request.user.sub}:${body.uploadSessionId}`
+        : null
+      const uploadSessionId = body.uploadSessionId
+      const requestHash = body.uploadSessionId
+        ? createHash('sha256').update(JSON.stringify(body)).digest('hex')
+        : null
+      const result: { post: CommunityPostWithAuthor; jobId: string | null } = await prisma.$transaction(
+        async (tx) => {
+          const identity = await checkIdentity(tx, request.user.sub)
+          if (operationKey) {
+            await acquireTransactionLock(tx, operationKey)
+            const existingJob = await tx.mediaPromotionJob.findUnique({ where: { operationKey } })
+            if (existingJob) {
+              if (existingJob.actorId !== request.user.sub || existingJob.requestHash !== requestHash)
+                throw createHttpError(409, '媒体晋升操作键已绑定不同的发布参数')
+              const existingPost = await tx.communityPost.findUnique({
+                where: { id: existingJob.ownerId },
+                include: { author: { include: { avatarAsset: true } } }
+              })
+              if (!existingPost) throw createHttpError(409, '媒体晋升任务关联的社区帖子不存在')
+              return { post: existingPost, jobId: existingJob.id }
+            }
+          }
+          const created = await tx.communityPost.create({
+            data: {
+              id: `post_${idAlphabet()}`,
+              authorId: request.user.sub,
+              type: body.type,
+              status: 'PENDING',
+              checkVersion: 1,
+              checkStatus: 'PENDING',
+              title: body.title,
+              richContent: body.richContent,
+              images: [],
+              tags: body.tags,
+              location: body.location ?? null,
+              relatedProduct: body.relatedProduct ?? Prisma.JsonNull,
+              isFeatured: false,
+              mediaStatus: body.uploadSessionId ? 'pending' : 'ready',
+              mediaOperationKey: operationKey
+            },
+            include: {
+              author: { include: { avatarAsset: true } }
+            }
+          })
+          await queueChecks(tx, identity, created.id, null, body.imageAssetIds)
+          if (!operationKey || !requestHash) return { post: created, jobId: null }
+          const job = await enqueueMediaPromotionJob({
+            tx,
+            operationKey,
+            requestHash,
+            actorId: request.user.sub,
+            ownerType: 'community_post',
+            ownerId: created.id,
+            promotions: [
+              {
+                sessionId: uploadSessionId as string,
+                field: 'images',
+                purpose: 'gallery',
+                visibility: 'private',
+                assetIds: body.imageAssetIds
+              }
+            ]
+          })
+          return { post: created, jobId: job.jobId }
         }
-      }
-      const assets = body.imageAssetIds.length && !body.uploadSessionId
-        ? await tx.fileAsset.findMany({ where: { id: { in: body.imageAssetIds }, uploadedBy: request.user.sub, storageProvider: 'oss', objectKey: { startsWith: 'public/community/' } }, select: { id: true } })
-        : []
-      if (!body.uploadSessionId && assets.length !== new Set(body.imageAssetIds).size) throw createHttpError(403, '社区图片资源不存在或无权引用')
-      const created = await tx.communityPost.create({
-      data: {
-        id: `post_${idAlphabet()}`,
-        authorId: request.user.sub,
-        type: body.type,
-        status: 'PENDING',
-        title: body.title,
-        richContent: body.richContent,
-        images: body.uploadSessionId ? [] : body.images,
-        tags: body.tags,
-        location: body.location ?? null,
-        relatedProduct: body.relatedProduct ?? Prisma.JsonNull,
-        isFeatured: false,
-        mediaStatus: body.uploadSessionId ? 'pending' : 'ready',
-        mediaOperationKey: operationKey
-      },
-      include: {
-        author: { include: { avatarAsset: true } }
-      }
-      })
-      if (body.imageAssetIds.length && !body.uploadSessionId) await tx.fileAssetReference.createMany({ data: body.imageAssetIds.map((assetId, sort) => ({ assetId, ownerType: 'community_post', ownerId: created.id, field: 'images', purpose: 'gallery', sort, visibility: 'public' })), skipDuplicates: true })
-      if (!operationKey || !requestHash) return { post: created, jobId: null }
-      const job = await enqueueMediaPromotionJob({
-        tx,
-        operationKey,
-        requestHash,
-        actorId: request.user.sub,
-        ownerType: 'community_post',
-        ownerId: created.id,
-        promotions: [{ sessionId: uploadSessionId as string, field: 'images', purpose: 'gallery', visibility: 'public', assetIds: body.imageAssetIds }]
-      })
-      return { post: created, jobId: job.jobId }
-    })
+      )
 
-    if (result.jobId) {
-      try {
-        const storage = await createOssAssetMover(prisma)
-        await processMediaPromotionJob(prisma, storage, result.jobId)
-      } catch (error) {
-        request.log.warn({ err: error, jobId: result.jobId }, '社区媒体晋升未即时完成，将由持久化任务重试')
+      if (result.jobId) {
+        try {
+          const storage = await createOssAssetMover(prisma)
+          await processMediaPromotionJob(prisma, storage, result.jobId)
+        } catch (error) {
+          request.log.warn({ err: error, jobId: result.jobId }, '社区媒体晋升未即时完成，将由持久化任务重试')
+        }
+        const updatedPost = await prisma.communityPost.findUnique({
+          where: { id: result.post.id },
+          include: { author: { include: { avatarAsset: true } } }
+        })
+        return success(buildPostPayload(updatedPost ?? result.post))
       }
-      const updatedPost = await prisma.communityPost.findUnique({ where: { id: result.post.id }, include: { author: { include: { avatarAsset: true } } } })
-      return success(buildPostPayload(updatedPost ?? result.post))
+
+      return success(buildPostPayload(result.post))
     }
-
-    return success(buildPostPayload(result.post))
-  })
+  )
 
   app.post('/v1/community/posts/:id/like', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = request.params as { id: string }
-    const post = await findVisiblePost(id, request.user)
-
-    if (!post) {
-      throw createHttpError(404, 'post not found')
-    }
-
-    await prisma.communityPostLike.upsert({
-      where: {
-        accountId_postId: {
+    const updatedPost = await prisma.$transaction(async (tx) => {
+      await lockPublishedPost(tx, id)
+      await tx.communityPostLike.upsert({
+        where: {
+          accountId_postId: {
+            accountId: request.user.sub,
+            postId: id
+          }
+        },
+        update: {},
+        create: {
+          id: `like_${idAlphabet()}`,
           accountId: request.user.sub,
           postId: id
         }
-      },
-      update: {},
-      create: {
-        id: `like_${idAlphabet()}`,
-        accountId: request.user.sub,
-        postId: id
-      }
-    })
+      })
 
-    const updatedPost = await refreshPostCounters(id)
+      return refreshPostCounters(tx, id)
+    })
     return success({
       isLiked: true,
       likeCount: updatedPost.likeCount
@@ -586,20 +643,17 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
 
   app.post('/v1/community/posts/:id/unlike', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = request.params as { id: string }
-    const post = await findVisiblePost(id, request.user)
+    const updatedPost = await prisma.$transaction(async (tx) => {
+      await lockPublishedPost(tx, id)
+      await tx.communityPostLike.deleteMany({
+        where: {
+          accountId: request.user.sub,
+          postId: id
+        }
+      })
 
-    if (!post) {
-      throw createHttpError(404, 'post not found')
-    }
-
-    await prisma.communityPostLike.deleteMany({
-      where: {
-        accountId: request.user.sub,
-        postId: id
-      }
+      return refreshPostCounters(tx, id)
     })
-
-    const updatedPost = await refreshPostCounters(id)
     return success({
       isLiked: false,
       likeCount: updatedPost.likeCount
@@ -608,28 +662,25 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
 
   app.post('/v1/community/posts/:id/favorite', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = request.params as { id: string }
-    const post = await findVisiblePost(id, request.user)
-
-    if (!post) {
-      throw createHttpError(404, 'post not found')
-    }
-
-    await prisma.communityPostFavorite.upsert({
-      where: {
-        accountId_postId: {
+    const updatedPost = await prisma.$transaction(async (tx) => {
+      await lockPublishedPost(tx, id)
+      await tx.communityPostFavorite.upsert({
+        where: {
+          accountId_postId: {
+            accountId: request.user.sub,
+            postId: id
+          }
+        },
+        update: {},
+        create: {
+          id: `favorite_${idAlphabet()}`,
           accountId: request.user.sub,
           postId: id
         }
-      },
-      update: {},
-      create: {
-        id: `favorite_${idAlphabet()}`,
-        accountId: request.user.sub,
-        postId: id
-      }
-    })
+      })
 
-    const updatedPost = await refreshPostCounters(id)
+      return refreshPostCounters(tx, id)
+    })
     return success({
       isFavorited: true,
       favoriteCount: updatedPost.favoriteCount
@@ -638,20 +689,17 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
 
   app.post('/v1/community/posts/:id/unfavorite', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = request.params as { id: string }
-    const post = await findVisiblePost(id, request.user)
+    const updatedPost = await prisma.$transaction(async (tx) => {
+      await lockPublishedPost(tx, id)
+      await tx.communityPostFavorite.deleteMany({
+        where: {
+          accountId: request.user.sub,
+          postId: id
+        }
+      })
 
-    if (!post) {
-      throw createHttpError(404, 'post not found')
-    }
-
-    await prisma.communityPostFavorite.deleteMany({
-      where: {
-        accountId: request.user.sub,
-        postId: id
-      }
+      return refreshPostCounters(tx, id)
     })
-
-    const updatedPost = await refreshPostCounters(id)
     return success({
       isFavorited: false,
       favoriteCount: updatedPost.favoriteCount
@@ -662,40 +710,48 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string }
     const viewer = await getOptionalViewer(request)
     const query = listCommentsSchema.parse(request.query)
-    return success(await prisma.$transaction(async tx => {
-      const post = await tx.communityPost.findUnique({ where: { id }, select: { status: true, authorId: true } })
-      if (!post || (post.status !== 'PUBLISHED' && viewer?.sub !== post.authorId && !(viewer && isAdminUser({ user: viewer })))) {
-        throw createHttpError(404, '帖子不存在')
-      }
-      return buildCommentsPayload(tx, id, query, viewer?.sub)
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }))
+    return success(
+      await prisma.$transaction(
+        async (tx) => {
+          await lockPublishedPost(tx, id)
+          return buildCommentsPayload(tx, id, query, viewer?.sub)
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+      )
+    )
   })
 
   for (const action of ['like', 'unlike'] as const) {
-    app.post(`/v1/community/posts/:id/comments/:commentId/${action}`, { preHandler: [app.authenticate] }, async request => {
-      const { id, commentId } = request.params as { id: string; commentId: string }
-      return success(await setCommentLike(id, commentId, request.user.sub, action === 'like'))
-    })
+    app.post(
+      `/v1/community/posts/:id/comments/:commentId/${action}`,
+      { preHandler: [app.authenticate] },
+      async (request) => {
+        const { id, commentId } = request.params as { id: string; commentId: string }
+        return success(await setCommentLike(id, commentId, request.user.sub, action === 'like'))
+      }
+    )
   }
 
   app.post('/v1/community/posts/:id/comments', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = request.params as { id: string }
     const body = createCommentSchema.parse(request.body)
-    const comment = await prisma.$transaction(async tx => {
+    const comment = await prisma.$transaction(async (tx) => {
       await lockPublishedPost(tx, id)
       if (body.replyToId) {
         const parent = await lockComment(tx, id, body.replyToId)
         if (!parent || parent.parentId !== null) throw createHttpError(400, '只能回复本帖可见的顶层评论')
       }
-      await tx.communityPost.update({ where: { id }, data: { commentCount: { increment: 1 } } })
-      return tx.communityComment.create({
+      const identity = await checkIdentity(tx, request.user.sub)
+      const created = await tx.communityComment.create({
         data: {
           id: `comment_${idAlphabet()}`,
           postId: id,
           authorId: request.user.sub,
           parentId: body.replyToId ?? null,
           content: body.content,
-          status: 'PUBLISHED'
+          status: 'PENDING',
+          checkVersion: 1,
+          checkStatus: 'PENDING'
         },
         include: {
           author: { include: { avatarAsset: true } },
@@ -706,10 +762,13 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
           }
         }
       })
+      await queueChecks(tx, identity, id, created.id, [])
+      return created
     })
 
     return success({
       id: comment.id,
+      status: comment.status,
       postId: comment.postId,
       userId: comment.authorId,
       userName: comment.author.nickname,
@@ -728,52 +787,49 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
   app.post('/v1/community/reports', { preHandler: [app.authenticate] }, async (request) => {
     const body = createReportSchema.parse(request.body)
 
-    if (body.targetType === 'post') {
-      const post = await findVisiblePost(body.targetId, request.user)
-      if (!post || post.status !== 'PUBLISHED') {
-        throw createHttpError(404, 'report target not found')
+    const edge =
+      body.targetType === 'comment'
+        ? await prisma.communityComment.findUnique({ where: { id: body.targetId } })
+        : null
+    return prisma.$transaction(async (tx) => {
+      await lockPublishedPost(tx, edge?.postId ?? body.targetId)
+      if (body.targetType === 'comment') {
+        if (
+          !edge ||
+          (edge.parentId && (await lockComment(tx, edge.postId, edge.parentId))?.parentId !== null) ||
+          (await lockComment(tx, edge.postId, edge.id))?.parentId !== edge.parentId
+        )
+          throw createHttpError(404, '举报对象不可见')
       }
-    } else {
-      const comment = await prisma.communityComment.findUnique({
-        where: { id: body.targetId },
-        include: {
-          post: true
+      const existing = await tx.communityReport.findFirst({
+        where: {
+          reporterId: request.user.sub,
+          targetType: body.targetType,
+          targetId: body.targetId,
+          status: 'pending'
+        },
+        orderBy: {
+          createdAt: 'desc'
         }
       })
 
-      if (!comment || comment.status !== 'PUBLISHED' || comment.post.status !== 'PUBLISHED') {
-        throw createHttpError(404, 'report target not found')
+      if (existing) {
+        return success(toCommunityReportPayload(existing, true))
       }
-    }
 
-    const existing = await prisma.communityReport.findFirst({
-      where: {
-        reporterId: request.user.sub,
-        targetType: body.targetType,
-        targetId: body.targetId,
-        status: 'pending'
-      },
-      orderBy: {
-        createdAt: 'desc'
-      }
+      const report = await tx.communityReport.create({
+        data: {
+          reporterId: request.user.sub,
+          targetType: body.targetType,
+          targetId: body.targetId,
+          reason: body.reason,
+          description: body.description ?? null,
+          status: 'pending'
+        }
+      })
+
+      return success(toCommunityReportPayload(report))
     })
-
-    if (existing) {
-      return success(toCommunityReportPayload(existing, true))
-    }
-
-    const report = await prisma.communityReport.create({
-      data: {
-        reporterId: request.user.sub,
-        targetType: body.targetType,
-        targetId: body.targetId,
-        reason: body.reason,
-        description: body.description ?? null,
-        status: 'pending'
-      }
-    })
-
-    return success(toCommunityReportPayload(report))
   })
 
   app.get('/v1/community/users/:id/profile', async (request) => {
@@ -785,13 +841,11 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
     })
 
     if (!account) {
-      throw createHttpError(404, 'user not found')
+      throw createHttpError(404, '用户不存在')
     }
 
     const postWhere: Prisma.CommunityPostWhereInput =
-      viewer && (viewer.sub === id || isAdminUser({ user: viewer }))
-        ? { authorId: id }
-        : { authorId: id, status: 'PUBLISHED' }
+      viewer?.sub === id ? { authorId: id, checkVersion: { gt: 0 } } : { authorId: id, ...publicPost }
 
     const [postCount, followerCount, followingCount, posts, followRecord, likeAggregation] =
       await Promise.all([
@@ -827,7 +881,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
         prisma.communityPost.aggregate({
           where: {
             authorId: id,
-            status: 'PUBLISHED'
+            ...publicPost
           },
           _sum: {
             likeCount: true
@@ -840,6 +894,11 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
       posts.map((item) => item.id)
     )
 
+    const current = await prisma.communityPost.findMany({
+      where: { ...postWhere, id: { in: posts.map((post) => post.id) } },
+      select: { id: true }
+    })
+    const visible = new Set(current.map((post) => post.id))
     return success({
       id: account.id,
       userName: account.nickname,
@@ -850,7 +909,9 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
       followingCount,
       likeCount: likeAggregation._sum.likeCount ?? 0,
       isFollowing: Boolean(followRecord),
-      posts: posts.map((post) => buildPostPayload(post, interactionSets))
+      posts: posts
+        .filter((post) => visible.has(post.id))
+        .map((post) => buildPostPayload(post, interactionSets))
     })
   })
 
@@ -858,7 +919,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string }
 
     if (id === request.user.sub) {
-      throw createHttpError(400, 'cannot follow yourself')
+      throw createHttpError(400, '不能关注自己')
     }
 
     const account = await prisma.account.findUnique({
@@ -867,7 +928,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
     })
 
     if (!account) {
-      throw createHttpError(404, 'user not found')
+      throw createHttpError(404, '用户不存在')
     }
 
     await prisma.communityFollow.upsert({
@@ -901,7 +962,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
     })
 
     if (!account) {
-      throw createHttpError(404, 'user not found')
+      throw createHttpError(404, '用户不存在')
     }
 
     await prisma.communityFollow.deleteMany({
@@ -916,20 +977,6 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
       followerCount: await prisma.communityFollow.count({
         where: { followingId: id }
       })
-    })
-  })
-
-  app.post('/v1/community/upload/image', { preHandler: [app.authenticate], config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request) => {
-    const uploaded = await persistMultipartUpload(app, request, 'community', {
-      mediaOnly: true,
-      imageOnly: true,
-      maxBytes: 20 * 1024 * 1024,
-      mediaDescriptor: { domain: 'community', entityId: request.user.sub, purpose: 'gallery', visibility: 'public' }
-    })
-    return success({
-      assetId: uploaded.id,
-      url: uploaded.url,
-      thumbnail: uploaded.url
     })
   })
 }

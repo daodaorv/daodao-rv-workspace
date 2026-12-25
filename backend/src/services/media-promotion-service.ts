@@ -89,7 +89,13 @@ async function buildSessionPlan(
   if (purpose !== session.purpose || visibility !== session.visibility) throw promotionError('上传会话用途或可见性不一致')
   const requestedIds = [...new Set(input.assetIds)]
   const sessionIds = session.assets.map((asset) => asset.id)
-  if (requestedIds.length !== sessionIds.length || requestedIds.some((id) => !sessionIds.includes(id))) {
+  if (ownerType==='community_post' && (visibility!=='private'||purpose!=='gallery'||!requestedIds.length)) throw promotionError('社区仅允许私有图片')
+  if (ownerType==='community_post' && requestedIds.length<sessionIds.length) {
+    // Deleted previews and successful siblings of a failed upload remain private until the normal cleanup worker removes them.
+    const discarded=await tx.mediaUploadSession.create({data:{domain:'community',purpose:'gallery',visibility:'private',createdBy:actorId,expiresAt:new Date()}})
+    await tx.fileAsset.updateMany({where:{uploadSessionId:session.id,id:{notIn:requestedIds}},data:{uploadSessionId:discarded.id}})
+  }
+  if ((ownerType!=='community_post' && requestedIds.length !== sessionIds.length) || requestedIds.some((id) => !sessionIds.includes(id))) {
     throw promotionError('必须完整绑定上传会话中的全部媒体资产')
   }
   const assets = requestedIds.map((assetId, sort) => {
@@ -198,6 +204,7 @@ export async function retryMediaPromotionJob(prisma: any, input: {
       throw createBusinessHttpError(409, '业务记录已变更，不能重试媒体处理')
     }
     const plans = parsePlans(job.plan)
+    if(job.ownerType==='community_post' && plans.some(plan=>plan.visibility!=='private')) throw createBusinessHttpError(409,'旧社区公开图片不得重试')
     if (!plans.length) throw createBusinessHttpError(409, '媒体处理计划为空，不能重试')
     for (const plan of plans) {
       await lockSession(tx, plan.sessionId)
@@ -280,6 +287,7 @@ export async function processMediaPromotionJob(
   const claimedJob = await prisma.mediaPromotionJob.findUnique({ where: { id: jobId } })
   if (!claimedJob) throw promotionError('媒体晋升任务不存在')
   const plans = parsePlans(claimedJob.plan)
+  if(claimedJob.ownerType==='community_post' && plans.some(plan=>plan.visibility!=='private')) return prisma.mediaPromotionJob.update({where:{id:jobId,leaseToken},data:{status:'failed',lastError:'旧社区公开媒体任务已停止',leaseToken:null,leaseUntil:null}})
   try {
     for (const plan of plans) {
       for (const asset of plan.assets) {
@@ -304,7 +312,7 @@ export async function processMediaPromotionJob(
         if (imagePlan) {
           const finalImages = [...imagePlan.assets]
             .sort((left, right) => left.sort - right.sort)
-            .map((asset) => asset.sourceUrl ? asset.sourceUrl.replace(asset.sourceKey, asset.targetKey) : asset.targetKey)
+            .map((asset) => asset.assetId)
           await tx.communityPost.updateMany({ where: { id: latest.ownerId, mediaStatus: 'pending' }, data: { images: finalImages, mediaStatus: 'ready' } })
         }
       }

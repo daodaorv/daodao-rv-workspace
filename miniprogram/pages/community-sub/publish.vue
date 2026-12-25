@@ -52,13 +52,13 @@
       <view class="image-section">
         <view class="section-title">添加图片（最多 9 张）</view>
         <view class="image-list">
-          <view v-for="(image, index) in formData.images" :key="image" class="image-item">
-            <image :src="image" class="image" mode="aspectFill" />
+          <view v-for="(image, index) in images" :key="image.assetId" class="image-item">
+            <image :src="image.url" class="image" mode="aspectFill" />
             <view class="image-delete" @click="deleteImage(index)">
               <u-icon name="close" size="16" color="#FFFFFF" />
             </view>
           </view>
-          <view v-if="formData.images.length < 9" class="image-upload" @click="chooseImage">
+          <view v-if="images.length < 9" class="image-upload" @click="chooseImage">
             <u-icon name="camera" size="32" color="#CCCCCC" />
             <text class="upload-text">上传图片</text>
           </view>
@@ -106,16 +106,16 @@
           <text>发布须知</text>
         </view>
         <view class="notice-content">
-          <text>1. 内容将提交到后台真实接口并进入待审核状态。</text>
-          <text>2. 图片上传已改为真实 multipart，请确保网络可用。</text>
+          <text>1. 审核中的内容暂不公开，检测通过后自动公开。</text>
+          <text>2. 请在网络稳定时上传图片。</text>
           <text>3. 请勿发布违法违规、营销灌水或侵权内容。</text>
         </view>
       </view>
     </view>
 
     <view v-if="pageReady" class="bottom-bar">
-      <view class="publish-button" :class="{ disabled: !canPublish || isPublishing }" @click="handlePublish">
-        {{ isPublishing ? '发布中...' : '发布' }}
+      <view class="publish-button" :class="{ disabled: !canPublish || isPublishing || uploading }" @click="handlePublish">
+        {{ isPublishing ? '提交中...' : '提交发布' }}
       </view>
     </view>
   </view>
@@ -123,8 +123,10 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
-import { createCommunityUploadSession, createPost, PostType, uploadImage, type CreatePostParams } from '@/api/community'
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import { bindCommunityWechat, createCommunityUploadSession, createPost, isCommunityBindingRequired, PostType, uploadImage, type CreatePostParams } from '@/api/community'
+import { AUTH_SESSION_CLEARED_EVENT } from '@/utils/auth-session'
+import { readCommunityViewerKey } from '@/utils/community-comment-likes'
 import { logger } from '@/utils/logger'
 import { richContentFromPlainText } from '@/utils/rich-content'
 
@@ -136,18 +138,42 @@ const uploadSessionId = ref('')
 
 let routeParams: Record<string, string | undefined> = {}
 
-type CommunityDraftForm = Pick<CreatePostParams, 'type' | 'title' | 'images' | 'imageAssetIds' | 'tags' | 'location' | 'relatedProduct'> & { content: string }
+type CommunityDraftForm = Pick<CreatePostParams, 'type' | 'title' | 'tags' | 'location' | 'relatedProduct'> & { content: string }
 
-const formData = ref<CommunityDraftForm>({
+const emptyDraft = (): CommunityDraftForm => ({
   type: PostType.GUIDE,
   title: '',
   content: '',
-  images: [],
-  imageAssetIds: [],
   tags: [],
   location: '',
   relatedProduct: undefined
 })
+
+const formData = ref(emptyDraft())
+const images = ref<Array<{ url: string; assetId: string }>>([])
+const uploading = ref(false)
+let viewer = readCommunityViewerKey()
+let revision = 0
+
+function syncViewer() {
+  const next = readCommunityViewerKey()
+  if (viewer === next) return
+  viewer = next
+  revision++
+  pageReady.value = Boolean(next)
+  formData.value = emptyDraft()
+  images.value = []
+  tagInput.value = ''
+  uploadSessionId.value = ''
+  if (uploading.value || isPublishing.value) uni.hideLoading()
+  isPublishing.value = false
+  uploading.value = false
+}
+
+function captureViewer() {
+  const active = revision
+  return () => active === revision && viewer === readCommunityViewerKey()
+}
 
 const postTypes = [
   { value: PostType.GUIDE, label: '攻略', icon: 'map' },
@@ -192,18 +218,25 @@ function selectType(type: PostType) {
 }
 
 async function chooseImage() {
-  const remainingCount = 9 - formData.value.images.length
+  syncViewer()
+  if (uploading.value || isPublishing.value || !ensureAuth()) return
+  const current = captureViewer()
+  const remainingCount = 9 - images.value.length
   if (remainingCount <= 0) {
     return
   }
 
+  uploading.value = true
   uni.chooseImage({
+    fail: () => { if (current()) uploading.value = false },
     count: remainingCount,
     sizeType: ['compressed'],
     sourceType: ['album', 'camera'],
     success: async (res) => {
       const tempFilePaths = Array.isArray(res.tempFilePaths) ? res.tempFilePaths : []
+      if (!current()) return
       if (tempFilePaths.length === 0) {
+        uploading.value = false
         return
       }
 
@@ -211,36 +244,45 @@ async function chooseImage() {
       try {
         if (!uploadSessionId.value) {
           const session = await createCommunityUploadSession()
+          if (!current()) return
+          if (!session.sessionId) throw new Error('未获取到上传会话')
           uploadSessionId.value = session.sessionId
         }
-        const uploaded = await Promise.all(tempFilePaths.map((filePath) => uploadImage(filePath, uploadSessionId.value)))
-        formData.value.images.push(...uploaded.map((item) => item.url))
-        formData.value.imageAssetIds.push(...uploaded.map((item) => item.assetId))
+        const sessionId = uploadSessionId.value
+        const uploaded = await Promise.all(tempFilePaths.map((filePath) => uploadImage(filePath, sessionId)))
+        if (!current()) return
+        images.value.push(...uploaded)
         uni.showToast({
           title: '上传成功',
           icon: 'success'
         })
       } catch (error) {
+        if (!current()) return
         logger.error('社区图片上传失败', error)
         uni.showToast({
           title: '上传失败',
           icon: 'none'
         })
       } finally {
-        uni.hideLoading()
+        if (current()) {
+          uploading.value = false
+          uni.hideLoading()
+        }
       }
     }
   })
 }
 
 function deleteImage(index: number) {
+  if (isPublishing.value || uploading.value) return
+  const current = captureViewer()
+  const target = images.value[index]
   uni.showModal({
     title: '提示',
     content: '确定删除这张图片吗？',
     success: (res) => {
-      if (res.confirm) {
-        formData.value.images.splice(index, 1)
-        formData.value.imageAssetIds.splice(index, 1)
+      if (res.confirm && current() && !isPublishing.value && images.value[index] === target) {
+        images.value.splice(index, 1)
       }
     }
   })
@@ -282,20 +324,23 @@ function deleteTag(index: number) {
 }
 
 function chooseLocation() {
+  const current = captureViewer()
   uni.chooseLocation({
     success: (res) => {
-      formData.value.location = res.name || res.address
+      if (current()) formData.value.location = res.name || res.address
     }
   })
 }
 
 function handleCancel() {
-  if (formData.value.title || formData.value.content || formData.value.images.length > 0) {
+  if (isPublishing.value || uploading.value) return
+  const current = captureViewer()
+  if (formData.value.title || formData.value.content || images.value.length > 0) {
     uni.showModal({
       title: '提示',
       content: '确定放弃本次发布吗？',
       success: (res) => {
-        if (res.confirm) {
+        if (res.confirm && current()) {
           uni.navigateBack()
         }
       }
@@ -307,6 +352,8 @@ function handleCancel() {
 }
 
 async function handlePublish() {
+  syncViewer()
+  if (!ensureAuth() || isPublishing.value || uploading.value) return
   if (!canPublish.value) {
     uni.showToast({
       title: '请填写标题和内容',
@@ -315,12 +362,15 @@ async function handlePublish() {
     return
   }
 
-  if (!ensureAuth() || isPublishing.value) {
+  if (images.value.length && !uploadSessionId.value) {
+    uni.showToast({ title: '请重新上传图片', icon: 'none' })
     return
   }
 
+  const current = captureViewer()
   isPublishing.value = true
-  uni.showLoading({ title: '发布中...' })
+  let navigating = false
+  uni.showLoading({ title: '提交中...' })
 
   try {
     const created = await createPost({
@@ -328,32 +378,55 @@ async function handlePublish() {
       title: formData.value.title.trim(),
       richContent: richContentFromPlainText(formData.value.content),
       tags: formData.value.tags.slice(0, 5),
-      images: formData.value.images.slice(0, 9),
-      imageAssetIds: formData.value.imageAssetIds.slice(0, 9),
+      imageAssetIds: images.value.map(({ assetId }) => assetId),
       location: formData.value.location,
       relatedProduct: formData.value.relatedProduct,
-      uploadSessionId: uploadSessionId.value || undefined
+      ...(images.value.length ? { uploadSessionId: uploadSessionId.value } : {})
     })
 
-    uni.showToast({
-      title: '发布成功',
-      icon: 'success'
-    })
-
+    if (!current()) return
+    uni.hideLoading()
+    if (created.status === 'PUBLISHED') {
+      uni.showToast({ title: '已公开发布', icon: 'success' })
+    } else if (created.status === 'PENDING') {
+      uni.showToast({ title: '内容审核中，通过后自动公开', icon: 'none' })
+    } else {
+      uni.showToast({ title: '内容未通过审核', icon: 'none' })
+      return
+    }
+    navigating = true
     setTimeout(() => {
+      if (!current()) return
       uni.redirectTo({
-        url: `/pages/community-sub/detail?id=${created.id}`
+        url: `/pages/community-sub/detail?id=${encodeURIComponent(created.id)}`,
+        fail: () => { if (current()) isPublishing.value = false }
       })
     }, 300)
   } catch (error) {
-    logger.error('发布社区内容失败', error)
-    uni.showToast({
-      title: '发布失败',
-      icon: 'none'
-    })
-  } finally {
+    if (!current()) return
     uni.hideLoading()
-    isPublishing.value = false
+    if (isCommunityBindingRequired(error)) {
+      const confirmed = await new Promise<boolean>((resolve) => {
+        uni.showModal({
+          title: '绑定微信账号',
+          content: '请先绑定当前小程序微信账号',
+          success: ({ confirm }) => resolve(confirm),
+          fail: () => resolve(false)
+        })
+      })
+      if (!confirmed || !current()) return
+      try {
+        await bindCommunityWechat()
+        if (current()) uni.showToast({ title: '绑定成功，请重新提交', icon: 'none' })
+      } catch {
+        if (current()) uni.showToast({ title: '绑定失败，请重试', icon: 'none' })
+      }
+      return
+    }
+    logger.error('发布社区内容失败', error)
+    uni.showToast({ title: '发布失败', icon: 'none' })
+  } finally {
+    if (current() && !navigating) isPublishing.value = false
   }
 }
 
@@ -363,10 +436,12 @@ onLoad((options) => {
   ensureAuth()
 })
 
-onShow(() => {
-  if (!pageReady.value && hasToken()) {
-    pageReady.value = true
-  }
+uni.$on(AUTH_SESSION_CLEARED_EVENT, syncViewer)
+onShow(syncViewer)
+onUnload(() => {
+  revision++
+  uni.$off(AUTH_SESSION_CLEARED_EVENT, syncViewer)
+  if (uploading.value || isPublishing.value) uni.hideLoading()
 })
 </script>
 

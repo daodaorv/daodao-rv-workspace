@@ -48,7 +48,7 @@ describe('community api', () => {
         })
       )
       .mockResolvedValueOnce(createSuccessPayload({ id: 'post/1' }))
-      .mockResolvedValueOnce(createSuccessPayload({ post: { id: 'post/1', status: 'PUBLISHED' }, action: 'approve' }))
+      .mockResolvedValueOnce(createSuccessPayload({ post: { id: 'post/1', status: 'PUBLISHED' }, action: 'reject' }))
 
     await fetchAdminCommunityPosts({
       status: ' PENDING ',
@@ -60,9 +60,8 @@ describe('community api', () => {
     await fetchAdminCommunityPostDetail(' post/1 ')
     await reviewAdminCommunityPost({
       postId: ' post/1 ',
-      action: 'approve',
-      remark: ' Approved ',
-      isFeatured: true
+      action: 'reject',
+      remark: ' Approved '
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
@@ -75,9 +74,8 @@ describe('community api', () => {
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({
-        action: 'approve',
-        remark: 'Approved',
-        isFeatured: true
+        action: 'reject',
+        remark: 'Approved'
       })
     )
 

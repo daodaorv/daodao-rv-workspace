@@ -36,14 +36,17 @@ describe('media session authorization', () => {
       expect(result.statusCode).toBe(403)
     } finally { await app.close() }
   })
-  it('stores the declared entity on a draft session only when it matches the media domain', async () => {
+  it('rejects public community uploads and accepts only private unbound drafts', async () => {
     let created: any
     const app = await makeApp()
     ;(app as any).prisma.mediaUploadSession.create = async ({ data }: any) => { created = data; return { ...data, id: 'session1' } }
     try {
       const result = await app.inject({ method: 'POST', url: '/v1/media-upload-sessions', payload: { domain: 'community', purpose: 'gallery', visibility: 'public', entity: { type: 'community_post', id: 'post_1' } } })
-      expect(result.statusCode).toBe(200)
-      expect(created).toMatchObject({ ownerType: 'community_post', ownerId: 'post_1' })
+      expect(result.statusCode).toBe(400)
+      expect(created).toBeUndefined()
+      const draft=await app.inject({method:'POST',url:'/v1/media-upload-sessions',payload:{domain:'community',purpose:'gallery',visibility:'private'}})
+      expect(draft.statusCode).toBe(200)
+      expect(created.visibility).toBe('private')
     } finally { await app.close() }
   })
   it('rejects a draft entity declared for another media domain', async () => {

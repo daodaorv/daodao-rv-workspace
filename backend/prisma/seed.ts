@@ -733,6 +733,7 @@ async function seedCommunityContent(accounts: {
   adminId: string
   mobileAdminId: string
 }) {
+  const fixture=process.env.NODE_ENV==='test'?{checkVersion:1,checkStatus:'PASSED',status:'PUBLISHED'}:{}
   const postIds = [
     'post_seed_hz_guide',
     'post_seed_sh_experience',
@@ -784,13 +785,10 @@ async function seedCommunityContent(accounts: {
       id: postIds[0],
       authorId: accounts.communityAuthorId,
       type: 'GUIDE',
-      status: 'PUBLISHED',
+      ...fixture,
       title: '杭州周边两天一夜房车新手路线',
       richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '适合第一次租房车的轻松路线，重点覆盖门店取车、补给点、营地入住和返程时间安排。' }], assets: [] },
-      images: asJson([
-        'https://example.com/community/guide-hangzhou-cover.jpg',
-        'https://example.com/community/guide-hangzhou-camp.jpg'
-      ]),
+      images: asJson([]),
       tags: asJson(['新手攻略', '杭州', '周末短途']),
       location: '杭州',
       relatedProduct: asJson({
@@ -811,10 +809,10 @@ async function seedCommunityContent(accounts: {
       id: postIds[1],
       authorId: accounts.communityAuthorId,
       type: 'EXPERIENCE',
-      status: 'PUBLISHED',
+      ...fixture,
       title: '上海出发亲子房车体验避坑清单',
       richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '围绕座椅、补水、睡眠和停车四个环节整理了一份亲子出游体验清单，适合首次长线租车家庭参考。' }], assets: [] },
-      images: asJson(['https://example.com/community/experience-shanghai-cover.jpg']),
+      images: asJson([]),
       tags: asJson(['亲子', '上海', '体验分享']),
       location: '上海',
       relatedProduct: asJson({
@@ -835,7 +833,7 @@ async function seedCommunityContent(accounts: {
       id: postIds[2],
       authorId: accounts.communityAuthorId,
       type: 'QA',
-      status: 'PUBLISHED',
+      ...fixture,
       title: '房车返还前污水箱和油量一般怎么检查',
       richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '整理了返还前最容易遗漏的两个环节，附上常见门店检查口径，帮助减少现场沟通时间。' }], assets: [] },
       images: asJson([]),
@@ -881,6 +879,7 @@ async function seedCommunityContent(accounts: {
 
   await prisma.communityComment.create({
     data: {
+      ...fixture,
       id: commentIds[0],
       postId: postIds[0],
       authorId: accounts.mobileAdminId,
@@ -890,6 +889,7 @@ async function seedCommunityContent(accounts: {
 
   await prisma.communityComment.create({
     data: {
+      ...fixture,
       id: commentIds[1],
       postId: postIds[0],
       authorId: accounts.adminId,
