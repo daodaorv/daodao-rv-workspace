@@ -82,10 +82,21 @@ it('各公开路由独立限流，仅直接环回代理传入的最近一跳可�
 
 it.each(['nginx-routes.conf', 'h5-nginx-routes.conf'])('%s 的子路由保留安全头', file => {
   const config = readFileSync(`../deploy/${file}`, 'utf8')
-  for (const block of config.split(/^location /m).filter(part => part.includes('add_header'))) {
-    for (const header of ['X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Permissions-Policy', 'Strict-Transport-Security', 'Content-Security-Policy']) expect(block).toContain(`add_header ${header} `)
+  // PC 门店地图入口及鉴权、版本、边界 JSONP。H5 编辑器仅加载高亮和 Quill 两个固定版本。
+  const scripts = file === 'nginx-routes.conf'
+    ? 'https://map.qq.com/api/gljs https://apikey.map.qq.com/mkey/index.php/mkey/check https://confinfo.map.qq.com/confinfo https://overseactrl.map.qq.com/v4'
+    : 'https://unpkg.com/@highlightjs/cdn-assets@11.11.1/highlight.min.js https://unpkg.com/quill@1.3.7/dist/quill.min.js'
+  const policy = `default-src 'self'; script-src 'self' ${scripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: wss:; media-src 'self' blob: https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`
+  const [server, ...locations] = config.split(/^\s*location\s+/m)
+  const blocks = [server, ...locations.filter(part => /^\s*add_header\s+/m.test(part))]
+  for (const path of ['/index.html', '/version.txt']) {
+    expect(blocks.some(block => block.startsWith('= ' + path + ' {'))).toBe(true)
+  }
+  for (const block of blocks) {
+    for (const header of ['X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Permissions-Policy', 'Strict-Transport-Security']) expect(block).toContain(`add_header ${header} `)
     expect(block).toContain('max-age=31536000; includeSubDomains')
-    expect(block).toContain("script-src 'self'")
+    const headers = block.split(/\r?\n/).map(line => line.trim()).filter(line => /^add_header\s+Content-Security-Policy\s/i.test(line))
+    expect(headers).toEqual([`add_header Content-Security-Policy "${policy}" always;`])
   }
 })
 
