@@ -5,7 +5,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { richContentSchema } from '../lib/rich-content.js'
+import { previousRichContentSchema, richContentSchema } from '../lib/rich-content.js'
 import { vehicleParametersSchema } from '../lib/vehicle-spec-schema.js'
 import { businessFormSchema } from '../services/vehicle-library-query.js'
 import { saveVehicleRichContentMedia } from '../services/vehicle-rich-content-media.js'
@@ -115,17 +115,20 @@ export function registerOpsVehicleProfileRoutes(app: FastifyInstance) {
   })
   app.patch('/v1/vehicles/:id/description', { preHandler: app.authenticate }, async request => {
     const { id, where } = await target(request)
-    const body = z.object({ previous: richContentSchema, richContent: richContentSchema, mediaUploadSessionIds: z.array(z.string().min(1)).max(4).optional() }).strict().parse(request.body)
+    const body = z.object({ previous: previousRichContentSchema, richContent: richContentSchema, mediaUploadSessionIds: z.array(z.string().min(1)).max(4).optional() }).strict().parse(request.body)
     const vehicle = await app.prisma.vehicle.findFirst({ where, select: { model: true, brandModelProfileId: true } })
     if (!vehicle) throw createHttpError(404, '未找到可办理的车辆')
     return saveVehicleRichContentMedia({ app, actorId: request.user.sub, ownerType: 'vehicle', ownerId: id,
       archiveTitle: vehicle.model, archiveModelId: vehicle.brandModelProfileId,
       richContent: body.richContent, sessionIds: body.mediaUploadSessionIds, save: async (tx, content) => {
-        await tx.$queryRaw`SELECT id FROM Vehicle WHERE id = ${id} FOR UPDATE`
-        const current = await tx.vehicle.findFirst({ where, select: { richContent: true } })
-        if (!current) throw createHttpError(404, '未找到可办理的车辆')
+        // Earlier media reads can establish a repeatable-read snapshot. Compare the locked row itself.
+        const [current] = await tx.$queryRaw<Array<{ id: string; storeId: string; richContent: Prisma.JsonValue }>>`
+          SELECT id, storeId, richContent FROM Vehicle WHERE id = ${id} FOR UPDATE
+        `
+        if (!current || current.id !== where.id || ('storeId' in where && current.storeId !== where.storeId)) throw createHttpError(404, '未找到可办理的车辆')
         if (!isDeepStrictEqual(current.richContent, body.previous)) throw createHttpError(409, '车辆详情已更新，请重新核对后保存')
-        await tx.vehicle.update({ where: { id }, data: { richContent: content } })
+        const saved = await tx.vehicle.updateMany({ where, data: { richContent: content } })
+        if (saved.count !== 1) throw createHttpError(404, '未找到可办理的车辆')
         await tx.adminAuditLog.create({ data: { module: 'vehicles', action: 'vehicles.profile.update', actorId: request.user.sub, targetType: 'vehicle', targetId: id, metadata: { field: 'richContent', nodeCount: content.nodes.length } } })
         return success({ id })
       } })

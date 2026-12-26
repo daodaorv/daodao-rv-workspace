@@ -118,7 +118,7 @@ describe('enterprise booking request contract', () => {
     const storeId = 'store_hz_001'
     const staff = await prisma.account.create({ data: {
       phone: '13900352659', passwordHash: await bcrypt.hash('Passw0rd!', 4), nickname: '还车门店员工',
-      roles: [], userType: 'staff', staffScope: 'store', staffStores: { create: { storeId } }
+      roles: [{ id: 3, code: 'mobile_admin', type: 'admin', name: '现场员工' }], userType: 'staff', staffScope: 'store', staffStores: { create: { storeId } }
     } })
     const failures: unknown[] = []
     try {
@@ -798,7 +798,7 @@ describe('enterprise booking request contract', () => {
   it('freezes and debits a shared guarantee only once and leaves an ineligible ledger unchanged', async () => {
     const account = await prisma.account.create({ data: {
       phone: `176${crypto.randomUUID().replace(/\D/g, '').padEnd(8, '0').slice(0, 8)}`,
-      passwordHash: 'test-only', nickname: '企业共享保证金测试账户', userType: 'customer', roles: [], balance: 100000
+      passwordHash: 'test-only', nickname: '企业共享保证金测试账户', userType: 'customer', roles: [], balance: 10000
     } })
     try {
       const master = await prisma.enterpriseMasterOrder.create({ data: {
@@ -821,6 +821,12 @@ describe('enterprise booking request contract', () => {
 
       const operator = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
       const payDirect = (id: string) => payEnterpriseGuaranteeWithWallet(prisma, id, operator.id)
+      await expect(payEnterpriseGuaranteeWithWallet(prisma, pending.id, crypto.randomUUID())).rejects.toMatchObject({ code: 'P2003' })
+      expect(await prisma.enterpriseGuaranteeLedger.findUniqueOrThrow({ where: { id: pending.id } })).toEqual(pending)
+      expect((await prisma.account.findUniqueOrThrow({ where: { id: account.id } })).balance).toBe(10000)
+      expect(await prisma.walletFundingLot.count({ where: { accountId: account.id } })).toBe(0)
+      expect(await prisma.walletFundingMovement.count({ where: { accountId: account.id } })).toBe(0)
+      expect(await prisma.walletFreezeLedger.count({ where: { accountId: account.id } })).toBe(0)
       const results = await Promise.all([payDirect(pending.id), payDirect(pending.id)])
       for (const result of results) {
         expect(result).toMatchObject({ guaranteeNo: pending.guaranteeNo, status: 'frozen', amount: 10000 })
@@ -829,7 +835,8 @@ describe('enterprise booking request contract', () => {
       expect(await prisma.enterpriseGuaranteeLedger.findUniqueOrThrow({ where: { id: pending.id } }))
         .toMatchObject({ status: 'frozen', frozenAmount: 10000 })
       expect(await prisma.enterpriseGuaranteeLedger.findUniqueOrThrow({ where: { id: released.id } })).toEqual(released)
-      expect(await prisma.account.findUniqueOrThrow({ where: { id: account.id } })).toMatchObject({ balance: 90000 })
+      expect(await prisma.account.findUniqueOrThrow({ where: { id: account.id } })).toMatchObject({ balance: 0 })
+      expect(await prisma.walletFundingLot.findFirstOrThrow({ where: { accountId: account.id } })).toMatchObject({ remainingAmount: 0, consumedAmount: 10000 })
       expect(await prisma.walletFreezeLedger.findMany({ where: { accountId: account.id } }))
         .toEqual([expect.objectContaining({ relatedId: pending.id, amount: 10000 })])
       expect(await prisma.walletTransaction.findMany({ where: { accountId: account.id } }))

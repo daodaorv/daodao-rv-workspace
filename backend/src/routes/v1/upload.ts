@@ -34,9 +34,8 @@ export async function registerUploadRoutes(app: FastifyInstance) {
   app.post('/v1/payments/transfer-proof/upload', { preHandler: app.authenticate, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {
     const query = z.object({ orderNo: z.string().min(1) }).safeParse(request.query)
     if (!query.success) return reply.status(400).send({ code: 400, message: '上传转账凭证必须提供订单号', data: null })
-    const order = await app.prisma.order.findFirst({ where: { OR: [{ id: query.data.orderNo }, { orderNo: query.data.orderNo }] }, select: { id: true, accountId: true } })
+    const order = await app.prisma.order.findFirst({ where: { accountId: request.user.sub, OR: [{ id: query.data.orderNo }, { orderNo: query.data.orderNo }] }, select: { id: true } })
     if (!order) return reply.status(404).send({ code: 404, message: '订单不存在', data: null })
-    if (request.user.userType !== 'pc_admin' && order.accountId !== request.user.sub) return reply.status(403).send({ code: 403, message: '无权上传该订单凭证', data: null })
     return handleUpload(request, 'transfer-proof', { domain: 'payments', entityId: order.id, purpose: 'transfer-proof', visibility: 'private' }, true)
   })
 }

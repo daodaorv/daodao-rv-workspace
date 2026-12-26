@@ -801,6 +801,7 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
 
     const amount = yuanToCents(body.amount)
     const freeze = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM Account WHERE id = ${id} FOR UPDATE`
       const availability = await getWalletAvailability(tx, id)
       if (!availability) {
         throw createHttpError(404, 'user not found')
@@ -924,6 +925,7 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
     await findUserOrThrow(app, id)
 
     const result = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM Account WHERE id = ${id} FOR UPDATE`
       const existing = await tx.walletFreezeLedger.findFirst({
         where: {
           id: freezeId,
@@ -954,11 +956,8 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
       }
 
       const before = toWalletFreezeLedgerPayload(existing)
-      const consumed = await consumeWalletFunds(tx, { accountId: id, amount: existing.remainingAmount, relatedType: 'wallet_freeze', relatedId: existing.id, description: existing.reason })
-      const balanceAfter = consumed.balanceAfter
-
       const updated = await tx.walletFreezeLedger.update({
-        where: { id: freezeId },
+        where: { id: freezeId, accountId: id, status: 'active', remainingAmount: existing.remainingAmount },
         data: {
           status: 'deducted',
           remainingAmount: 0,
@@ -969,6 +968,13 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
         },
         include: walletFreezeLedgerInclude
       })
+
+      const consumed = await consumeWalletFunds(tx, { accountId: id, amount: existing.remainingAmount, relatedType: 'wallet_freeze', relatedId: existing.id, description: existing.reason })
+        .catch((error: unknown) => {
+          if (error instanceof Error && error.message === '钱包余额不足') throw createHttpError(409, '扣除其余冻结后钱包余额不足')
+          throw error
+        })
+      const balanceAfter = consumed.balanceAfter
 
       const transaction = await createWalletTransaction(tx, {
         accountId: id,

@@ -714,9 +714,9 @@ export async function registerShareRoutes(app: FastifyInstance) {
     }
 
     const now = new Date()
-    await app.prisma.$transaction(async (tx) => {
-      await tx.account.update({
-        where: { id: currentAccount.id },
+    const bound = await app.prisma.$transaction(async (tx) => {
+      const result = await tx.account.updateMany({
+        where: { id: currentAccount.id, referredById: null },
         data: {
           referredById: inviter.id,
           referredAt: now,
@@ -727,12 +727,15 @@ export async function registerShareRoutes(app: FastifyInstance) {
         }
       })
 
+      if (result.count !== 1) return false
       await settleRegistrationInviteReward(tx, {
         inviterAccountId: inviter.id,
         invitedAccountId: currentAccount.id,
         settledAt: now
       })
+      return true
     })
+    if (!bound) return reply.status(400).send({ code: 400, message: '当前账号已绑定邀请人', data: null })
 
     const boundRecord = await findAccessibleShareRecord(app, inviter.id, 'invite', currentAccount.id)
     const shareRecord = boundRecord
