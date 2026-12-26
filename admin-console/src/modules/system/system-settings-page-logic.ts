@@ -12,9 +12,26 @@ type CategoryConfigMap = {
   telematics: SystemTelematicsSettings
 }
 
+export const REDACTED_SETTING = '[REDACTED]'
+
+export function configuredSecretHint(value: string, canClear = true) {
+  if (value !== REDACTED_SETTING) return ''
+  return canClear
+    ? '已配置。保持占位值可保留原值，输入新值可更换，清空输入后保存会移除原值。'
+    : '已配置。保持占位值可保留原值，输入新值可更换。'
+}
+
+export function validateWechatSecrets(appSecret: string, apiV3Key: string) {
+  if (apiV3Key !== REDACTED_SETTING && !/^[A-Za-z0-9]{32}$/.test(apiV3Key)) {
+    return 'APIv3 密钥须为 32 位字母或数字'
+  }
+  return appSecret ? '' : '请填写小程序 AppSecret'
+}
+
 export type SystemSettingsSavePlan =
   | { status: 'busy' }
   | { status: 'invalid'; reason: 'missing_category' | 'missing_reason' }
+  | { status: 'invalid'; reason: 'invalid_config'; message: string }
   | { status: 'ready'; payload: UpdateSystemSettingParams }
 
 export type SystemTestDataAction = 'seed' | 'clear'
@@ -408,6 +425,7 @@ export function buildSystemSettingsSavePlan(input: {
   category: unknown
   config: unknown
   reason: unknown
+  savedTelematicsApiBaseUrl?: string
 }): SystemSettingsSavePlan {
   if (text(input.savingCategory)) {
     return { status: 'busy' }
@@ -423,11 +441,34 @@ export function buildSystemSettingsSavePlan(input: {
     return { status: 'invalid', reason: 'missing_reason' }
   }
 
+  const config = normalizeConfig(category, input.config)
+  if (category === 'wechat') {
+    return { status: 'invalid', reason: 'invalid_config', message: '请通过微信支付配置表单保存' }
+  }
+  if (category === 'map') {
+    const { keys } = config as SystemMapSettings
+    if (keys.some(row => !row.name || !row.key || (!row.id && row.key === REDACTED_SETTING))) {
+      return { status: 'invalid', reason: 'invalid_config', message: '请填写 Key 名称，新增 Key 须填写真实密钥' }
+    }
+  }
+  if (category === 'telematics' && input.savedTelematicsApiBaseUrl !== undefined) {
+    const { apiBaseUrl, apiAccessSecret } = config as SystemTelematicsSettings
+    if (apiBaseUrl !== input.savedTelematicsApiBaseUrl && apiAccessSecret === REDACTED_SETTING) {
+      return { status: 'invalid', reason: 'invalid_config', message: '更换接入地址时请重新填写接入密钥' }
+    }
+  }
+  if (category === 'notification') {
+    const { smsApiEndpoint } = config as SystemNotificationSettings
+    if (smsApiEndpoint && (smsApiEndpoint.length > 200 || !/^https:\/\/dysmsapi(?:\.[a-z0-9-]+)?\.aliyuncs\.com\/?$/i.test(smsApiEndpoint))) {
+      return { status: 'invalid', reason: 'invalid_config', message: '请输入阿里云短信 HTTPS 服务地址，仅允许主机名及末尾斜杠，最多 200 个字符' }
+    }
+  }
+
   return {
     status: 'ready',
     payload: {
       category,
-      config: normalizeConfig(category, input.config),
+      config,
       reason
     }
   }

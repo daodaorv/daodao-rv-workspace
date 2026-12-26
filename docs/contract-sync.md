@@ -2363,3 +2363,9 @@ PC 通过 `POST /deletions/preview` 提交 `assetIds` 或 `folderId`，返回各
 
 - 平台租赁订单在交车前或用车中换车后，服务单同步显示新车牌，后续停车入场采用该车牌。
 - 移动员工调整独立查验时间时，以服务明细 ID 为键提交 `inspectionTimes`，保留空的 `plannedPickupAt`。设置约定交车时间后，服务端按交车时间计算查验档期。
+
+## 2026-12-26 · 事项 186 S2 · 配置、凭证和文件响应
+
+- PC 与移动管理端的系统配置列表、详情和保存响应均使用 private, no-store。以 /api/admin/v1/system/settings 为例，GET 列表、GET /:category 及 PUT /:category 的非空敏感字段统一返回 [REDACTED]，未配置的字符串返回空串。payment.bankAccountNo、alipay.merchantPrivateKey、contract.appSecret、oss.accessKeySecret 和 telematics 的 apiAccessKey、apiAccessSecret、eventCallbackSecret 回传占位保留旧值，空串或缺字段清空。变更车联网接入地址时不得沿用密钥占位。地图按 keys[].id 保留已有密钥，新行必须填写新值。微信 appSecret、apiV3Key 通过专用 POST /wechat/connection 保存，占位保留，缺失或空值拒绝。员工邀请和密码重置响应禁止缓存。
+- notification.smsApiEndpoint 默认使用阿里云短信根地址。仅接受 HTTPS 的 dysmsapi.aliyuncs.com 或 dysmsapi.[a-z0-9-]+.aliyuncs.com，允许单个尾斜杠，拒绝凭据、端口、路径、查询、片段和重定向。维持 RPC V2 GET 签名。POST 需另行验证真实通道。
+- 已移除无业务调用的车辆通用上传入口。车辆和车型在保存实体后按实体上传。商城委托授权、销售过户和移动交付附件只接受 JPEG、PNG、WebP、PDF，最大 15 MiB。售后供应商结算凭证沿用图片和 PDF，处置附件沿用图片和视频。后端按 MIME 与文件头校验，主动内容返回 400。静态 /uploads/ 文件响应设置 nosniff 和 CSP sandbox，私有非图片文件按附件下载。

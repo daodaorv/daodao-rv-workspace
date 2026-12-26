@@ -600,8 +600,8 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
         try {
           const storage = await createOssAssetMover(prisma)
           await processMediaPromotionJob(prisma, storage, result.jobId)
-        } catch (error) {
-          request.log.warn({ err: error, jobId: result.jobId }, '社区媒体晋升未即时完成，将由持久化任务重试')
+        } catch {
+          request.log.warn({ jobId: result.jobId }, '社区媒体晋升未即时完成，将由持久化任务重试')
         }
         const updatedPost = await prisma.communityPost.findUnique({
           where: { id: result.post.id },

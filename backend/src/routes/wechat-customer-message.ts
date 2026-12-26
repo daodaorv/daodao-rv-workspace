@@ -83,7 +83,7 @@ export async function registerWechatCustomerMessageRoutes(app: FastifyInstance) 
             error instanceof WechatCustomerError || error instanceof BusinessHttpError
               ? error.statusCode
               : 500
-          request.log.error({ err: error }, 'WeChat customer callback failed')
+          request.log.error({ status }, 'WeChat customer callback failed')
           return reply.code(status).send(callbackErrorPayload(status, error))
         }
       })

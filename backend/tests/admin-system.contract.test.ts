@@ -200,6 +200,10 @@ describe('admin system rbac audit contract', () => {
       expect(invalid.json().message).toBe('请输入11位有效手机号')
       const invite = await inviteEmployee(phone)
       expect(invite.statusCode, invite.body).toBe(200)
+      expect(invite.headers['cache-control']).toBe('private, no-store')
+      const reset = await app.inject({ method: 'POST', url: base + '/accounts/' + invite.json().data.account.id + '/password-reset', headers, payload: { password: invitePayload.password, reason: '验证发密响应禁止缓存' } })
+      expect(reset.statusCode).toBe(200)
+      expect(reset.headers['cache-control']).toBe('private, no-store')
       const duplicate = await inviteEmployee(phone)
       expect(duplicate.statusCode).toBe(409)
       expect(duplicate.json().message).toBe('该手机号已注册账号')
@@ -921,9 +925,28 @@ describe('admin system rbac audit contract', () => {
         ])
       }
     })
+    const headers = { authorization: 'Bearer ' + adminToken }
+    const root = '/api/admin/v1/system/settings'
+    const detail = await app.inject({ url: root + '/telematics', headers })
+    const list = await app.inject({ url: root, headers })
+    for (const item of [response, detail, list]) {
+      expect(item.headers['cache-control']).toBe('private, no-store')
+      expect(item.body).not.toMatch(/iot-ak|iot-sk|callback-secret/)
+    }
+    expect(detail.json().data.config).toMatchObject({ apiAccessKey: '[REDACTED]', apiAccessSecret: '[REDACTED]', eventCallbackSecret: '[REDACTED]' })
+    const replay = await app.inject({ method: 'PUT', url: root + '/telematics', headers, payload: { config: detail.json().data.config, reason: '验证原值保留' } })
+    expect(replay.statusCode).toBe(200)
+    expect((await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'telematics' } })).value).toMatchObject({ apiAccessKey: 'iot-ak', apiAccessSecret: 'iot-sk', eventCallbackSecret: 'callback-secret' })
     expect(JSON.stringify(auditResponse.json())).not.toContain('iot-ak')
     expect(JSON.stringify(auditResponse.json())).not.toContain('iot-sk')
     expect(JSON.stringify(auditResponse.json())).not.toContain('callback-secret')
+  })
+
+  it('rejects unapproved SMS endpoints before saving settings', async () => {
+    for (const smsApiEndpoint of ['https://127.0.0.1', 'https://169.254.169.254', 'https://example.org', 'http://dysmsapi.aliyuncs.com']) {
+      const response = await app.inject({ method: 'PUT', url: '/api/admin/v1/system/settings/notification', headers: { authorization: 'Bearer ' + adminToken }, payload: { config: { smsApiEndpoint }, reason: '短信地址校验' } })
+      expect(response.statusCode).toBe(400)
+    }
   })
 
   it('persists notification channel settings with audit traceability', async () => {
@@ -947,7 +970,7 @@ describe('admin system rbac audit contract', () => {
         config: {
           smsEnabled: true,
           smsProvider: 'prod_sms',
-          smsApiEndpoint: 'https://sms.daodao.example/send',
+          smsApiEndpoint: 'https://dysmsapi.aliyuncs.com/',
           smsSignName: '测试签名',
           smsCallbackUrl: 'https://api.daodao.example/api/admin/v1/notifications/sms/callback',
           ...smsTemplates,
@@ -972,7 +995,7 @@ describe('admin system rbac audit contract', () => {
         config: {
           smsEnabled: true,
           smsProvider: 'prod_sms',
-          smsApiEndpoint: 'https://sms.daodao.example/send',
+          smsApiEndpoint: 'https://dysmsapi.aliyuncs.com/',
           smsSignName: '测试签名',
           smsCallbackUrl: 'https://api.daodao.example/api/admin/v1/notifications/sms/callback',
           ...smsTemplates,

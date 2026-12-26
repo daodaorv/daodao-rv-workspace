@@ -6,7 +6,7 @@ test('托管方案从创建批准到订单分账和结算总表', async ({ page 
   test.setTimeout(120000)
   const planNo = '托管浏览器验收-' + randomUUID().slice(0, 8)
   await page.goto('/login')
-  await page.getByPlaceholder('13900000000').fill('13900000000')
+  await page.getByPlaceholder('请输入手机号').fill('13900000000')
   await page.getByPlaceholder('请输入密码').fill('Passw0rd!')
   await page.getByRole('button', { name: '进入工作台' }).click()
   await expect(page.locator('.sidebar')).toBeVisible({ timeout: 30000 })
@@ -60,7 +60,7 @@ for (const source of ['直营', '合作供车']) {
   test(`${source}方案按执行车辆取值，管理员可以删除未引用的版本`, async ({ page }) => {
     const name = `${source}验收-${randomUUID().slice(0, 8)}`
     await page.goto('/login')
-    await page.getByPlaceholder('13900000000').fill('13900000000')
+    await page.getByPlaceholder('请输入手机号').fill('13900000000')
     await page.getByPlaceholder('请输入密码').fill('Passw0rd!')
     await page.getByRole('button', { name: '进入工作台' }).click()
     await expect(page.locator('.sidebar')).toBeVisible({ timeout: 30000 })

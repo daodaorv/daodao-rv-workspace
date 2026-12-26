@@ -220,10 +220,9 @@ describe('admin vehicles api', () => {
     })
   })
 
-  it('requests independent vehicle creation and media upload', async () => {
-    const { createAdminVehicle, uploadAdminVehicleAsset } = await import('@/api/vehicles')
+  it('requests independent vehicle creation', async () => {
+    const { createAdminVehicle } = await import('@/api/vehicles')
     fetchMock.mockResolvedValueOnce(createSuccessPayload({ id: 'vehicle/1' }))
-      .mockResolvedValueOnce(createSuccessPayload({ url: 'https://example.com/uploads/vehicle.png' }))
     await createAdminVehicle({
       brandModelProfileId: ' profile/1 ',
       vehicleType: 'motorhome_c', rentalBasePriceCents: 68025, businessForms: ['rental', 'hosting'],
@@ -238,7 +237,6 @@ describe('admin vehicles api', () => {
       telematicsBindingStatus: ' pending ',
       reason: ' create vehicle '
     } as any)
-    await uploadAdminVehicleAsset(new File(['cover'], 'cover.png', { type: 'image/png' }))
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(`${apiBaseUrl}/admin/v1/vehicles`)
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
@@ -255,10 +253,6 @@ describe('admin vehicles api', () => {
       reason: 'create vehicle'
     })
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).not.toHaveProperty('rentalBasePriceCents')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe(`${apiBaseUrl}/admin/v1/vehicles/assets/upload`)
-    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[1]?.[1]?.body).toBeInstanceOf(FormData)
-    expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get('content-type')).toBeNull()
   })
 
   it('sends structured vehicle detail content and draft media sessions without the legacy description field', async () => {

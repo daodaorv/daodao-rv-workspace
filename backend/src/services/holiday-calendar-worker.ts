@@ -28,11 +28,11 @@ export function startHolidayCalendarWorker(app: FastifyInstance) {
       const snapshot = await app.prisma.holidayCalendarYear.findUnique({ where: { year }, select: { fetchedAt: true } })
       if (!shouldRefreshHolidayYear(snapshot?.fetchedAt ?? null, now)) continue
       try { await syncHolidayYear(app.prisma, year) }
-      catch (error) { app.log.warn({ year, error }, '节假日年度同步失败，继续使用已保存数据') }
+      catch { app.log.warn({ year }, '节假日年度同步失败，继续使用已保存数据') }
     }
   }
-  void refresh().catch(error => app.log.warn({ error }, '节假日同步检查失败'))
-  const timer = setInterval(() => { void refresh().catch(error => app.log.warn({ error }, '节假日同步检查失败')) }, DAY_MS)
+  void refresh().catch(() => app.log.warn('节假日同步检查失败'))
+  const timer = setInterval(() => { void refresh().catch(() => app.log.warn('节假日同步检查失败')) }, DAY_MS)
   timer.unref()
   return timer
 }

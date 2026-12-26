@@ -2,6 +2,7 @@ import { vi } from 'vitest'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { describe, expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
+import sharp from 'sharp'
 import { hashPassword } from '../src/lib/auth.js'
 import { createApp } from '../src/app.js'
 
@@ -74,13 +75,22 @@ it('交付凭证上传严格绑定当前人员和任务', async () => {
   const workspace = await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: { authorization: `Bearer ${token}` }, payload: { storeId: store.id } })
   expect(workspace.statusCode, workspace.body).toBe(200)
   const boundary = 'mall-delivery-boundary'
-  const payload = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="delivery.txt"\r\nContent-Type: text/plain\r\n\r\ndelivery evidence\r\n--${boundary}--\r\n`)
+  const textPayload = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="delivery.txt"\r\nContent-Type: text/plain\r\n\r\ndelivery evidence\r\n--${boundary}--\r\n`)
+  const image = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#284766' } }).png().toBuffer()
+  const payload = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="delivery.png"\r\nContent-Type: image/png\r\n\r\n`),
+    image,
+    Buffer.from(`\r\n--${boundary}--\r\n`)
+  ])
   try {
     await app.prisma.mallDeliveryTask.update({ where: { id: task.id }, data: { assigneeId: null } })
     const forbidden = await app.inject({ method: 'POST', url: `/api/ops/v1/mall/deliveries/${task.id}/evidence/upload`, headers: { authorization: `Bearer ${token}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload })
     expect(forbidden.statusCode, forbidden.body).toBe(404)
     expect(await app.prisma.fileAsset.count({ where: { kind: `mall-transfer-${order.id}` } })).toBe(0)
     await app.prisma.mallDeliveryTask.update({ where: { id: task.id }, data: { assigneeId: staff.id } })
+    const rejected = await app.inject({ method: 'POST', url: `/api/ops/v1/mall/deliveries/${task.id}/evidence/upload`, headers: { authorization: `Bearer ${token}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: textPayload })
+    expect(rejected.statusCode, rejected.body).toBe(400)
+    expect(await app.prisma.fileAsset.count({ where: { kind: `mall-transfer-${order.id}` } })).toBe(0)
     const uploaded = await app.inject({ method: 'POST', url: `/api/ops/v1/mall/deliveries/${task.id}/evidence/upload`, headers: { authorization: `Bearer ${token}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload })
     expect(uploaded.statusCode, uploaded.body).toBe(200)
     const assetId = uploaded.json().data.assetId

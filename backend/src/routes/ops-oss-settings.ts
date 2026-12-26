@@ -7,12 +7,14 @@ import { getSystemSettingDefinition, getSystemSettingPayload, redactSystemSettin
 
 export function registerOpsOssSettings(app: FastifyInstance) {
   const path = '/v1/system/settings/oss'
-  app.get(path, { preHandler: [app.authenticate] }, async request => {
+  app.get(path, { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await ensurePlatformStaffPermission(app, request, 'system.settings.manage')
     const { config, updatedAt } = await getSystemSettingPayload(app.prisma, 'oss')
     return success({ config: redactSystemSettingConfig('oss', config), updatedAt })
   })
-  app.put(path, { preHandler: [app.authenticate] }, async request => {
+  app.put(path, { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await ensurePlatformStaffPermission(app, request, 'system.settings.manage')
     const body = z.object({ config: getSystemSettingDefinition('oss').schema, reason: z.string().trim().min(1).max(200), updatedAt: z.string().datetime().nullable() }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
