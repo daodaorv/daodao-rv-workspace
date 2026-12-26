@@ -72,7 +72,7 @@ const updateCampsiteSchema = z.object({
 })
 
 const createCampsiteSchema = z.object({
-  responsibleStoreId: z.string({ required_error: '请选择责任门店' }).trim().min(1, '请选择责任门店'),
+  responsibleStoreId: z.string({ error: issue => issue.input === undefined ? '请选择责任门店' : undefined }).trim().min(1, '请选择责任门店'),
   id: z.string().trim().min(1).max(120).optional(),
   cityId: z.string().trim().min(1).optional(),
   name: z.string().trim().min(1).max(80),

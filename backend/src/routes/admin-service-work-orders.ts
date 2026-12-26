@@ -22,7 +22,7 @@ const createSchema = z.object({
   inventoryStartAt: z.string().datetime({offset:true}).optional(), inventoryEndAt: z.string().datetime({offset:true}).optional(),
   publishedAmountCents: z.number().int().nonnegative().max(2147483647), executorAmountCents: z.number().int().nonnegative().max(2147483647), platformFeeCents: z.number().int().nonnegative().max(2147483647).default(0), materialAmountCents: z.number().int().nonnegative().max(2147483647).default(0),
   feeSnapshot: z.array(z.object({ id: z.string().trim().min(1), feeType: z.string().trim().min(1), name: z.string().trim().min(1), amountCents: z.number().int().nonnegative(), excludeFromCommission: z.boolean().default(false) }).strict()).max(50).optional(), executorDirectoryId: z.string().trim().min(1).optional(),
-  requirementSnapshot: z.record(z.unknown()).default({}), packageId: z.string().trim().min(1).optional()
+  requirementSnapshot: z.record(z.string(), z.unknown()).default({}), packageId: z.string().trim().min(1).optional()
 }).strict()
 
 const packageInputSchema = z.object({
@@ -33,7 +33,7 @@ const packageInputSchema = z.object({
   fixedAmountCents: z.number().int().nonnegative().max(2147483647),
   items: z.array(z.object({ code: z.string().trim().min(1), name: z.string().trim().min(1), required: z.boolean().default(true) }).strict()).min(1).max(50),
   standardMinutes: z.number().int().positive().max(10080).optional(),
-  evidenceRules: z.record(z.unknown()).default({}),
+  evidenceRules: z.record(z.string(), z.unknown()).default({}),
 }).strict()
 
 async function platformOrStore(app: FastifyInstance, request: Parameters<typeof getAdminAuthorizationContext>[1]) {

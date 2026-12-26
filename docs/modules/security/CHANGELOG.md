@@ -1,3 +1,10 @@
+## 2026-12-26 · v2026.12.26-security.4 · H-07 生产依赖门禁
+
+- 更新本记录和 `docs/modules/security/dependency-audit.md`。更新后端包清单与四端锁文件，限定 Prisma 配置覆盖范围，适配 Zod 4 字典、套餐、营地、配置类型、局部更新和网址校验。无 API、数据库结构或迁移变更。
+- `scripts/verify-dependency-audit.mjs`、同名单测与 `dependency-audit-exceptions.json` 接入 `quality-gate.yml`。后端、PC 和根目录 High/Critical 均为 0/0，移动两端各为 16/1，逐端各 14 条通告截至 2027-01-15 复审。
+- Windows 通过 lint、typecheck、PC 构建、npm test 和 28 项审计单测。后端 1599 项通过、4 项原有跳过，PC 1013 项通过，浏览器默认 41 项通过，打开取还车服务开关补跑另 8 项通过。Prisma 生成、隔离库 13 项迁移复验与清理、Windows 原生 sharp 三种格式通过。
+- 移动管理端及小程序需在 HBuilderX 中人工编译验证。Linux 原生依赖和 CI 仍须在获准 PR 后、合入前实跑全绿。回退时同步恢复包与锁、后端适配和测试、审计脚本与工作流，再重新安装依赖并生成客户端。回退会重新引入原高危项，禁止带风险发布。
+
 ## 2026-12-26 · v2026.12.26-security.3.1 · 容器可信代理
 
 - 更新 `docs/github-actions-baota-deployment.md`、`backend/.env.example`、`docker-compose.yml` 与本记录。新增可选 `TRUST_PROXY_CIDRS`，默认仅环回，显式扩展只匹配直连对端。限流归一化 IPv4 映射地址。无 API、数据库或网络结构变更。

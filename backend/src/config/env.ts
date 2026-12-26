@@ -1,3 +1,4 @@
+import { originalUrlSchema } from '../lib/original-url.js'
 import dotenv from 'dotenv'
 import { z } from 'zod'
 import { assertMySqlDatabaseUrl } from '../lib/mysql-database-readiness.js'
@@ -13,13 +14,13 @@ const schema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().default(30),
   DATABASE_URL: z.string().min(1),
   UPLOAD_BASE_DIR: z.string().default('./storage/uploads'),
-  PUBLIC_BASE_URL: z.string().url().default('http://127.0.0.1:39217'),
+  PUBLIC_BASE_URL: originalUrlSchema.default('http://127.0.0.1:39217'),
   OSS_ENDPOINT: z.string().default(''),
   OSS_REGION: z.string().default('cn-shenzhen'),
   OSS_BUCKET: z.string().default('daodaorv-media-prod'),
   OSS_ACCESS_KEY_ID: z.string().default(''),
   OSS_ACCESS_KEY_SECRET: z.string().default(''),
-  OSS_MEDIA_BASE_URL: z.string().url().default('https://media.daodaorv.com'),
+  OSS_MEDIA_BASE_URL: originalUrlSchema.default('https://media.daodaorv.com'),
   CHANNEL_CALLBACK_SECRETS: z.string().default('')
   ,ISOLATED_TEST_TOKEN: z.string().default('')
 })

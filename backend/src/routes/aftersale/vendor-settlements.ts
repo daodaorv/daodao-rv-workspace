@@ -57,7 +57,7 @@ const updateIncidentVendorSettlementPaymentProofSchema = z.object({
 const incidentVendorSettlementPaymentCallbackSchema = updateIncidentVendorSettlementPaymentProofSchema.extend({
   channel: z.string().trim().min(1).max(60),
   channelTransactionNo: z.string().trim().min(1).max(120),
-  callbackPayload: z.record(z.unknown()).optional()
+  callbackPayload: z.record(z.string(), z.unknown()).optional()
 })
 
 const productionIncidentVendorSettlementPaymentCallbackSchema = incidentVendorSettlementPaymentCallbackSchema.extend(productionChannelCallbackFields)

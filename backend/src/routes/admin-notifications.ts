@@ -58,7 +58,7 @@ const updateTemplateStatusSchema = z.object({
 })
 
 const previewTemplateSchema = z.object({
-  variables: z.record(z.unknown()).default({})
+  variables: z.record(z.string(), z.unknown()).default({})
 })
 
 const sendMessageSchema = z
@@ -87,7 +87,7 @@ const testSendMessageSchema = z
     templateId: z.string().trim().min(1),
     recipientAccountId: z.string().trim().min(1).optional(),
     storeId: z.string().trim().min(1).optional(),
-    variables: z.record(z.unknown()).default({}),
+    variables: z.record(z.string(), z.unknown()).default({}),
     reason: z.string().trim().min(1).max(200)
   })
   .refine((data) => Boolean(data.recipientAccountId || data.storeId), {

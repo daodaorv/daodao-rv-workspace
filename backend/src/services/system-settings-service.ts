@@ -146,7 +146,7 @@ export interface SystemSettingDefinition<C extends SystemSettingsCategory = Syst
   label: string
   description: string
   sensitiveFields: string[]
-  schema: z.ZodType<SystemSettingsConfigMap[C], z.ZodTypeDef, unknown>
+  schema: z.ZodType<SystemSettingsConfigMap[C], unknown>
 }
 
 export interface SystemSettingPayload<C extends SystemSettingsCategory = SystemSettingsCategory> {

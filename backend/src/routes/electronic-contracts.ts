@@ -17,7 +17,7 @@ const signerSchema = z.object({ accountId: z.string().min(1), fullName: z.string
   mobile: z.string().regex(/^1\d{10}$/).optional(), email: z.string().email().optional(), searchKey: z.string().trim().min(1).max(60) }).strict()
 const createSchema = z.object({ businessType: z.enum(['rental', 'hosting', 'new_vehicle_sale', 'used_vehicle_sale', 'consignment']), businessId: z.string().min(1),
   templateId: z.string().trim().min(1).max(120), version: z.number().int().min(1).max(1000), templateVersion: z.number().int().min(1).max(10000),
-  fields: z.record(z.string().max(8000)), signers: z.array(signerSchema).min(2).max(6) }).strict()
+  fields: z.record(z.string(), z.string().max(8000)), signers: z.array(signerSchema).min(2).max(6) }).strict()
 
 const rentalLessor = { fullName: '深圳市叨叨网络科技有限公司', creditCode: '91440300MA5GU5657U' }
 
