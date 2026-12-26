@@ -1,3 +1,8 @@
+## 2026-12-26 · v2026.12.26-security.3.1 · 容器可信代理
+
+- 更新 `docs/github-actions-baota-deployment.md`、`backend/.env.example`、`docker-compose.yml` 与本记录。新增可选 `TRUST_PROXY_CIDRS`，默认仅环回，显式扩展只匹配直连对端。限流归一化 IPv4 映射地址。无 API、数据库或网络结构变更。
+- `backend/tests/security-s3.contract.test.ts` 覆盖默认值、非法配置、网桥下微信登录、注册及两路定位的独立额度和转发头边界。生产网桥及宝塔主配置需另行核实。回退时恢复原版本并移除扩展配置、重建容器，网桥可能重新共用额度。
+
 ## 2026-12-26 · v2026.12.26-security.3 · 会话撤销、短信额度、响应头与 CSV
 
 - 更新 `docs/contract-sync.md` 与本记录。退出撤销当前会话，重置密码原子撤销全账号会话。新增 `20261226000100_sms_challenge`，每个手机号仅存最新挑战的带密钥摘要、版本和计数。相同密钥与数据库的实例共享额度。旧进程内验证码需重新申请。

@@ -130,12 +130,13 @@ import { registerBusinessPaymentRoutes } from './routes/v1/business-payments.js'
 import { registerMallRoutes } from './routes/v1/mall.js'
 import type { AppConfig } from './config.js'
 import { validateSecurityConfig } from './config/security.js'
+import { buildProxyTrust, normalizeIp } from './config/trusted-proxy.js'
 import { safeLoggerOptions } from './lib/safe-logger.js'
 
 export async function buildApp(config: AppConfig, options: { consentDraftDatabase?: string } = {}) {
   const allowedOrigins = validateSecurityConfig(config.nodeEnv, config.jwtSecret, config.corsAllowedOrigins.join(','))
   const app = Fastify({
-    trustProxy: (address, hop) => hop === 0 && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address),
+    trustProxy: buildProxyTrust(process.env.TRUST_PROXY_CIDRS),
     logger: {
       ...safeLoggerOptions,
       level: config.nodeEnv === 'development' ? 'info' : 'warn'
@@ -162,7 +163,7 @@ export async function buildApp(config: AppConfig, options: { consentDraftDatabas
         return `contract:${contractNamespace.trim()}`
       }
       const accountId = typeof request.user?.sub === 'string' ? request.user.sub : undefined
-      return accountId ? `account:${accountId}` : `ip:${request.ip}`
+      return accountId ? `account:${accountId}` : `ip:${normalizeIp(request.ip)}`
     },
     timeWindow: '1 minute',
     errorResponseBuilder: () => ({

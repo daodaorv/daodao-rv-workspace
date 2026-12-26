@@ -8,6 +8,7 @@ import { buildTestApp } from './helpers/test-app.js'
 import { hashPassword } from '../src/lib/auth.js'
 import { prisma } from '../src/lib/prisma.js'
 import { csvCell, csvEscape, quotedCsvRow } from '../src/lib/csv.js'
+import { buildProxyTrust } from '../src/config/trusted-proxy.js'
 
 it('只撤销当前会话及同账号指定的刷新会话', async () => {
   const app = await buildTestApp()
@@ -56,7 +57,44 @@ it('跨实例并发发码和消费只有一次成功，跨用途冷却，按北�
   } finally { vi.useRealTimers(); await a.close(); await b.close() }
 })
 
-it('各公开路由独立限流，仅直接环回代理传入的最近一跳可用于分桶', async () => {
+it('默认只信任环回，显式代理配置按地址族和首跳匹配', () => {
+  const local = buildProxyTrust()
+  for (const ip of ['127.0.0.1', '::1', '::ffff:127.0.0.1', '::ffff:7f00:1']) expect(local(ip, 0)).toBe(true)
+  for (const ip of ['127.0.0.2', '172.20.0.1', '::ffff:172.20.0.1', '203.0.113.1']) expect(local(ip, 0)).toBe(false)
+  const trust = buildProxyTrust('172.20.0.1, 192.0.2.4/30, 2001:db8::/126, ::ffff:198.51.100.8/127')
+  for (const ip of ['::ffff:ac14:1', '192.0.2.7', '2001:db8::3', '198.51.100.9']) {
+    expect(trust(ip, 0)).toBe(true)
+    expect(trust(ip, 1)).toBe(false)
+  }
+  for (const ip of ['172.20.0.2', '192.0.2.8', '2001:db8::4', '198.51.100.10']) expect(trust(ip, 0)).toBe(false)
+  for (const invalid of ['*', 'true', '0.0.0.0/0', '::/0', '::ffff:0.0.0.0/96', '::ffff:192.0.2.1/95', '::/129', '192.0.2.1/33', '127.1', 'host', 'fe80::1%eth0', '::1/', '::1/1/2', '::1,', '::1, *', ' ', '::1/1e2']) {
+    expect(() => buildProxyTrust(invalid), invalid).toThrow('TRUST_PROXY_CIDRS')
+  }
+})
+
+it('可信网桥按最右客户端独立计数，非可信直连忽略转发头', async () => {
+  vi.stubEnv('TRUST_PROXY_CIDRS', '172.20.0.1/32')
+  const app = await buildTestApp().finally(() => vi.unstubAllEnvs())
+  try {
+    for (const path of ['auth/wechat-login', 'auth/register', 'location/geocode', 'location/reverse-geocode']) {
+      const send = async (remoteAddress: string, ip: string) => (await app.inject({
+        method: path.startsWith('location/') ? 'GET' : 'POST', url: `/api/v1/${path}`,
+        remoteAddress, headers: { 'x-forwarded-for': ip }
+      })).statusCode
+      for (let i = 0; i < 10; i++) {
+        expect(await send('::ffff:172.20.0.1', `192.0.2.${i}, 198.51.100.1`), path).toBe(400)
+        expect(await send('172.20.0.1', `192.0.2.${i}, 198.51.100.2`), path).toBe(400)
+        expect(await send('203.0.113.1', `192.0.2.${i}`), path).toBe(400)
+      }
+      expect(await send('172.20.0.1', '::ffff:198.51.100.1'), path).toBe(429)
+      expect(await send('172.20.0.1', '198.51.100.2'), path).toBe(429)
+      expect(await send('172.20.0.1', '198.51.100.3'), path).toBe(400)
+      expect(await send('203.0.113.1', '198.51.100.3'), path).toBe(429)
+    }
+  } finally { await app.close() }
+})
+
+it('各公开路由独立限流，默认仅直接环回代理传入的最近一跳可用于分桶', async () => {
   const app = await buildTestApp()
   try {
     for (const path of ['auth/register', 'auth/reset-password', 'auth/payment-password/reset', 'auth/wechat-login', 'auth/alipay-login', 'logs/error', 'location/geocode', 'location/reverse-geocode', 'share/view']) {
