@@ -2,6 +2,12 @@ import { test, expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { withIsolatedDatabase } from './rental-fixture'
 
+test.beforeEach(async ({ page }) => {
+  await page.route('**/v1/auth/login', route => route.continue({
+    headers: { ...route.request().headers(), 'x-contract-test': 'pc-e2e-hosting-rental-distribution' }
+  }))
+})
+
 test('托管方案从创建批准到订单分账和结算总表', async ({ page }) => {
   test.setTimeout(120000)
   const planNo = '托管浏览器验收-' + randomUUID().slice(0, 8)

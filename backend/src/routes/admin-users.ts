@@ -1,3 +1,4 @@
+import { csvEscape } from '../lib/csv.js'
 import type { FastifyInstance } from 'fastify'
 import type { Contact, Prisma } from '@prisma/client'
 import { z } from 'zod'
@@ -401,12 +402,7 @@ async function toUserListItem(app: FastifyInstance, user: UserWithRelations) {
   }
 }
 
-function escapeCsvValue(value: unknown) {
-  const text = value === null || value === undefined ? '' : String(value)
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
-function buildUserExportCsv(rows: Array<Record<string, unknown>>) {
+export function buildUserExportCsv(rows: Array<Record<string, unknown>>) {
   const columns = [
     'id',
     'phone',
@@ -429,7 +425,7 @@ function buildUserExportCsv(rows: Array<Record<string, unknown>>) {
 
   return [
     columns.join(','),
-    ...rows.map((row) => columns.map((column) => escapeCsvValue(row[column])).join(','))
+    ...rows.map((row) => columns.map((column) => csvEscape(row[column])).join(','))
   ].join('\n')
 }
 

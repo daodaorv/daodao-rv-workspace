@@ -1,3 +1,4 @@
+import { csvEscape } from '../../lib/csv.js'
 import type { FastifyInstance } from 'fastify'
 import { customAlphabet } from "nanoid";
 import type { Prisma } from "@prisma/client";
@@ -90,12 +91,7 @@ function buildIncidentReconciliationWhere(
   }
 }
 
-function csvEscape(value: unknown) {
-  const text = String(value ?? '')
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
-function buildIncidentReconciliationCsv(rows: Array<Record<string, unknown>>) {
+export function buildIncidentReconciliationCsv(rows: Array<Record<string, unknown>>) {
   const headers = [
     'category',
     'recordId',

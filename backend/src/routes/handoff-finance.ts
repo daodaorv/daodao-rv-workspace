@@ -1,3 +1,4 @@
+import { quotedCsvRow } from '../lib/csv.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { Readable } from 'node:stream'
 import type { HandoffFinanceEntry } from '@prisma/client'
@@ -19,10 +20,7 @@ function visibleEntry(e: HandoffFinanceEntry, atStore:boolean) {
 }
 
 function csv(cells: (string|number|null)[]) {
-  return cells.map(value => {
-    const text = typeof value === 'string' && /^\s*[=+@-]/.test(value) ? "'" + value : String(value ?? '')
-    return '"' + text.replaceAll('"','""') + '"'
-  }).join(',') + '\r\n'
+  return quotedCsvRow(cells) + '\r\n'
 }
 
 export async function registerHandoffFinanceRoutes(app:FastifyInstance) {

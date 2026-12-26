@@ -1,3 +1,4 @@
+import { csvEscape } from '../lib/csv.js'
 import { mainlandMobilePattern } from '../lib/business-phone.js'
 import { registerContractTemplateRoutes } from './contract-template-management.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -253,12 +254,7 @@ function redactAuditPayload(value: unknown): Prisma.JsonValue | null {
   return String(value)
 }
 
-function csvEscape(value: unknown) {
-  const textValue = String(value ?? '')
-  return /[",\n\r]/.test(textValue) ? `"${textValue.replace(/"/g, '""')}"` : textValue
-}
-
-function buildAuditCsv(rows: Array<Record<string, unknown>>) {
+export function buildAuditCsv(rows: Array<Record<string, unknown>>) {
   const headers = [
     'id',
     'module',
