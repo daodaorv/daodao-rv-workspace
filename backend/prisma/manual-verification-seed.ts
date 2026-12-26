@@ -380,7 +380,7 @@ async function seedSystemSettings(prisma: PrismaClient, updatedById: string) {
       value: json({
         smsEnabled: true,
         smsProvider: `${TEST_MARK} SMS Gateway`,
-        smsApiEndpoint: 'https://example.com/test/sms/send',
+        smsApiEndpoint: 'https://dysmsapi.aliyuncs.com/',
         smsSignName: `${TEST_MARK} 叨叨房车`,
         smsCallbackUrl: 'https://example.com/test/sms/callback',
         smsTemplateOrderCreated: 'sms-template-order-created',

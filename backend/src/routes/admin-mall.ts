@@ -6,7 +6,7 @@ import { success } from '../lib/response.js'
 import { registerMallLeadActions } from '../services/mall-lead-service.js'
 import { registerMallAppointmentActions } from '../services/mall-appointment-actions.js'
 import { createHttpError } from './admin-helpers.js'
-import { persistMultipartUpload } from '../lib/upload-asset.js'
+import { persistMultipartUpload, proofMimeTypes } from '../lib/upload-asset.js'
 
 const listingTypes = ['new_stock', 'new_preorder', 'used'] as const
 const statuses = ['draft', 'pending_review', 'approved', 'published', 'reserved', 'sold', 'delivered', 'off_shelf'] as const
@@ -123,7 +123,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const mandate = await app.prisma.consignmentMandate.findUnique({ where: { id }, select: { id: true } })
     if (!mandate) throw createHttpError(404, '寄售委托不存在')
-    const uploaded = await persistMultipartUpload(app, request, `mall-consignment-authorization-${id}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: id, purpose: 'authorization', visibility: 'private' } })
+    const uploaded = await persistMultipartUpload(app, request, `mall-consignment-authorization-${id}`, { mediaOnly: false, allowedMimeTypes: proofMimeTypes, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: id, purpose: 'authorization', visibility: 'private' } })
     await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'consignment_mandate', ownerId: id, field: 'authorization', purpose: 'authorization', visibility: 'private' } })
     return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })

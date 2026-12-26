@@ -8,7 +8,6 @@ const api = vi.hoisted(() => ({ request: vi.fn(), upload: vi.fn() }))
 vi.mock('@/api/http', () => ({ request: api.request }))
 vi.mock('@/api/vehicles', () => ({
   uploadAdminBrandModelAsset: api.upload,
-  uploadAdminVehicleAsset: api.upload,
   createVehicleMediaUploadSession: vi.fn(async () => ({sessionId: 'test-session'})),
   uploadVehicleDraftMedia: api.upload
 }))

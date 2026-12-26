@@ -557,22 +557,25 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
 
 const mobilePem = z.object({ name: z.string().max(200).regex(/\.pem$/i), content: z.string().min(1).max(65536) })
 function registerSettingsRoutes(app: FastifyInstance, authorize: (request: FastifyRequest) => void | Promise<void>, mobile: boolean) {
-  app.get('/v1/system/settings', { preHandler: [app.authenticate] }, async (request) => {
+  app.get('/v1/system/settings', { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await authorize(request)
     const settings = await listSystemSettingPayloads(app.prisma)
-    for (const setting of settings) if (mobile || setting.category === 'wechat') Object.assign(setting.config, redactSystemSettingConfig(setting.category, setting.config as never))
+    for (const setting of settings) Object.assign(setting.config, redactSystemSettingConfig(setting.category, setting.config as never))
     return success({
       settings
     })
   })
 
-  if (!mobile) app.get('/v1/system/settings/map/client-config', { preHandler: [app.authenticate] }, async (request) => {
+  if (!mobile) app.get('/v1/system/settings/map/client-config', { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await authorize(request)
     const keys = await healthyMapKeys(app.prisma)
     return success({ keys: keys.map((row) => ({ id: row.id, key: row.key })) })
   })
 
-  app.get('/v1/system/settings/map/health', { preHandler: [app.authenticate] }, async (request) => {
+  app.get('/v1/system/settings/map/health', { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await authorize(request)
     const keys = await app.prisma.mapKey.findMany({ orderBy: { createdAt: 'asc' } })
     return success({ availableCount: keys.filter((row) => row.enabled && row.status === 'healthy').length,
@@ -580,14 +583,16 @@ function registerSettingsRoutes(app: FastifyInstance, authorize: (request: Fasti
         status: row.status, consecutiveFailures: row.consecutiveFailures, lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null, errorType: row.errorType })) })
   })
 
-  if (!mobile) app.post('/v1/system/settings/map/client-failure', { preHandler: [app.authenticate] }, async (request) => {
+  if (!mobile) app.post('/v1/system/settings/map/client-failure', { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await authorize(request)
     const body = z.object({ keyId: z.string().min(1), errorType: z.enum(['invalid', 'permission', 'rate_limit', 'network', 'upstream']) }).parse(request.body)
     await recordMapKeyFailure(app.prisma, body.keyId, body.errorType as MapErrorType)
     return success({ recorded: true })
   })
 
-  if (!mobile) app.post('/v1/system/settings/map/client-success', { preHandler: [app.authenticate] }, async (request) => {
+  if (!mobile) app.post('/v1/system/settings/map/client-success', { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await authorize(request)
     const body = z.object({ keyId: z.string().min(1) }).parse(request.body)
     await recordMapKeySuccess(app.prisma, body.keyId)
@@ -642,7 +647,8 @@ function registerSettingsRoutes(app: FastifyInstance, authorize: (request: Fasti
     })
   })
 
-  app.get('/v1/system/settings/:category', { preHandler: [app.authenticate] }, async (request) => {
+  app.get('/v1/system/settings/:category', { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await authorize(request)
     const { category: rawCategory } = request.params as { category: string }
     const category = rawCategory.trim()
@@ -652,11 +658,12 @@ function registerSettingsRoutes(app: FastifyInstance, authorize: (request: Fasti
     }
 
     const payload = await getSystemSettingPayload(app.prisma, category)
-    if (mobile || category === 'wechat') Object.assign(payload.config, redactSystemSettingConfig(category, payload.config as never))
+    Object.assign(payload.config, redactSystemSettingConfig(category, payload.config as never))
     return success(payload)
   })
 
-  app.post('/v1/system/settings/wechat/connection', { preHandler: [app.authenticate] }, async (request) => {
+  app.post('/v1/system/settings/wechat/connection', { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await authorize(request)
     const values: Record<string, string> = {}
     const files: Record<string, { fileName: string; content: Buffer }> = {}
@@ -751,14 +758,15 @@ function registerSettingsRoutes(app: FastifyInstance, authorize: (request: Fasti
         after: { enabled, appId, mchId, callbackOrigin: origin.origin, publicKeyId,
           merchantCert: config.merchantCert, merchantKey: config.merchantKey, wechatPublicKey: config.wechatPublicKey }
       })
-      return success({ ...config, appSecret: '[REDACTED]', apiV3Key: '[REDACTED]' })
+      return success(redactSystemSettingConfig('wechat', config))
     } catch (error) {
       if (!committed) for (const id of savedIds) await deleteWechatPem(id).catch(() => undefined)
       throw error
     }
   })
 
-  app.post('/v1/system/settings/wechat/connection/check', { preHandler: [app.authenticate] }, async (request) => {
+  app.post('/v1/system/settings/wechat/connection/check', { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await authorize(request)
     const checkedAt = new Date().toISOString()
     try {
@@ -770,7 +778,8 @@ function registerSettingsRoutes(app: FastifyInstance, authorize: (request: Fasti
     }
   })
 
-  app.post('/v1/system/settings/alipay/connection/check', { preHandler: [app.authenticate] }, async (request) => {
+  app.post('/v1/system/settings/alipay/connection/check', { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await authorize(request)
     try {
       return success(await checkAlipayConnection())
@@ -780,7 +789,8 @@ function registerSettingsRoutes(app: FastifyInstance, authorize: (request: Fasti
     }
   })
 
-  app.put('/v1/system/settings/:category', { preHandler: [app.authenticate] }, async (request) => {
+  app.put('/v1/system/settings/:category', { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await authorize(request)
     const { category: rawCategory } = request.params as { category: string }
     const category = rawCategory.trim()
@@ -790,9 +800,8 @@ function registerSettingsRoutes(app: FastifyInstance, authorize: (request: Fasti
     const body = updateSystemSettingSchema.parse(request.body)
 
     const before = await getSystemSettingPayload(app.prisma, category)
-    if (mobile && category !== 'map') {
-      for (const field of before.sensitiveFields) if (body.config[field] === '[REDACTED]') body.config[field] = (before.config as Record<string, unknown>)[field]
-      if (category === 'telematics' && body.config.apiBaseUrl !== (before.config as Record<string, unknown>).apiBaseUrl && (request.body as { config: Record<string, unknown> }).config.apiAccessSecret === '[REDACTED]') throw createHttpError(400, '更换接入地址时请重新填写接入密钥')
+    if (category === 'telematics' && body.config.apiBaseUrl !== (before.config as Record<string, unknown>).apiBaseUrl && body.config.apiAccessSecret === '[REDACTED]') {
+      throw createHttpError(400, '更换接入地址时请重新填写接入密钥')
     }
     const oldMapKeys = category === 'map' ? new Map((await app.prisma.mapKey.findMany()).map((row) => [row.id, { key: row.key, enabled: row.enabled }])) : null
     const after = await upsertSystemSetting(app.prisma, category, body.config, request.user.sub)
@@ -821,7 +830,7 @@ function registerSettingsRoutes(app: FastifyInstance, authorize: (request: Fasti
       } as unknown as Prisma.InputJsonValue
     })
 
-    return success(mobile ? { ...after, config: redactSystemSettingConfig(category, after.config) } : after)
+    return success({ ...after, config: redactSystemSettingConfig(category, after.config) })
   })
 
 }
@@ -867,7 +876,8 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
     })
     return success({ ...customDefinition(role), permissions })
   })
-  app.post('/v1/system/account-invitations', { preHandler: [app.authenticate] }, async (request) => {
+  app.post('/v1/system/account-invitations', { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await authorize(request, 'system.accounts.manage')
     const phone = (request.body as { phone?: unknown } | null)?.phone
     if (!invitationIdentity.shape.phone.safeParse(phone).success) throw createHttpError(400, '请输入11位有效手机号')
@@ -924,7 +934,8 @@ function registerSystemIdentityRoutes(app: FastifyInstance, authorize: (request:
     })
   })
 
-  app.post('/v1/system/accounts/:id/password-reset', { preHandler: [app.authenticate] }, async (request) => {
+  app.post('/v1/system/accounts/:id/password-reset', { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await authorize(request, 'system.accounts.manage')
     const { id } = request.params as { id: string }
     const body = resetAccountPasswordSchema.parse(request.body)

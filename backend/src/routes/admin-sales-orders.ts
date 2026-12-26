@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { success } from '../lib/response.js'
 import { createHttpError, ensurePlatformStaffPermission, getAdminDataScope } from './admin-helpers.js'
-import { persistMultipartUpload } from '../lib/upload-asset.js'
+import { persistMultipartUpload, proofMimeTypes } from '../lib/upload-asset.js'
 import { resolveActiveCommissionPlan } from '../services/commission-plan-service.js'
 import { calculateExcludedFeeSummary, type CommissionFeeItem } from '../services/commission-calculation.js'
 import { applyCommissionRefundAdjustment, settleOrderCommission } from '../services/commission-settlement-service.js'
@@ -408,7 +408,7 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
     const order = await app.prisma.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] }, select: { id: true, status: true, businessType: true } })
     if (!order) throw createHttpError(404, '销售交易订单不存在')
     if (!['used_vehicle_sale', 'consignment_sale'].includes(order.businessType) || !['paid', 'delivered'].includes(order.status)) throw createHttpError(409, '销售订单当前不允许上传过户凭证')
-    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${order.id}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: order.id, purpose: 'transfer-proof', visibility: 'private' } })
+    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${order.id}`, { mediaOnly: false, allowedMimeTypes: proofMimeTypes, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: order.id, purpose: 'transfer-proof', visibility: 'private' } })
     await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'sales_transaction_order', ownerId: order.id, field: 'transferEvidence', purpose: 'transfer-proof', visibility: 'private' } })
     return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })

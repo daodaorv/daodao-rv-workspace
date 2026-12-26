@@ -7,7 +7,7 @@ const mapSettingsSchema = z.object({
     name: z.string().trim().min(1).max(80),
     key: z.string().trim().min(1),
     enabled: z.boolean()
-  })).default([])
+  }).refine(item => item.id || item.key !== '[REDACTED]', '新增地图密钥不能为空')).default([])
 }).strict()
 
 const paymentSettingsSchema = z.object({
@@ -71,10 +71,14 @@ const ossSettingsSchema = z.object({
   pathPrefix: z.string().trim().max(120).default('')
 })
 
+export function isAliyunSmsEndpoint(value: string) {
+  return value === '' || /^https:\/\/dysmsapi(?:\.[a-z0-9-]+)?\.aliyuncs\.com\/?$/i.test(value)
+}
+
 const notificationSettingsSchema = z.object({
   smsEnabled: z.boolean().default(false),
   smsProvider: z.string().trim().max(80).default(''),
-  smsApiEndpoint: z.string().trim().max(200).default(''),
+  smsApiEndpoint: z.string().trim().max(200).refine(isAliyunSmsEndpoint, '请填写阿里云短信官方 HTTPS 地址').default(''),
   smsSignName: z.string().trim().max(80).default(''),
   smsCallbackUrl: z.string().trim().max(200).default(''),
   smsTemplateOrderCreated: z.string().trim().max(120).default(''),
@@ -264,7 +268,15 @@ export function normalizeSystemSettingConfig<C extends SystemSettingsCategory>(
   value: unknown
 ): SystemSettingsConfigMap[C] {
   const definition = getSystemSettingDefinition(category)
-  const parsed = definition.schema.safeParse(normalizeUnknownValue(isPlainRecord(value) ? value : {}))
+  const normalized = normalizeUnknownValue(isPlainRecord(value) ? value : {})
+  if (category === 'notification' && isPlainRecord(normalized)) {
+    // 历史地址失效时只隔离短信。空地址会使用默认网关，因此必须同时关闭发送。
+    if (!notificationSettingsSchema.shape.smsApiEndpoint.safeParse(normalized.smsApiEndpoint).success) {
+      normalized.smsEnabled = false
+      normalized.smsApiEndpoint = ''
+    }
+  }
+  const parsed = definition.schema.safeParse(normalized)
 
   if (parsed.success) {
     return parsed.data
@@ -382,12 +394,14 @@ export async function upsertSystemSetting<C extends SystemSettingsCategory>(
     })
     return getSystemSettingPayload(client, category)
   }
-  const normalizedConfig = normalizeSystemSettingConfig(category, config)
+  const normalizedConfig = category === 'notification'
+    ? notificationSettingsSchema.parse(config)
+    : normalizeSystemSettingConfig(category, config)
   const existing = await client.systemConfig.findUnique({ where: { category } })
   const sensitiveFields = getSystemSettingDefinition(category).sensitiveFields
   for (const field of sensitiveFields) {
-    if ((normalizedConfig as Record<string, unknown>)[field] === '[REDACTED]' && existing?.value && typeof existing.value === 'object') {
-      ;(normalizedConfig as Record<string, unknown>)[field] = (existing.value as Record<string, unknown>)[field] ?? ''
+    if ((normalizedConfig as Record<string, unknown>)[field] === '[REDACTED]') {
+      ;(normalizedConfig as Record<string, unknown>)[field] = (existing?.value as Record<string, unknown> | null)?.[field] ?? ''
     }
   }
 

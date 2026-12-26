@@ -27,7 +27,7 @@ async function api(path: string, options: any = {}) {
 }
 try {
   await page.goto('http://localhost:5174/login')
-  await page.getByPlaceholder('13900000000').fill('13900000000')
+  await page.getByPlaceholder('请输入手机号').fill('13900000000')
   await page.getByPlaceholder('请输入密码').fill('Passw0rd!')
   await page.getByRole('button', { name: '进入工作台' }).click()
   await expect(page.locator('.sidebar')).toBeVisible()

@@ -15,7 +15,7 @@ runInNewContext(compile(source('shared/ui/consent-panel.ts')), { exports: common
 const phoneA = '13900000000', phoneB = '13700000000'
 const entries = [
   ['移动管理端登录', 'mobile-admin/pages/login/index.vue', 'value => { phone.value = value }', 'submit'],
-  ['PC 管理端登录', 'admin-console/src/modules/auth/pages/LoginPage.vue', 'value => { form.phone = value }', 'handleSubmit'],
+  ['PC 管理端登录', 'admin-console/src/modules/auth/pages/LoginPage.vue', 'value => { form.phone = value; form.password = "合成密码" }', 'handleSubmit'],
   ['小程序登录', 'miniprogram/pages/auth/login.vue', 'value => { phoneForm.value.phone = value }', 'handleLogin'],
   ['小程序注册', 'miniprogram/pages/auth/register.vue', 'value => { formData.value.phone = value; formData.value.code = "123456" }', 'handleRegister'],
 ]

@@ -15,7 +15,7 @@
       <el-alert v-if="successMessage" type="success" :closable="false" :title="successMessage" />
       <el-form @submit.prevent="handleSubmit">
         <el-form-item label="手机号">
-          <el-input v-model="form.phone" placeholder="13900000000" />
+          <el-input v-model="form.phone" placeholder="请输入手机号" />
         </el-form-item>
         <el-form-item label="密码">
           <el-input v-model="form.password" type="password" placeholder="请输入密码" show-password />
@@ -48,18 +48,22 @@ const consentPanel = ref<InstanceType<typeof ConsentPanel> | null>(null)
 const consentAccount = () => authStore.profile?.id ?? ''
 
 const form = reactive({
-  phone: '13900000000',
-  password: 'Passw0rd!',
+  phone: '',
+  password: '',
 })
 const intent = createLoginConsentIntent(() => consentPanel.value)
 watch(() => form.phone, intent.clear, { flush: 'sync' })
 
 async function handleSubmit() {
   if (loading.value) return
-  const attempt = intent.capture()
-  loading.value = true
   errorMessage.value = ''
   successMessage.value = ''
+  if (!form.phone.trim() || !form.password) {
+    errorMessage.value = !form.phone.trim() ? '请输入手机号' : '请输入密码'
+    return
+  }
+  const attempt = intent.capture()
+  loading.value = true
 
   try {
     await authStore.login({

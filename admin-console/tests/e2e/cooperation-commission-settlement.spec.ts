@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 
 async function login(page: Page) {
   await page.goto('/login')
-  await page.getByPlaceholder('13900000000').fill('13900000000')
+  await page.getByPlaceholder('请输入手机号').fill('13900000000')
   await page.getByPlaceholder('请输入密码').fill('Passw0rd!')
   await page.getByRole('button', { name: '进入工作台' }).click()
   await expect(page.locator('.sidebar')).toBeVisible()

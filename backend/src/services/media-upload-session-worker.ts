@@ -21,8 +21,8 @@ export function startMediaUploadSessionCleanupWorker(app: FastifyInstance, inter
     try {
       const result = await runMediaUploadSessionCleanup(app)
       if (result.retryable > 0) app.log.warn({ count: result.retryable }, '媒体上传会话过期清理存在可重试失败，将在下一周期重试')
-    } catch (error) {
-      app.log.warn({ err: error }, '媒体上传会话过期清理未完成，将在下一周期重试')
+    } catch {
+      app.log.warn('媒体上传会话过期清理未完成，将在下一周期重试')
     } finally {
       busy = false
     }

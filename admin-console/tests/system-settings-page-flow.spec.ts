@@ -3,9 +3,91 @@ import { readFileSync } from 'node:fs'
 import {
   buildSystemSettingsSavePlan,
   buildSystemTestDataActionPlan,
+  configuredSecretHint,
   normalizeSystemSettingsPayload,
-  normalizeSystemTestDataActionResult
+  normalizeSystemTestDataActionResult,
+  REDACTED_SETTING,
+  validateWechatSecrets
 } from '@/modules/system/system-settings-page-logic'
+
+describe('redacted system settings', () => {
+  const defaults = normalizeSystemSettingsPayload({})
+  const save = (category: string, config: unknown, savedTelematicsApiBaseUrl?: string) =>
+    buildSystemSettingsSavePlan({ savingCategory: '', category, config, reason: '更新配置', savedTelematicsApiBaseUrl })
+
+  it.each([
+    ['payment', 'bankAccountNo', { bankName: '测试银行' }],
+    ['alipay', 'merchantPrivateKey', { alipayPublicKey: '测试公钥' }],
+    ['contract', 'appSecret', { provider: '测试平台' }],
+    ['oss', 'accessKeySecret', { accessKeyId: '测试标识' }],
+    ['telematics', 'apiAccessKey', { provider: '测试平台' }],
+    ['telematics', 'apiAccessSecret', { provider: '测试平台' }],
+    ['telematics', 'eventCallbackSecret', { provider: '测试平台' }],
+  ] as const)('preserves the complete %s payload when %s is kept, replaced or cleared', (category, field, ordinary) => {
+    const initial = { ...defaults[category].config, [field]: REDACTED_SETTING }
+    const loaded = normalizeSystemSettingsPayload({ settings: [{ category, config: initial }] })[category].config
+    expect(loaded).toEqual(initial)
+    expect(configuredSecretHint(REDACTED_SETTING)).toContain('清空输入后保存会移除原值')
+    for (const value of [REDACTED_SETTING, 'new-value', '']) {
+      const config = { ...loaded, ...ordinary, [field]: value }
+      expect(save(category, config)).toEqual({ status: 'ready', payload: { category, config, reason: '更新配置' } })
+    }
+  })
+
+  it('requires a new telematics secret when changing the endpoint and preserves other secrets', () => {
+    const oldUrl = 'https://old.example.test'
+    const config = {
+      ...defaults.telematics.config, apiBaseUrl: 'https://new.example.test',
+      apiAccessKey: REDACTED_SETTING, apiAccessSecret: REDACTED_SETTING, eventCallbackSecret: REDACTED_SETTING,
+    }
+    expect(save('telematics', config, oldUrl)).toMatchObject({
+      status: 'invalid', reason: 'invalid_config', message: '更换接入地址时请重新填写接入密钥',
+    })
+    expect(save('telematics', config, config.apiBaseUrl)).toMatchObject({ status: 'ready', payload: { config } })
+    const updated = { ...config, apiAccessSecret: 'new-secret' }
+    expect(save('telematics', updated, oldUrl)).toMatchObject({ status: 'ready', payload: { config: updated } })
+  })
+
+  it('retains redacted map keys by ID, rejects invalid additions and permits deleting the last key', () => {
+    const existing = { id: 'old-id', name: '原有密钥', key: REDACTED_SETTING, enabled: true }
+    const addition = { name: '新增密钥', key: 'new-key', enabled: true }
+    const config = { keys: [existing, addition] }
+    expect(save('map', config)).toMatchObject({ status: 'ready', payload: { config } })
+    expect(save('map', { keys: [{ ...existing, key: 'replacement' }] })).toMatchObject({ status: 'ready' })
+    for (const key of ['', REDACTED_SETTING]) {
+      expect(save('map', { keys: [{ ...addition, key }] })).toMatchObject({ status: 'invalid', reason: 'invalid_config' })
+    }
+    expect(save('map', { keys: [{ ...existing, key: '' }] })).toMatchObject({ status: 'invalid' })
+    expect(save('map', { keys: [] })).toMatchObject({ status: 'ready', payload: { config: { keys: [] } } })
+  })
+
+  it('only allows WeChat connection saves with valid new or redacted secrets', () => {
+    expect(save('wechat', defaults.wechat.config)).toMatchObject({ status: 'invalid', reason: 'invalid_config' })
+    expect(validateWechatSecrets(REDACTED_SETTING, REDACTED_SETTING)).toBe('')
+    expect(validateWechatSecrets('replacement', 'a'.repeat(32))).toBe('')
+    expect(validateWechatSecrets('', REDACTED_SETTING)).toBe('请填写小程序 AppSecret')
+    expect(validateWechatSecrets(REDACTED_SETTING, '')).toContain('32 位')
+    expect(validateWechatSecrets(REDACTED_SETTING, 'short')).toContain('32 位')
+  })
+
+  it.each(['', '  ', 'https://dysmsapi.aliyuncs.com', '  HTTPS://DYSMSAPI.CN-HANGZHOU.ALIYUNCS.COM/  '])(
+    'accepts and trims the SMS endpoint %j', (smsApiEndpoint) => {
+      expect(save('notification', { smsApiEndpoint })).toMatchObject({
+        status: 'ready', payload: { config: { smsApiEndpoint: smsApiEndpoint.trim() } },
+      })
+    },
+  )
+
+  it.each([
+    'http://dysmsapi.aliyuncs.com', 'https://dysmsapi.aliyuncs.com:443',
+    'https://dysmsapi.aliyuncs.com/send', 'https://dysmsapi.aliyuncs.com//',
+    'https://dysmsapi.aliyuncs.com?', 'https://dysmsapi.aliyuncs.com#',
+    'https://user@dysmsapi.aliyuncs.com', 'https://dysmsapi.aliyuncs.com.example.test',
+    `https://dysmsapi.${'a'.repeat(200)}.aliyuncs.com`,
+  ])('rejects the nonconforming SMS endpoint %j', (smsApiEndpoint) => {
+    expect(save('notification', { smsApiEndpoint })).toMatchObject({ status: 'invalid', reason: 'invalid_config' })
+  })
+})
 
 describe('system settings page flow', () => {
   it('keeps map key change reason inside the key action dialog', () => {
@@ -204,7 +286,7 @@ describe('system settings page flow', () => {
         config: {
           smsEnabled: true,
           smsProvider: ' prod_sms ',
-          smsApiEndpoint: ' https://sms.daodao.example/send ',
+          smsApiEndpoint: ' https://dysmsapi.aliyuncs.com ',
           smsSignName: ' 叨叨房车 ',
           smsCallbackUrl: ' https://api.daodao.example/sms/callback ',
           ...Object.fromEntries(Object.entries(smsTemplates).map(([field, value]) => [field, ` ${value} `])),
@@ -224,7 +306,7 @@ describe('system settings page flow', () => {
     expect(normalized.notification.config).toMatchObject({
       smsEnabled: true,
       smsProvider: 'prod_sms',
-      smsApiEndpoint: 'https://sms.daodao.example/send',
+      smsApiEndpoint: 'https://dysmsapi.aliyuncs.com',
       smsSignName: '叨叨房车',
       smsCallbackUrl: 'https://api.daodao.example/sms/callback',
       ...smsTemplates,

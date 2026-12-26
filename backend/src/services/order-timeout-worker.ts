@@ -203,7 +203,7 @@ export function startOrderTimeoutWorker(app: FastifyInstance) {
       if (running.has(name)) continue
       running.add(name)
       void run(app.prisma)
-        .catch(err => app.log.warn({ err, job: name }, '租赁定时任务执行失败，将在下一周期重试'))
+        .catch(() => app.log.warn({ job: name }, '租赁定时任务执行失败，将在下一周期重试'))
         .finally(() => running.delete(name))
     }
   }, 60000)

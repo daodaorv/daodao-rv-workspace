@@ -9,7 +9,7 @@ import { verifyChannelCallbackPayload } from "../../services/channel-callback-se
 import { processVendorPaymentCallback } from "../../services/vendor-payment-callback-service.js";
 import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from ".././admin-helpers.js";
 import { createAdminAuditLog } from ".././admin-system.js";
-import { persistMultipartUpload } from '../../lib/upload-asset.js'
+import { persistMultipartUpload, proofMimeTypes } from '../../lib/upload-asset.js'
 import { productionChannelCallbackFields, incidentVendorSettlementInclude, normalizeJsonArray, toOperationRecordPayload, toOrderSummary, toVehicleSummary, toStoreSummary, buildLatestChannelCallbackMap, findIncidentExpenseOrThrow, parseOptionalDate, yuanToCents, normalizeStringArray, toProductionCallbackPayload, createRouteError, bindAftersalePrivateAssets } from './shared.js'
 
 const vendorSettlementNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
@@ -309,7 +309,7 @@ export function registerAftersalePostV1OrdersIncidentsExpensesByIdVendorSettleme
     if (!settlement) throw createHttpError(404, '找不到该供应商结算单')
     const query = z.object({ purpose: z.enum(['settlement', 'transfer-proof', 'attachment']).default('settlement') }).parse(request.query)
     return success(await persistMultipartUpload(app, request, `aftersale-vendor-settlement-${id}`, {
-      mediaOnly: false,
+      mediaOnly: false, allowedMimeTypes: proofMimeTypes,
       maxBytes: 20 * 1024 * 1024,
       mediaDescriptor: { domain: 'aftersale', entityId: id, purpose: query.purpose, visibility: 'private' }
     }))

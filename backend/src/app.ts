@@ -180,10 +180,23 @@ export async function buildApp(config: AppConfig, options: { consentDraftDatabas
       fileSize: 10 * 1024 * 1024
     }
   })
+  app.addHook('onSend', async (_request, reply, payload) => {
+    const type = String(reply.getHeader('content-type') ?? '').split(';')[0].toLowerCase()
+    if (Buffer.isBuffer(payload) || (payload && typeof payload === 'object' && 'pipe' in payload)) {
+      if (String(reply.getHeader('cache-control')).includes('private') && !['image/jpeg', 'image/png', 'image/webp'].includes(type) && !reply.hasHeader('content-disposition')) {
+        reply.header('Content-Disposition', 'attachment')
+      }
+    }
+    return payload
+  })
   await app.register(fastifyStatic, {
     root: path.resolve(config.uploadBaseDir),
     prefix: '/uploads/',
     allowedPath: isPublicUploadPath,
+    setHeaders(reply) {
+      reply.header('X-Content-Type-Options', 'nosniff')
+      reply.header('Content-Security-Policy', 'sandbox')
+    },
     decorateReply: false
   })
   await app.register(prismaPlugin)

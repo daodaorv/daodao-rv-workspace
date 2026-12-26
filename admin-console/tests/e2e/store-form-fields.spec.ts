@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('门店新增与编辑使用时间范围和可自定义勾选标签', async ({ page }) => {
   await page.goto('/login')
-  await page.getByPlaceholder('13900000000').fill('13900000000')
+  await page.getByPlaceholder('请输入手机号').fill('13900000000')
   await page.getByPlaceholder('请输入密码').fill('Passw0rd!')
   await page.getByRole('button', { name: '进入工作台' }).click()
   await expect(page).toHaveURL(/\/$/)

@@ -618,8 +618,8 @@ export async function registerHostingRoutes(app: FastifyInstance) {
         try {
           const storage = await createOssAssetMover(app.prisma)
           await processMediaPromotionJob(app.prisma, storage, job.id)
-        } catch (error) {
-          app.log.warn({ err: error, jobId: job.id }, '托管媒体晋升未即时完成，将由持久化任务重试')
+        } catch {
+          app.log.warn({ jobId: job.id }, '托管媒体晋升未即时完成，将由持久化任务重试')
         }
       }
 
