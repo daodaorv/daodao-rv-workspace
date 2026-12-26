@@ -166,7 +166,7 @@ const exportAuditLogsQuerySchema = listAuditLogsQuerySchema.extend({
 })
 
 const updateSystemSettingSchema = z.object({
-  config: z.record(z.unknown()),
+  config: z.record(z.string(), z.unknown()),
   reason: z.string().trim().min(1).max(200)
 })
 
@@ -664,7 +664,7 @@ function registerSettingsRoutes(app: FastifyInstance, authorize: (request: Fasti
     const values: Record<string, string> = {}
     const files: Record<string, { fileName: string; content: Buffer }> = {}
     if (mobile) {
-      const body = z.object({ fields: z.record(z.string().max(400)), files: z.object({
+      const body = z.object({ fields: z.record(z.string(), z.string().max(400)), files: z.object({
         merchantCert: mobilePem.optional(), merchantKey: mobilePem.optional(), wechatPublicKey: mobilePem.optional()
       }).strict() }).strict().parse(request.body)
       Object.assign(values, body.fields)

@@ -176,7 +176,7 @@ const completionResultSchema = z.object({
   mileage: z.coerce.number().int().min(0).optional(),
   costCents: z.coerce.number().int().min(0).default(0),
   checklist: z.array(completionChecklistItemSchema).default([]),
-  metrics: z.record(z.unknown()).default({}),
+  metrics: z.record(z.string(), z.unknown()).default({}),
   assetIds: z.array(assetIdSchema).default([]),
   issueReports: z.array(completionIssueSchema).default([])
 }).strict()

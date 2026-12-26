@@ -13,7 +13,7 @@ const clientErrorLogSchema = z.object({
   timestamp: z.string().datetime(),
   stack: z.string().max(4000).optional(),
   pagePath: z.string().trim().max(200).optional(),
-  routeParams: z.record(z.unknown()).optional()
+  routeParams: z.record(z.string(), z.unknown()).optional()
 })
 
 async function getOptionalAccountId(request: FastifyRequest) {

@@ -100,7 +100,7 @@ export async function registerMallRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/mall/viewing-appointments', { preHandler: [app.authenticate] }, async request => {
-    const parsed = z.object({ listingId: z.string().trim().min(1), slotId: z.string().trim().min(1), idempotencyKey: z.string().trim().min(8).max(100), leadId: z.string().trim().min(1).optional(), storeId: z.string().trim().min(1).optional(), contact: z.record(z.unknown()) }).strict().safeParse(request.body)
+    const parsed = z.object({ listingId: z.string().trim().min(1), slotId: z.string().trim().min(1), idempotencyKey: z.string().trim().min(8).max(100), leadId: z.string().trim().min(1).optional(), storeId: z.string().trim().min(1).optional(), contact: z.record(z.string(), z.unknown()) }).strict().safeParse(request.body)
     if (!parsed.success) throw createHttpError(400, '预约资料不完整，请刷新页面后重试')
     const body = parsed.data
     const requestDigest = mallRequestDigest({ listingId: body.listingId, slotId: body.slotId, leadId: body.leadId ?? null, storeId: body.storeId ?? null, contact: body.contact })
@@ -147,7 +147,7 @@ export async function registerMallRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/mall/sell-applications', { preHandler: [app.authenticate] }, async request => {
-    const body = z.object({ vehicleId: z.string().trim().min(1).optional(), brandModelText: z.string().trim().max(200).optional(), contact: z.record(z.unknown()), vehicleInfo: z.record(z.unknown()), storeId: z.string().trim().min(1).optional() }).strict().parse(request.body)
+    const body = z.object({ vehicleId: z.string().trim().min(1).optional(), brandModelText: z.string().trim().max(200).optional(), contact: z.record(z.string(), z.unknown()), vehicleInfo: z.record(z.string(), z.unknown()), storeId: z.string().trim().min(1).optional() }).strict().parse(request.body)
     if (!body.vehicleId && !body.brandModelText) throw createHttpError(400, '请填写车辆或品牌型号资料')
     const application = await app.prisma.$transaction(async tx => {
       if (body.storeId && !await tx.store.findUnique({ where: { id: body.storeId }, select: { id: true } })) throw createHttpError(400, '意向门店不存在')

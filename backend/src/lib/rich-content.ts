@@ -1,7 +1,8 @@
+import { originalUrlSchema } from './original-url.js'
 import sanitizeHtml from 'sanitize-html'
 import { z } from 'zod'
 
-const assetSchema = z.object({ assetId: z.string().min(1), url: z.string().url(), version: z.string(), hash: z.string() }).strict()
+const assetSchema = z.object({ assetId: z.string().min(1), url: originalUrlSchema, version: z.string(), hash: z.string() }).strict()
 const nodeSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }).strict(),
   z.object({ type: z.enum(['paragraph', 'heading', 'blockquote', 'list']), html: z.string() }).strict(),

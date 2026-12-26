@@ -157,7 +157,7 @@ const incidentClaimCallbackSchema = z.object({
   claimStatus: z.enum(['submitted', 'approved', 'rejected', 'settled']),
   approvedClaimAmount: z.coerce.number().min(0),
   remark: z.string().trim().max(300).optional(),
-  callbackPayload: z.record(z.unknown()).optional()
+  callbackPayload: z.record(z.string(), z.unknown()).optional()
 })
 
 const productionIncidentClaimCallbackSchema = incidentClaimCallbackSchema.extend(productionChannelCallbackFields)
