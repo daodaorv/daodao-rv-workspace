@@ -240,6 +240,57 @@ describe('微信员工车辆档案', () => {
       await prisma.adminAuditLog.deleteMany({ where: { actorId: staffId, targetId: id, action: 'vehicles.profile.update' } })
     }
   })
+  it('员工按详情接口原值保存旧排版时不误报冲突，新正文仍执行清洗', async () => {
+    const id = prefix + '-a'
+    const original = (await get('/' + id)).json().data.richContent
+    const legacy = { ...original, nodes: [{ type: 'paragraph', html: '<p class="old">原说明</p>' }] }
+    try {
+      await prisma.vehicle.update({ where: { id }, data: { richContent: legacy } })
+      const previous = (await get('/' + id)).json().data.richContent
+      expect(previous).toEqual(legacy)
+      const richContent = { ...previous, nodes: [{ type: 'paragraph', html: '<p class="note">新说明</p>' }] }
+      const response = await app.inject({ method: 'PATCH', url: root + '/' + id + '/description',
+        headers: { authorization: 'Bearer ' + staffToken }, payload: { previous, richContent } })
+      expect(response.statusCode, response.body).toBe(200)
+      expect((await get('/' + id)).json().data.richContent.nodes).toEqual([{ type: 'paragraph', html: '<p>新说明</p>' }])
+    } finally {
+      await prisma.vehicle.update({ where: { id }, data: { richContent: original } })
+      await prisma.adminAuditLog.deleteMany({ where: { actorId: staffId, targetId: id, action: 'vehicles.profile.update' } })
+    }
+  })
+  it('仅清洗会移除的排版属性发生变化也应拒绝旧原值，且不写审计', async () => {
+    const id = prefix + '-a'
+    const original = (await get('/' + id)).json().data.richContent
+    const legacy = (name: string) => ({ ...original, nodes: [{ type: 'paragraph', html: '<p class="' + name + '">说明</p>' }] })
+    try {
+      await prisma.vehicle.update({ where: { id }, data: { richContent: legacy('first') } })
+      const previous = (await get('/' + id)).json().data.richContent
+      await prisma.vehicle.update({ where: { id }, data: { richContent: legacy('second') } })
+      const response = await app.inject({ method: 'PATCH', url: root + '/' + id + '/description',
+        headers: { authorization: 'Bearer ' + staffToken }, payload: { previous, richContent: original } })
+      expect(response.statusCode).toBe(409)
+      expect((await get('/' + id)).json().data.richContent).toEqual(legacy('second'))
+      expect(await prisma.adminAuditLog.count({ where: { actorId: staffId, targetId: id, action: 'vehicles.profile.update' } })).toBe(0)
+    } finally {
+      await prisma.vehicle.update({ where: { id }, data: { richContent: original } })
+      await prisma.adminAuditLog.deleteMany({ where: { actorId: staffId, targetId: id, action: 'vehicles.profile.update' } })
+    }
+  })
+  it('同一详情原值并发保存只能成功一次，冲突请求不得覆盖正文或新增审计', async () => {
+    const id = prefix + '-a'
+    const previous = (await get('/' + id)).json().data.richContent
+    const versions = ['第一版', '第二版'].map(text => ({ ...previous, nodes: [{ type: 'text', text }] }))
+    try {
+      const results = await Promise.all(versions.map(richContent => app.inject({ method: 'PATCH', url: root + '/' + id + '/description',
+        headers: { authorization: 'Bearer ' + staffToken }, payload: { previous, richContent } })))
+      expect(results.map(r => r.statusCode).sort()).toEqual([200, 409])
+      expect((await get('/' + id)).json().data.richContent).toEqual(versions[results.findIndex(r => r.statusCode === 200)])
+      expect(await prisma.adminAuditLog.count({ where: { actorId: staffId, targetId: id, action: 'vehicles.profile.update' } })).toBe(1)
+    } finally {
+      await prisma.vehicle.update({ where: { id }, data: { richContent: previous } })
+      await prisma.adminAuditLog.deleteMany({ where: { actorId: staffId, targetId: id, action: 'vehicles.profile.update' } })
+    }
+  })
   it('车辆详情图文同店保存，旧版和失效草稿不能覆盖现有内容', async () => {
     const token = staffToken
     const id = `${prefix}-a`

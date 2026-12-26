@@ -523,7 +523,9 @@ describe('share and invite contract', () => {
         sort: 0
       }
     })
-    const bindResponse = await bindInvite(communityAuthorToken, generatedInviteCode)
+    const attempts = await Promise.all([bindInvite(communityAuthorToken, generatedInviteCode), bindInvite(communityAuthorToken, generatedInviteCode)])
+    expect(attempts.map(r => r.statusCode).sort()).toEqual([200, 400])
+    const bindResponse = attempts.find(r => r.statusCode === 200)!
 
     expect(bindResponse.statusCode).toBe(200)
     expect(bindResponse.json()).toMatchObject({

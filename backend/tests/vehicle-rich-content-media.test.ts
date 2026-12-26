@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { emptyRichContent } from '../src/lib/rich-content.js'
+import { emptyRichContent, normalizeRichContent, parseRichContent } from '../src/lib/rich-content.js'
 
 const mocks = vi.hoisted(() => ({ createOssAssetMover: vi.fn() }))
 vi.mock('../src/services/media-asset-service.js', async (importOriginal) => {
@@ -77,6 +77,20 @@ function fixture() {
 beforeEach(() => mocks.createOssAssetMover.mockReset())
 
 describe('车辆详情保存与媒体晋升', () => {
+  it('保存结构化车辆图文和视频后可按正式地址重新打开', async () => {
+    const f = fixture()
+    const doc = parseRichContent({ ...f.input.richContent, nodes: [
+      { type: 'paragraph', html: '<p><strong>保留排版</strong></p>' },
+      { type: 'image', assetId: 'asset-image', alt: '车内' },
+      { type: 'video', assetId: 'asset-video' }
+    ] })
+    const saved = await media.saveVehicleRichContentMedia({ ...f.input, richContent: doc })
+    const reopened = normalizeRichContent(saved.richContent)
+    expect(reopened.nodes).toEqual(doc.nodes)
+    expect(reopened.assets.map(asset => asset.assetId)).toEqual(['asset-image', 'asset-video'])
+    expect(reopened.assets.every(asset => asset.url.includes('/public/') && !asset.url.includes('/draft/'))).toBe(true)
+  })
+
   it('archives article drafts under the title supplied at save, with shared image and video directory', async () => {
     const f = fixture()
     for (const session of f.state().sessions) session.domain = 'help'

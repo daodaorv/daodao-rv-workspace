@@ -43,6 +43,24 @@ it('按门店读取企业子单并串行汇总同一主单的并发履约', asyn
     await switchStore(pickup.id)
     const get = (path: string, bearer = token) => app.inject({ method: 'GET', url: path, headers: { authorization: `Bearer ${bearer}` } })
     const fulfill = () => app.inject({ method: 'POST', url: `/api/ops/v1/enterprise-sub-orders/${first.id}/fulfill`, headers: { authorization: `Bearer ${token}` } })
+    const setRole = async (code: string) => db.account.update({
+      where: { id: staff.id }, data: { roles: code ? [{ id: 3, code, type: 'admin', name: code }] : [] }
+    })
+    for (const code of ['', 'store_operator', 'store_customer_service', 'service_cleaning_executor', 'store_finance']) {
+      await setRole(code)
+      expect((await get(url)).statusCode).toBe(403)
+      expect((await get(url + '/' + master.id)).statusCode).toBe(403)
+      expect((await fulfill()).statusCode).toBe(403)
+    }
+    for (const action of ['view', 'update']) {
+      const code = action + tag
+      await db.adminRolePermission.create({ data: { roleCode: code, roleType: 'admin', roleName: code, permissions: ['ops.fulfillment.' + action] } })
+      await setRole(code)
+      expect((await get(url)).statusCode).toBe(action === 'view' ? 200 : 403)
+      expect((await get(url + '/' + master.id)).statusCode).toBe(action === 'view' ? 200 : 403)
+      expect((await fulfill()).statusCode).toBe(action === 'view' ? 403 : 404)
+    }
+    await setRole('mobile_admin')
     expect((await fulfill()).statusCode).toBe(404)
     const customerToken = await login('13800000000')
     expect((await get(url, customerToken)).statusCode).toBe(403)
@@ -55,11 +73,36 @@ it('按门店读取企业子单并串行汇总同一主单的并发履约', asyn
     expect((await get(`${url}/${master.id}`)).json().data.subOrders).toEqual(listedMaster.subOrders)
     expect((await get(`${url}?pageSize=51`)).statusCode).toBe(400)
     await switchStore(dropoff.id)
+    const checkFlags = async (firstAllowed: boolean, secondAllowed: boolean) => {
+      const list = await get(url + '?pageSize=50')
+      const detail = await get(url + '/' + master.id)
+      expect(list.statusCode).toBe(200)
+      expect(detail.statusCode).toBe(200)
+      const current = list.json().data.items.find((item: { id: string }) => item.id === master.id)
+      expect(current.subOrders).toEqual(detail.json().data.subOrders)
+      expect(current.subOrders).toHaveLength(2)
+      expect(current.subOrders).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: first.id, canFulfill: firstAllowed }),
+        expect.objectContaining({ id: second.id, canFulfill: secondAllowed })
+      ]))
+    }
+    await setRole('view' + tag)
+    await checkFlags(false, false)
+    expect((await fulfill()).statusCode).toBe(403)
+    await setRole('mobile_admin')
+    await checkFlags(true, true)
     const returnView = (await get(`${url}/${master.id}`)).json().data
     expect(returnView.subOrders).toHaveLength(2)
     expect(returnView.subOrders.every((sub: { canFulfill: boolean }) => sub.canFulfill)).toBe(true)
+    await setRole('update' + tag)
+    expect((await get(url)).statusCode).toBe(403)
+    expect((await get(url + '/' + master.id)).statusCode).toBe(403)
     expect((await fulfill()).statusCode).toBe(200)
+    await setRole('mobile_admin')
+    await checkFlags(false, true)
     await switchStore(unrelated.id)
+    const unrelatedList = await get(url + '?pageSize=50&storeId=' + dropoff.id)
+    expect(unrelatedList.json().data.items.some((item: { id: string }) => item.id === master.id)).toBe(false)
     expect((await fulfill()).statusCode).toBe(404)
     expect((await get(`${url}/${master.id}`)).statusCode).toBe(404)
     await db.staffStoreBinding.delete({ where: { accountId_storeId: { accountId: staff.id, storeId: unrelated.id } } })
@@ -83,6 +126,7 @@ it('按门店读取企业子单并串行汇总同一主单的并发履约', asyn
     await db.enterpriseMasterOrder.deleteMany({ where: { masterOrderNo: tag } })
     await db.order.deleteMany({ where: { orderNo: tag } })
     await db.enterpriseBookingRequest.deleteMany({ where: { requestNo: tag } })
+    await db.adminRolePermission.deleteMany({ where: { roleCode: { in: ['view' + tag, 'update' + tag] } } })
     await db.account.deleteMany({ where: { id: tag } })
     await app.close()
   }
