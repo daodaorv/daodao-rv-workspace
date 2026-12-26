@@ -268,7 +268,15 @@ export function normalizeSystemSettingConfig<C extends SystemSettingsCategory>(
   value: unknown
 ): SystemSettingsConfigMap[C] {
   const definition = getSystemSettingDefinition(category)
-  const parsed = definition.schema.safeParse(normalizeUnknownValue(isPlainRecord(value) ? value : {}))
+  const normalized = normalizeUnknownValue(isPlainRecord(value) ? value : {})
+  if (category === 'notification' && isPlainRecord(normalized)) {
+    // 历史地址失效时只隔离短信。空地址会使用默认网关，因此必须同时关闭发送。
+    if (!notificationSettingsSchema.shape.smsApiEndpoint.safeParse(normalized.smsApiEndpoint).success) {
+      normalized.smsEnabled = false
+      normalized.smsApiEndpoint = ''
+    }
+  }
+  const parsed = definition.schema.safeParse(normalized)
 
   if (parsed.success) {
     return parsed.data

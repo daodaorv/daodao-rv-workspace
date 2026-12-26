@@ -942,6 +942,36 @@ describe('admin system rbac audit contract', () => {
     expect(JSON.stringify(auditResponse.json())).not.toContain('callback-secret')
   })
 
+  it('preserves other notification channels when an administrator edits a legacy configuration', async () => {
+    const url = '/api/admin/v1/system/settings/notification'
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const where = { category: 'notification' }
+    const prior = await prisma.systemConfig.findUnique({ where })
+    const value = {
+      smsEnabled: true, smsApiEndpoint: 'https://example.com/test/sms/send', smsSignName: '测试', smsTemplateOrderCreated: 'order',
+      wechatSubscribeEnabled: true, wechatSubscribeAppId: 'wx-legacy', wechatSubscribeTemplateOrderStatus: 'status',
+      customerServiceEnabled: true, customerServiceAccountId: 'old', customerServiceWebhookUrl: 'https://example.com/customer'
+    }
+    try {
+      const original = await prisma.systemConfig.upsert({ where, create: { ...where, value }, update: { value } })
+      const read = await app.inject({ url, headers })
+      expect(read.statusCode).toBe(200)
+      const config = read.json().data.config
+      expect(config).toMatchObject({ ...value, smsApiEndpoint: '', smsEnabled: false })
+      const save = (config: Record<string, unknown>) => app.inject({ method: 'PUT', url, headers, payload: { config, reason: '更新客服账号' } })
+      expect((await save(value)).statusCode).toBe(400)
+      expect(await prisma.systemConfig.findUnique({ where })).toEqual(original)
+      const updated = { ...config, customerServiceAccountId: 'new' }
+      const saved = await save(updated)
+      expect(saved.statusCode).toBe(200)
+      expect(saved.json().data.config).toEqual(updated)
+      expect((await prisma.systemConfig.findUniqueOrThrow({ where })).value).toEqual(updated)
+    } finally {
+      if (prior) await prisma.systemConfig.update({ where, data: { value: prior.value as Prisma.InputJsonValue, updatedById: prior.updatedById, updatedAt: prior.updatedAt } })
+      else await prisma.systemConfig.deleteMany({ where })
+    }
+  })
+
   it('rejects unapproved SMS endpoints before saving settings', async () => {
     for (const smsApiEndpoint of ['https://127.0.0.1', 'https://169.254.169.254', 'https://example.org', 'http://dysmsapi.aliyuncs.com']) {
       const response = await app.inject({ method: 'PUT', url: '/api/admin/v1/system/settings/notification', headers: { authorization: 'Bearer ' + adminToken }, payload: { config: { smsApiEndpoint }, reason: '短信地址校验' } })
