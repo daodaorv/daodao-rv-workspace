@@ -121,10 +121,9 @@ export async function rotateSession(app: FastifyInstance, refreshToken: string, 
   })
 }
 
-export async function revokeSession(refreshToken: string) {
-  const refreshTokenHash = hashRefreshToken(refreshToken)
+export async function revokeSession(accountId: string, sessionId: string, tokens: string[]) {
   await prisma.session.updateMany({
-    where: { refreshTokenHash, revokedAt: null },
+    where: { accountId, revokedAt: null, OR: [{ id: sessionId }, ...tokens.map(token => ({ refreshTokenHash: hashRefreshToken(token) }))] },
     data: { revokedAt: new Date() }
   })
 }

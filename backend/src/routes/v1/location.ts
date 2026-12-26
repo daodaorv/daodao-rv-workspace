@@ -20,7 +20,7 @@ async function geocodeRequest(key: string, params: Record<string, string>) {
 }
 
 export async function registerLocationRoutes(app: FastifyInstance) {
-  app.get('/v1/location/reverse-geocode', async (request, reply) => {
+  app.get('/v1/location/reverse-geocode', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     const query = reverseQuery.parse(request.query)
     try {
       const payload = await tryTencentMapKeys(app.prisma, (key) => geocodeRequest(key, { location: `${query.latitude},${query.longitude}`, get_poi: '0' }))
@@ -30,7 +30,7 @@ export async function registerLocationRoutes(app: FastifyInstance) {
     }
   })
 
-  app.get('/v1/location/geocode', async (request, reply) => {
+  app.get('/v1/location/geocode', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     const query = addressQuery.parse(request.query)
     try {
       const payload = await tryTencentMapKeys(app.prisma, (key) => geocodeRequest(key, { address: query.address, ...(query.city ? { region: query.city } : {}) }))

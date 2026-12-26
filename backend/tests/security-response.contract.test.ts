@@ -26,6 +26,8 @@ it('serves static files in a sandbox and downloads private non-images as attachm
     }
     const upload = await app.inject({ url: '/uploads/' + name })
     expect(upload.statusCode).toBe(200)
+    expect(upload.headers['x-frame-options']).toBe('DENY')
+    expect((await app.inject({ url: '/private-test/pdf' })).headers['cache-control']).toBe('private, no-store')
     expect(upload.headers['x-content-type-options']).toBe('nosniff')
     expect(upload.headers['content-security-policy']).toBe('sandbox')
     expect((await app.inject({ url: '/private-test/pdf' })).headers['content-disposition']).toBe('attachment')

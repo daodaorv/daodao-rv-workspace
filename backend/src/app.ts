@@ -135,6 +135,7 @@ import { safeLoggerOptions } from './lib/safe-logger.js'
 export async function buildApp(config: AppConfig, options: { consentDraftDatabase?: string } = {}) {
   const allowedOrigins = validateSecurityConfig(config.nodeEnv, config.jwtSecret, config.corsAllowedOrigins.join(','))
   const app = Fastify({
+    trustProxy: (address, hop) => hop === 0 && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address),
     logger: {
       ...safeLoggerOptions,
       level: config.nodeEnv === 'development' ? 'info' : 'warn'
@@ -180,7 +181,14 @@ export async function buildApp(config: AppConfig, options: { consentDraftDatabas
       fileSize: 10 * 1024 * 1024
     }
   })
-  app.addHook('onSend', async (_request, reply, payload) => {
+  app.addHook('onSend', async (request, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff')
+    reply.header('X-Frame-Options', 'DENY')
+    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin')
+    reply.header('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)')
+    if (/^\/(?:api\/)?(?:admin\/)?v1\/auth\//.test(request.routeOptions.url ?? '') && !reply.hasHeader('cache-control')) {
+      reply.header('Cache-Control', 'no-store')
+    }
     const type = String(reply.getHeader('content-type') ?? '').split(';')[0].toLowerCase()
     if (Buffer.isBuffer(payload) || (payload && typeof payload === 'object' && 'pipe' in payload)) {
       if (String(reply.getHeader('cache-control')).includes('private') && !['image/jpeg', 'image/png', 'image/webp'].includes(type) && !reply.hasHeader('content-disposition')) {
@@ -215,7 +223,7 @@ export async function buildApp(config: AppConfig, options: { consentDraftDatabas
     await registerCooperationPartnerPortalLogin(instance)
     if (process.env.HANDOFF_SERVICES_ENABLED === 'true') await registerPartnerHandoffRoutes(instance)
     await registerCooperationPartnerServiceRoutes(instance)
-    await registerAuthRoutes(instance, { refreshTokenTtlDays: config.refreshTokenTtlDays })
+    await registerAuthRoutes(instance, { jwtSecret: config.jwtSecret, refreshTokenTtlDays: config.refreshTokenTtlDays })
     await registerPublishedAgreementRoutes(instance, enableConsents)
     registerAgreementConsents(instance, 'miniprogram', enableConsents)
     await registerElectronicContractUserRoutes(instance)

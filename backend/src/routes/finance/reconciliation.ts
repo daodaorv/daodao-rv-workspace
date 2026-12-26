@@ -1,3 +1,4 @@
+import { csvEscape } from '../../lib/csv.js'
 import { requireFinanceAccess } from './mobile-access.js'
 import { customAlphabet } from "nanoid";
 import type { FastifyInstance } from "fastify";
@@ -82,12 +83,7 @@ function buildCreatedAtRange(from: Date | null, to: Date | null) {
   return Object.keys(range).length > 0 ? range : undefined
 }
 
-function csvEscape(value: unknown) {
-  const text = String(value ?? '')
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
-function buildCsv(rows: Array<Record<string, unknown>>) {
+export function buildCsv(rows: Array<Record<string, unknown>>) {
   const headers = [
     'category',
     'paymentNo',

@@ -4953,3 +4953,13 @@ model CommunityCheck {
   @@index([state, expiresAt])
   @@index([postId, commentId, version])
 }
+
+model SmsChallenge {
+  phone     String   @id @db.VarChar(11)
+  codeId    String   @db.Char(36)
+  purpose   String   @db.VarChar(32)
+  digest    String?  @db.Char(64)
+  sentAt    DateTime
+  dayCount  Int
+  attempts  Int
+}

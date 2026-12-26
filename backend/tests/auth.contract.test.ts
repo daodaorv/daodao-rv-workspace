@@ -310,7 +310,12 @@ describe('auth contract', () => {
     })
     expect(registerResponse.statusCode).toBe(200)
 
-    const resetCodeResponse = await app.inject({ method: 'POST', url: '/api/v1/auth/send-code', payload: { phone, type: 'reset_password' } })
+    const requestReset = () => app.inject({ method: 'POST', url: '/api/v1/auth/send-code', payload: { phone, type: 'reset_password' } })
+    expect((await requestReset()).statusCode).toBe(429)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + 61000)
+    const resetCodeResponse = await requestReset().finally(() => vi.useRealTimers())
+    expect(resetCodeResponse.statusCode).toBe(200)
     const resetResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/reset-password',
@@ -321,6 +326,9 @@ describe('auth contract', () => {
       }
     })
     expect(resetResponse.statusCode).toBe(200)
+    const previous = registerResponse.json().data
+    expect((await app.inject({ url: '/api/v1/users/profile', headers: { authorization: 'Bearer ' + previous.token } })).statusCode).toBe(401)
+    expect((await app.inject({ method: 'POST', url: '/api/v1/auth/refresh-token', payload: { refreshToken: previous.refreshToken } })).statusCode).toBe(401)
     expect(resetResponse.json()).toMatchObject({
       code: 0,
       data: {

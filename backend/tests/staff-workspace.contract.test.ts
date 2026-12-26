@@ -4,7 +4,6 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { createApp } from '../src/app.js'
 import { hashPassword } from '../src/lib/auth.js'
-import { revokeSession } from '../src/services/session-service.js'
 import { canOperateMobileTask } from '../src/services/rental-handoff-scope.js'
 import { createOrReusePickupTaskForOrder } from '../src/services/order-fulfillment-service.js'
 import { notifyRentalTaskCreated } from '../src/services/rental-task-notifications.js'
@@ -359,7 +358,7 @@ it('双端门店独立，解绑收回工作范围，退出和停用使旧员工�
   expect(revokedWorkbench.statusCode).toBe(200)
   expect(revokedWorkbench.json().data).toMatchObject({ summary: { total: 0 }, recentTasks: [], notifications: [] })
   expect((await workspace(mobile.token, b.id)).statusCode).toBe(403)
-  await revokeSession(pc.refreshToken)
+  expect((await app.inject({ method: 'POST', url: '/api/v1/auth/logout', headers: { authorization: 'Bearer ' + pc.token } })).statusCode).toBe(200)
   expect((await workspace(pc.token)).statusCode).toBe(401)
   expect((await workspace(mobile.token)).statusCode).toBe(200)
   await app.prisma.account.update({ where: { id: account.id }, data: { status: 'disabled' } })
