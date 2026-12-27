@@ -980,9 +980,13 @@ onUnmounted(() => {
   height: 88rpx;
   border-radius: $dd-radius;
   background: $dd-orange-600;
-  color: $dd-surface;
+  color: var(--dd-action-primary-text);
   font-size: 30rpx;
   font-weight: 600;
   border: none;
+}
+.pay-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

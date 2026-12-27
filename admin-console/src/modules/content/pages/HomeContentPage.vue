@@ -4,7 +4,7 @@
 
     <section class="hero">
       <div>
-        <p class="eyebrow">Page Decoration</p>
+        <p class="eyebrow">页面装修</p>
         <h2>小程序页面装修</h2>
         <p class="hero-copy">
           首页 Banner、公告、优惠券商城轮播、会员视觉图、社区业务入口卡、托管空状态图与推广海报底图统一在这里维护。
@@ -52,7 +52,7 @@
     <section class="panel">
       <div class="panel-header">
         <div>
-          <p class="eyebrow">Registry</p>
+          <p class="eyebrow">页面目录</p>
           <h3>页面列表</h3>
         </div>
       </div>
@@ -78,7 +78,7 @@
     <section class="panel">
       <div class="panel-header">
         <div>
-          <p class="eyebrow">Meta</p>
+          <p class="eyebrow">基础信息</p>
           <h3>页面基础信息</h3>
         </div>
         <div class="panel-actions">
@@ -107,7 +107,7 @@
     <section class="panel">
       <div class="panel-header">
         <div>
-          <p class="eyebrow">Blocks</p>
+          <p class="eyebrow">装修区块</p>
           <h3>页面区块</h3>
         </div>
         <div class="panel-actions">
@@ -300,7 +300,7 @@
     <section class="panel">
       <div class="panel-header">
         <div>
-          <p class="eyebrow">Preview</p>
+          <p class="eyebrow">预览校验</p>
           <h3>页面预览</h3>
         </div>
       </div>
@@ -310,7 +310,7 @@
     <section class="panel">
       <div class="panel-header">
         <div>
-          <p class="eyebrow">Versions</p>
+          <p class="eyebrow">发布版本</p>
           <h3>版本记录</h3>
         </div>
       </div>
@@ -894,7 +894,7 @@ onMounted(() => {
 
 .panel :deep(.preview-empty button) {
   background: var(--dd-action-primary);
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
 }
 
 .page-card__top {

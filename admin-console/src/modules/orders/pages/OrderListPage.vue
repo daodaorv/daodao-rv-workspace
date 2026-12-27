@@ -26,7 +26,7 @@
         </div>
         <div class="toolbar-field">
           <span id="order-archive-status">归档状态</span>
-          <el-radio-group v-model="archiveStatus" aria-labelledby="order-archive-status">
+          <el-radio-group class="archive-status-control" v-model="archiveStatus" aria-labelledby="order-archive-status">
             <el-radio-button
               v-for="option in archiveStatusOptions"
               :key="option.value"
@@ -634,6 +634,10 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 
+.archive-status-control {
+  row-gap: var(--dd-space-1);
+}
+
 .toolbar-field {
   display: grid;
   gap: 4px;
@@ -777,7 +781,8 @@ onMounted(() => {
 }
 
 .status-tab--active {
-  border-color: var(--dd-action-primary);
+  border-color: var(--dd-teal-700);
+  background: var(--dd-teal-100);
   color: var(--dd-nav);
 }
 

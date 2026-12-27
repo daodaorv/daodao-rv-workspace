@@ -345,7 +345,7 @@ describe('app shell navigation', () => {
 
   it('keeps the PC shell in a left-right layout for desktop validation widths', () => {
     const layoutStyles = fs.readFileSync(path.resolve(import.meta.dirname, '../src/styles/main.css'), 'utf8')
-    expect(layoutStyles).toContain('--dd-sidebar-width: 280px')
+    expect(layoutStyles).toContain('--dd-sidebar-width: var(--dd-pc-sidebar-width)')
     expect(appShellSource).toContain('grid-template-columns: var(--dd-sidebar-width) minmax(0, 1fr)')
     expect(appShellSource).toContain('@media (max-width: 900px)')
     expect(appShellSource).not.toContain('@media (max-width: 1080px)')

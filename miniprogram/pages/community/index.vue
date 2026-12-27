@@ -530,7 +530,7 @@ onUnload(() => {
 	right: $uni-spacing-lg;
 	bottom: 160rpx;
 	background: $uni-color-primary;
-	color: #FFFFFF;
+	color: var(--dd-action-primary-text);
 	padding: 0 $uni-spacing-lg;
 	height: 88rpx;
 	border-radius: 44rpx;
@@ -547,5 +547,9 @@ onUnload(() => {
 		font-size: 30rpx;
 		font-weight: bold;
 	}
+}
+.fab-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

@@ -243,7 +243,7 @@ onLoad(() => {
 
 .save-btn {
 	background: var(--dd-action-primary);
-	color: var(--dd-surface);
+	color: var(--dd-action-primary-text);
 	font-size: 32rpx;
 	font-weight: bold;
 	border-radius: $uni-radius-btn;
@@ -257,5 +257,9 @@ onLoad(() => {
 	&::after {
 		border: none;
 	}
+}
+.save-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

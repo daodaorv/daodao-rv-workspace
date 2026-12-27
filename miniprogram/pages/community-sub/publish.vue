@@ -785,13 +785,17 @@ onUnload(() => {
   width: 100%;
   height: 88rpx;
   background: $uni-color-primary;
-  color: #ffffff;
+  color: var(--dd-action-primary-text);
   font-size: 32rpx;
   font-weight: 500;
   border-radius: $uni-radius-lg;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+.publish-button:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .publish-button.disabled {

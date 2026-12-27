@@ -5,7 +5,7 @@
         <p class="eyebrow">财务中心</p>
         <h2>支付单、退款单、保证金与钱包流水</h2>
       </div>
-      <el-button type="primary" :loading="loading" @click="loadAll">刷新</el-button>
+      <el-button type="primary" plain :loading="loading" @click="loadAll">刷新</el-button>
     </section>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />

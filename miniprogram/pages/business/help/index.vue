@@ -683,7 +683,7 @@ onMounted(() => {
 		padding: 0 $uni-spacing-sm;
 		line-height: 88rpx;
 		background: $uni-color-primary;
-		color: $uni-text-color-inverse;
+		color: var(--dd-action-primary-text);
 		border-radius: $uni-radius-btn;
 		font-size: $uni-font-size-md;
 		border: none;
@@ -694,6 +694,10 @@ onMounted(() => {
 			transform: scale(0.98);
 			opacity: 0.9;
 		}
+	}
+	.contact-btn:not([disabled]):is(:hover, :active) {
+	  color: var(--dd-action-primary-interactive-text);
+	  background: var(--dd-orange-700);
 	}
 }
 </style>

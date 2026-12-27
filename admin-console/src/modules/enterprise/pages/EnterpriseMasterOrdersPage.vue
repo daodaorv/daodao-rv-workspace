@@ -255,7 +255,8 @@ onMounted(async () => {
 }
 
 .btn { color: var(--dd-nav); }
-.btn-primary { background: var(--dd-action-primary); border-color: var(--dd-action-primary); color: var(--dd-surface); }
+.btn-primary { background: var(--dd-action-primary); border-color: var(--dd-action-primary); color: var(--dd-action-primary-text); }
+.btn-primary:not(:disabled):is(:hover, :active) { color: var(--dd-action-primary-interactive-text); background: var(--dd-orange-700); border-color: var(--dd-orange-700); }
 .btn:disabled { opacity: 0.55; cursor: default; }
 .link { padding: 0; border: 0; background: transparent; color: var(--dd-link); cursor: pointer; }
 

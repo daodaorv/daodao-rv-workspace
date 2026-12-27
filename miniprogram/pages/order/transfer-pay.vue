@@ -707,7 +707,11 @@ onShow(() => { void loadOrderSummary() })
 
 .submit-btn {
   background: $dd-orange-600;
-  color: $dd-surface;
+  color: var(--dd-action-primary-text);
+}
+.submit-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .submit-btn[disabled] {

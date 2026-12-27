@@ -868,16 +868,18 @@ defineExpose({
   border: none;
   border-radius: $uni-radius-btn;
   background: var(--dd-action-primary);
-  color: #ffffff;
+  color: var(--dd-action-primary-text);
   font-size: var(--dd-mini-button);
   font-weight: 700;
+}
+.submit-btn:not([disabled]):is(:hover, :active),
+.submit-btn-hover {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .submit-btn::after {
   border: none;
 }
 
-.submit-btn-hover {
-  background: var(--dd-orange-700);
-}
 </style>

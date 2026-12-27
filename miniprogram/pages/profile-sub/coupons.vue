@@ -538,7 +538,7 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 				.use-btn {
 					padding: $uni-spacing-sm $uni-spacing-lg;
 					background: var(--dd-action-primary);
-					color: var(--dd-surface);
+					color: var(--dd-action-primary-text);
 					border-radius: $uni-radius-lg;
 					font-size: 26rpx;
 					border: none;
@@ -548,6 +548,10 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 						opacity: 0.8;
 						transform: scale(0.98);
 					}
+				}
+				.use-btn:not([disabled]):is(:hover, :active) {
+				  color: var(--dd-action-primary-interactive-text);
+				  background: var(--dd-orange-700);
 				}
 
 				.status-tag {
@@ -649,7 +653,11 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 
 		.confirm-btn {
 			background: var(--dd-action-primary);
-			color: var(--dd-surface);
+			color: var(--dd-action-primary-text);
+		}
+		.confirm-btn:not([disabled]):is(:hover, :active) {
+		  color: var(--dd-action-primary-interactive-text);
+		  background: var(--dd-orange-700);
 		}
 	}
 }

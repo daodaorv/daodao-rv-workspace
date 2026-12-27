@@ -397,11 +397,15 @@ onLoad((options = {}) => {
   margin: 0;
   border-radius: $uni-radius-btn;
   background: $uni-color-primary;
-  color: $uni-text-color-inverse;
+  color: var(--dd-action-primary-text);
 
   &::after {
     border: none;
   }
+}
+.book-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 .book-btn[disabled] {
   background: $uni-bg-color-grey;

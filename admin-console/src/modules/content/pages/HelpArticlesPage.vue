@@ -653,7 +653,7 @@ onMounted(() => {
 }
 
 .drawer-form :deep(.rich-editor__content:focus) {
-  border-color: var(--dd-orange-600);
+  border-color: var(--dd-teal-700);
 }
 
 .switch-row {

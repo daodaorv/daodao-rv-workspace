@@ -3,7 +3,7 @@
     <h1>服务单</h1>
     <PartnerHandoffPage v-if="auth.hasPermission('handoff.orders.self')" />
     <template v-else>
-      <el-radio-group v-if="(canRead || canCreate) && canManage" v-model="panel" aria-label="业务类型">
+      <el-radio-group class="service-order-tabs" v-if="(canRead || canCreate) && canManage" v-model="panel" aria-label="业务类型">
         <el-radio-button value="orders">取还车服务单</el-radio-button>
         <el-radio-button value="applications">合作申请</el-radio-button>
       </el-radio-group>
@@ -37,3 +37,10 @@ const canCreate = computed(() => handoffServicesEnabled && auth.hasPermission('h
 const canRead = computed(() => handoffServicesEnabled && (auth.hasPermission('handoff.orders.view') || auth.hasPermission('handoff.finance.view')))
 const canManage = computed(() => cooperationServiceEnabled && auth.hasPermission('cooperation.partners.manage'))
 </script>
+
+<style scoped>
+.service-order-tabs {
+  display: flex;
+  margin-bottom: var(--dd-space-3);
+}
+</style>

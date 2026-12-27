@@ -2567,7 +2567,7 @@ const handleSubmit = async () => {
 	height: 88rpx;
 	line-height: 88rpx;
 	background: var(--dd-action-primary);
-	color: #FFFFFF;
+	color: var(--dd-action-primary-text);
 	border-radius: var(--dd-radius);
 	font-size: var(--dd-mini-button);
 	font-weight: bold;
@@ -2576,6 +2576,10 @@ const handleSubmit = async () => {
 	&::after {
 		border: none;
 	}
+}
+.notice-popup-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .popup-title-text {
@@ -2734,7 +2738,7 @@ const handleSubmit = async () => {
 	line-height: 88rpx;
 	font-size: var(--dd-mini-button);
 	background: var(--dd-action-primary);
-	color: var(--dd-surface);
+	color: var(--dd-action-primary-text);
 	border-radius: var(--dd-radius);
 	font-weight: 700;
 
@@ -2750,5 +2754,9 @@ const handleSubmit = async () => {
 		background: #F0F2F5;
 		color: #B3B3B3;
 	}
+}
+.submit-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

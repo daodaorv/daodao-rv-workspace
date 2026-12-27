@@ -60,12 +60,27 @@ page {
 .direction-b-screen .action.action-primary {
   background: var(--dd-action-primary);
   border-color: var(--dd-action-primary);
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
 }
-.direction-b-screen .action.action-primary:active {
+.direction-b-screen .action.action-primary:not([disabled]):is(:hover, :active),
+.direction-b-screen .action.action-primary.button-hover:not([disabled]) {
+  color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
   border-color: var(--dd-orange-700);
 }
+button[type='primary']:not([plain]):not([disabled]) {
+  color: var(--dd-action-primary-text);
+  background: var(--dd-action-primary);
+  border-color: var(--dd-action-primary);
+}
+
+button[type='primary']:not([plain]):not([disabled]):is(:hover, :active),
+button[type='primary'].button-hover:not([plain]):not([disabled]) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
+  border-color: var(--dd-orange-700);
+}
+
 .direction-b-screen .action[disabled] {
   color: var(--dd-text-secondary);
   background: var(--dd-line-soft);

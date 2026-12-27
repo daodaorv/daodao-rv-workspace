@@ -44,6 +44,8 @@ page {
   --dd-nav: var(--dd-teal-700);
   --dd-link: var(--dd-teal-600);
   --dd-action-primary: var(--dd-orange-600);
+  --dd-action-primary-text: var(--dd-ink);
+  --dd-action-primary-interactive-text: #262626;
 
   --dd-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Source Han Sans SC", "Noto Sans SC", "HarmonyOS Sans SC", sans-serif;
   --dd-leading-title: 1.25;
@@ -67,4 +69,38 @@ page {
   --dd-mobile-support: 26rpx;
   --dd-mobile-kpi: 60rpx;
   --dd-mobile-button: 34rpx;
+
+  --dd-tab-inactive: #6E6A66;
+  --dd-focus-ring: rgba(5, 94, 107, 0.28);
+  --dd-weight-regular: 400;
+  --dd-weight-medium: 500;
+  --dd-weight-semibold: 600;
+  --dd-weight-bold: 700;
+  --dd-radius-xl: 16px;
+  --dd-radius-pill: 9999px;
+  --dd-shadow-dropdown: 0 8px 24px rgba(45, 45, 45, 0.08);
+  --dd-shadow-modal: 0 16px 40px rgba(4, 74, 84, 0.14);
+  --dd-z-sticky: 100;
+  --dd-z-drawer: 1000;
+  --dd-z-modal: 1100;
+  --dd-z-toast: 1200;
+  --dd-pc-sidebar-width: 224px;
+  --dd-pc-sidebar-collapsed: 64px;
+  --dd-pc-topbar-height: 56px;
+  --dd-space-1: 4px;
+  --dd-space-2: 8px;
+  --dd-space-3: 12px;
+  --dd-space-4: 16px;
+  --dd-space-5: 20px;
+  --dd-space-6: 24px;
+  --dd-space-8: 32px;
+  --dd-space-12: 48px;
+  --dd-space-rpx-1: 8rpx;
+  --dd-space-rpx-2: 16rpx;
+  --dd-space-rpx-3: 24rpx;
+  --dd-space-rpx-4: 32rpx;
+  --dd-space-rpx-5: 40rpx;
+  --dd-space-rpx-6: 48rpx;
+  --dd-space-rpx-8: 64rpx;
+  --dd-space-rpx-12: 96rpx;
 }

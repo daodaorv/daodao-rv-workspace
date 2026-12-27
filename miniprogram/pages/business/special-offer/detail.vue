@@ -933,7 +933,12 @@ const bookOffer = () => {
       box-sizing: border-box;
       padding: 12rpx 24rpx;
       background: var(--dd-action-primary);
-      color: var(--dd-surface);
+      color: var(--dd-action-primary-text);
+
+      &:not([disabled]):is(:hover, :active) {
+        background: var(--dd-orange-700);
+        color: var(--dd-action-primary-interactive-text);
+      }
       border-radius: $uni-radius-btn;
       font-size: $uni-font-size-base;
       font-weight: 600;

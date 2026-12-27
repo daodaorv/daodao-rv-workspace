@@ -242,7 +242,11 @@ onUnload(() => { pageVersion++ })
   margin-top: 24rpx;
   border-radius: var(--dd-radius);
   background: var(--dd-action-primary);
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
+}
+.primary-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 .primary-btn::after { border: 0; }
 .retry-btn { margin-top: 16rpx; background: var(--dd-surface); color: var(--dd-nav); }

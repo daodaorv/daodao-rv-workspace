@@ -182,7 +182,11 @@ watch(() => props.vehicleId, () => {
   min-height: 88rpx;
   background: var(--dd-action-primary);
   border-color: transparent;
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
+}
+.cost-panel .confirm-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .cost-panel button[disabled] {

@@ -267,7 +267,11 @@ button {
 .primary {
   background: $uni-color-primary;
   border-color: $uni-color-primary;
-  color: $uni-text-color-inverse;
+  color: var(--dd-action-primary-text);
+}
+.primary:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 button::after {
   border: 0;

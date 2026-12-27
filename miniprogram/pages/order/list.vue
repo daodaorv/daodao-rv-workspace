@@ -787,12 +787,14 @@ onShow(() => {
 	transition: all 0.3s ease;
 
 	&.primary {
-		color: #FFFFFF;
+		color: var(--dd-action-primary-text);
 		background: $uni-color-primary;
 		border-color: $uni-color-primary;
 		font-weight: 600;
-
-		&:active { background: $dd-orange-700; }
+		&:not([disabled]):is(:hover, :active) {
+			color: var(--dd-action-primary-interactive-text);
+			background: var(--dd-orange-700);
+		}
 	}
 
 	&:active {
