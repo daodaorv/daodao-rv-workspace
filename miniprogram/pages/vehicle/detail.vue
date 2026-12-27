@@ -1073,7 +1073,7 @@ const handleBook = () => {
 	height: 96rpx;
 	background: $uni-color-primary;
 	border-radius: $uni-radius-btn;
-	color: $uni-text-color-inverse;
+	color: var(--dd-action-primary-text);
 	font-size: $uni-font-size-md;
 	font-weight: 600;
 	display: flex;
@@ -1089,6 +1089,10 @@ const handleBook = () => {
 	&::after {
 		border: none;
 	}
+}
+.book-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>
 

@@ -639,7 +639,7 @@ onReachBottom(() => {
 	margin-top: $uni-spacing-md;
 	padding: $uni-spacing-md $uni-spacing-xl;
 	background-color: var(--dd-action-primary);
-	color: var(--dd-surface);
+	color: var(--dd-action-primary-text);
 	font-size: $uni-font-size-sm;
 	border-radius: $uni-radius-btn;
 	transition: all 0.2s ease;
@@ -647,6 +647,10 @@ onReachBottom(() => {
 	&:active {
 		opacity: 0.8;
 	}
+}
+.coupon-action:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .action-price {
@@ -833,8 +837,12 @@ onReachBottom(() => {
 
 	&.available {
 		background-color: var(--dd-action-primary);
-		color: var(--dd-surface);
+		color: var(--dd-action-primary-text);
 		font-weight: 500;
+		&:not([disabled]):is(:hover, :active) {
+			color: var(--dd-action-primary-interactive-text);
+			background: var(--dd-orange-700);
+		}
 	}
 }
 </style>

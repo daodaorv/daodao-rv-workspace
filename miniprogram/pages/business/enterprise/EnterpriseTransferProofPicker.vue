@@ -105,4 +105,9 @@ async function upload() {
 .action { min-height: 80rpx; margin: 0; background: var(--dd-surface); color: var(--dd-nav); font-size: var(--dd-mini-body); }
 .primary { background: var(--dd-action-primary); color: var(--dd-ink); }
 .error { color: var(--dd-danger); }
+.primary:not([disabled]):is(:hover, :active),
+.primary.button-hover:not([disabled]) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
+}
 </style>

@@ -264,10 +264,12 @@ async function save() {
 .direction-b-handoff .handoff-primary {
   background: var(--dd-action-primary);
   border-color: var(--dd-action-primary);
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
   font-size: var(--dd-mobile-button);
 }
-.direction-b-handoff .handoff-primary:active {
+.direction-b-handoff .handoff-primary:not([disabled]):is(:hover, :active),
+.direction-b-handoff .handoff-primary.button-hover:not([disabled]) {
+  color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
   border-color: var(--dd-orange-700);
 }

@@ -1694,11 +1694,13 @@ const copyText = (text: string) => {
 
 	&.primary {
 		background: $uni-color-primary;
-		color: $uni-text-color-inverse;
+		color: var(--dd-action-primary-text);
 		border: 1rpx solid $uni-color-primary;
 		font-weight: bold;
-
-		&:active { background: $dd-orange-700; }
+		&:not([disabled]):is(:hover, :active) {
+			color: var(--dd-action-primary-interactive-text);
+			background: var(--dd-orange-700);
+		}
 	}
 
 	&:active {

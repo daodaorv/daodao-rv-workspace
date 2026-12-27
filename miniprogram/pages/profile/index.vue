@@ -581,7 +581,7 @@ const navigateTo = (url: string) => {
 	height: 88rpx;
 	line-height: 88rpx;
 	background: $uni-color-primary;
-	color: $dd-surface;
+	color: var(--dd-action-primary-text);
 	font-size: 28rpx;
 	font-weight: 600;
 	border-radius: $uni-radius-btn;
@@ -594,6 +594,10 @@ const navigateTo = (url: string) => {
 		transform: scale(0.98);
 		background: $dd-orange-700;
 	}
+}
+.login-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .cooperation-card {

@@ -1,15 +1,25 @@
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'app-shell--collapsed': sidebarCollapsed }">
     <aside class="sidebar">
       <div class="brand-card">
-        <div class="brand-lockup">
+        <img v-if="sidebarCollapsed" class="brand-square" :src="brandSquare" alt="叨叨房车" width="36" height="36" />
+        <div v-else class="brand-lockup">
           <img class="brand-logo" :src="brandLogo" alt="" aria-hidden="true" width="412" height="140" />
           <img class="brand-wordmark" :src="wordmark" alt="叨叨房车" width="3960" height="1020" />
         </div>
-        <strong>运营控制台</strong>
+        <strong v-if="!sidebarCollapsed">运营控制台</strong>
+        <button
+          class="sidebar-toggle"
+          type="button"
+          :aria-label="sidebarToggleLabel"
+          :title="sidebarToggleLabel"
+          :aria-expanded="!sidebarCollapsed"
+          aria-controls="admin-navigation"
+          @click="sidebarCollapsed = !sidebarCollapsed"
+        ><span aria-hidden="true">{{ sidebarCollapsed ? '»' : '«' }}</span></button>
       </div>
 
-      <nav class="nav" aria-label="PC 管理端导航">
+      <nav id="admin-navigation" class="nav" aria-label="PC 管理端导航">
         <section
           v-for="group in menuGroups"
           :key="group.key"
@@ -23,9 +33,11 @@
             class="nav__group-button"
             type="button"
             :aria-expanded="isGroupOpen(group.key)"
+            :aria-label="group.label"
+            :title="sidebarCollapsed ? group.label : undefined"
             @click="toggleGroup(group.key)"
           >
-            <span class="nav__group-index" aria-hidden="true">{{ String(menuGroups.indexOf(group) + 1).padStart(2, '0') }}</span>
+            <span class="nav__group-index" aria-hidden="true">{{ sidebarCollapsed ? group.label.slice(0, 2) : String(menuGroups.indexOf(group) + 1).padStart(2, '0') }}</span>
             <span class="nav__group-meta">
               <strong>{{ group.label }}</strong>
               <small>{{ group.helper }}</small>
@@ -38,10 +50,12 @@
               v-for="item in group.items"
               :key="item.to"
               :to="item.to"
+              :aria-label="sidebarCollapsed ? item.label : undefined"
+              :title="sidebarCollapsed ? item.label : undefined"
               class="nav__child"
               :class="{ 'nav__child--active': isActiveMenuItem(item.to) }"
             >
-              <span class="nav__child-label">{{ item.label }}</span>
+              <span class="nav__child-label">{{ sidebarCollapsed ? item.label.slice(0, 2) : item.label }}</span>
               <small class="nav__child-helper">{{ item.helper }}</small>
             </RouterLink>
           </div>
@@ -96,6 +110,7 @@ import ConsentPanel from '@/shared/components/ConsentPanel.vue'
 import { buildAuthorizedMenuGroups } from './app-shell-navigation'
 import { APP_VERSION } from '@/config/app-version'
 import brandLogo from '@/assets/ddrv-1c-horizontal-darkbg.svg'
+import brandSquare from '@/assets/ddrv-1c-square-darkbg.svg'
 import wordmark from '@/assets/wordmark-official-transparent.png'
 
 const route = useRoute()
@@ -149,6 +164,8 @@ const consentAccount = () => authStore.profile?.id ?? ''
 watch(consentAccount, () => { showConsents.value = false })
 onMounted(() => { if (!isPartner.value) void loadWorkspace() })
 
+const sidebarCollapsed = ref(false)
+const sidebarToggleLabel = computed(() => sidebarCollapsed.value ? '展开侧栏' : '折叠侧栏')
 const expandedGroupKeys = ref(new Set<string>())
 const childError = ref('')
 
@@ -254,6 +271,11 @@ function isGroupOpen(groupKey: string) {
 }
 
 function toggleGroup(groupKey: string) {
+  if (sidebarCollapsed.value) {
+    sidebarCollapsed.value = false
+    expandedGroupKeys.value = new Set([...expandedGroupKeys.value, groupKey])
+    return
+  }
   const nextGroupKeys = new Set(expandedGroupKeys.value)
   if (nextGroupKeys.has(groupKey)) {
     nextGroupKeys.delete(groupKey)
@@ -354,14 +376,14 @@ async function handleLogout() {
 .brand-logo {
   display: block;
   width: auto;
-  height: 36px;
+  height: 27px;
   flex: 0 0 auto;
 }
 
 .brand-wordmark {
   display: block;
   width: auto;
-  height: 26px;
+  height: 21px;
   max-width: 100%;
   flex: 0 0 auto;
   filter: brightness(0) invert(1);
@@ -434,7 +456,7 @@ async function handleLogout() {
 
 .nav__section-label {
   margin: 10px 10px 2px;
-  color: rgba(247, 249, 252, 0.42);
+  color: var(--dd-teal-100);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.16em;
@@ -541,7 +563,7 @@ async function handleLogout() {
 }
 
 .nav__child--active {
-  border-left: 3px solid var(--dd-action-primary);
+  border-left: 3px solid var(--dd-teal-100);
 }
 
 .content {
@@ -659,5 +681,47 @@ async function handleLogout() {
     padding: 16px;
   }
 
+}
+.sidebar-toggle {
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid var(--dd-teal-100);
+  border-radius: var(--dd-radius);
+  background: transparent;
+  color: var(--dd-surface);
+  cursor: pointer;
+}
+
+.sidebar :is(button, a):focus-visible {
+  outline-color: var(--dd-teal-100);
+  outline-offset: -2px;
+}
+
+.app-shell--collapsed .sidebar { padding-inline: 4px; }
+.app-shell--collapsed .brand-card { justify-items: center; padding-inline: 0; }
+.brand-square { display: block; width: 36px; height: 36px; }
+.app-shell--collapsed :is(.nav__section-label, .nav__group-meta, .nav__chevron, .nav__child-helper) { display: none; }
+.app-shell--collapsed :is(.nav__group-button, .nav__child) { justify-content: center; padding-inline: 0; }
+.app-shell--collapsed .nav__group-index {
+  width: auto;
+  flex-basis: auto;
+  border: 0;
+  color: var(--dd-surface);
+  font-size: var(--dd-pc-support);
+}
+.app-shell--collapsed .nav__children { margin-left: 0; padding-left: 0; border: 0; }
+
+@media (min-width: 901px) {
+  .app-shell--collapsed :is(.nav__group-button, .nav__child)[title]:is(:hover, :focus-visible)::after {
+    position: fixed;
+    z-index: var(--dd-z-sticky);
+    left: var(--dd-pc-sidebar-collapsed);
+    padding: var(--dd-space-1) var(--dd-space-2);
+    border-radius: var(--dd-radius-sm);
+    background: var(--dd-teal-800);
+    color: var(--dd-surface);
+    content: attr(title);
+    pointer-events: none;
+  }
 }
 </style>

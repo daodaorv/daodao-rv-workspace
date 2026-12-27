@@ -656,6 +656,8 @@ onMounted(async () => {
 
 .toolbar__actions {
   display: flex;
+  align-items: center;
+  min-width: 0;
   flex-wrap: wrap;
   gap: 8px;
 }
@@ -669,6 +671,10 @@ onMounted(async () => {
 .toolbar__actions :deep(.el-input) {
   width: 240px;
   max-width: 100%;
+}
+
+.toolbar__actions :deep(.el-button) {
+  flex: 0 0 auto;
 }
 
 .toolbar__actions :deep(.el-select) {

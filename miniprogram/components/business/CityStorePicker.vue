@@ -232,7 +232,7 @@ defineExpose({
 .popup-title {
   font-size: 32rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: #2D2D2D;
 }
 
 .close-btn {
@@ -261,7 +261,7 @@ defineExpose({
 .search-input {
   flex: 1;
   font-size: 28rpx;
-  color: #1d2129;
+  color: #2D2D2D;
 }
 
 .placeholder {
@@ -300,7 +300,7 @@ defineExpose({
   padding: 0 24rpx;
   border-radius: 16rpx;
   background: #f7f8fa;
-  color: #1d2129;
+  color: #2D2D2D;
   font-size: 26rpx;
   display: inline-flex;
   align-items: center;
@@ -391,7 +391,7 @@ defineExpose({
 
 .item-name {
   font-size: 30rpx;
-  color: #1d2129;
+  color: #2D2D2D;
 }
 
 .item-desc {

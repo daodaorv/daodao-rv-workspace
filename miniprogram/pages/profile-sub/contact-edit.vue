@@ -158,7 +158,7 @@ const handleSubmit = () => {
 
 .submit-btn {
   background: var(--dd-action-primary);
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
   font-size: $uni-font-size-lg;
   border-radius: $uni-radius-btn;
   height: 88rpx;
@@ -174,5 +174,9 @@ const handleSubmit = () => {
   &::after {
     border: none;
   }
+}
+.submit-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

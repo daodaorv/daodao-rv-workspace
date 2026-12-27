@@ -56,10 +56,12 @@ async function submit(){if(busy.value||!confirmed.value||!strokes.value.length)r
 .direction-b-signature button::after { border: 0; }
 .direction-b-signature .signature-confirm {
   background: var(--dd-action-primary);
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
   border-color: var(--dd-action-primary);
 }
-.direction-b-signature .signature-confirm:active {
+.direction-b-signature .signature-confirm:not([disabled]):is(:hover, :active),
+.direction-b-signature .signature-confirm.button-hover:not([disabled]) {
+  color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
   border-color: var(--dd-orange-700);
 }

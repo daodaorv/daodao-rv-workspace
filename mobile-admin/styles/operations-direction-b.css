@@ -109,10 +109,12 @@ label {
 .operation-panel .action.action-primary {
   background: var(--dd-action-primary);
   border-color: var(--dd-action-primary);
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
 }
 
-.operation-panel .action.action-primary:active {
+.operation-panel .action.action-primary:not([disabled]):is(:hover, :active),
+.operation-panel .action.action-primary.button-hover:not([disabled]) {
+  color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
   border-color: var(--dd-orange-700);
 }

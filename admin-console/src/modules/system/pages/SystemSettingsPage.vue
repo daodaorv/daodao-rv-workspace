@@ -5,7 +5,7 @@
         <p class="eyebrow">系统配置</p>
         <h2>地图、支付与基础平台参数</h2>
       </div>
-      <el-button type="primary" :loading="loading" @click="loadSettings">刷新配置</el-button>
+      <el-button type="primary" plain :loading="loading" @click="loadSettings">刷新配置</el-button>
     </section>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
@@ -28,7 +28,7 @@
         />
         <div class="test-data-panel__actions">
           <el-button
-            type="primary"
+            type="primary" plain
             :loading="runningTestDataAction === 'seed'"
             :disabled="Boolean(runningTestDataAction)"
             @click="runTestDataAction('seed')"
@@ -88,7 +88,7 @@
           <div class="map-pool-summary">
             <span>健康 {{ mapHealth.availableCount }} 个 · 异常 {{ mapHealth.keys.filter((key) => key.enabled && key.status === 'unhealthy').length }} 个</span>
             <span>PC 地图、地址解析、逆地理编码和驾车路线共用此 Key 池</span>
-            <el-button type="primary" @click="openMapKeyEditor()">添加 Key</el-button>
+            <el-button type="primary" @click="openMapKeyEditor()">添加密钥</el-button>
           </div>
           <el-alert v-if="mapHealth.keys.length && !mapHealth.availableCount" title="全部地图 Key 不可用，请检查腾讯控制台与系统通知" type="error" :closable="false" />
           <el-alert v-else-if="mapHealth.keys.some((key) => key.enabled && ['invalid', 'permission', 'rate_limit'].includes(key.errorType || ''))" title="部分地图 Key 无效、权限不足或调用受限，请检查下方状态与系统通知" type="warning" :closable="false" />

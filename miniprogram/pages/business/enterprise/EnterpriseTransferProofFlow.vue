@@ -105,4 +105,9 @@ async function submit() {
 .proof-flow textarea { width: 100%; min-height: 96rpx; }
 .action { color: var(--dd-ink); background: var(--dd-action-primary); }
 .error { color: var(--dd-danger); }
+.action:not([disabled]):is(:hover, :active),
+.action.button-hover:not([disabled]) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
+}
 </style>

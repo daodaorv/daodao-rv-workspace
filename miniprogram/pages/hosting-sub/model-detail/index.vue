@@ -705,7 +705,7 @@ export default {
   width: 240rpx;
   height: 72rpx;
   background: $uni-color-primary;
-  color: $uni-text-color-inverse;
+  color: var(--dd-action-primary-text);
   border-radius: $uni-radius-btn;
   font-size: $uni-font-size-base;
   font-weight: 600;
@@ -717,6 +717,10 @@ export default {
     transform: scale(0.98);
     opacity: 0.9;
   }
+}
+.booking-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 // 预定弹窗
@@ -819,7 +823,11 @@ export default {
 
 .submit-btn {
   background: $uni-color-primary;
-  color: $uni-text-color-inverse;
+  color: var(--dd-action-primary-text);
   box-shadow: $uni-shadow-glow;
+}
+.submit-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

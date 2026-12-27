@@ -246,7 +246,7 @@ const maskIdCard = (idCard: string) => {
 
 .add-btn {
   background: var(--dd-action-primary);
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
   font-size: 32rpx;
   border-radius: $uni-radius-btn;
   height: 88rpx;
@@ -261,5 +261,9 @@ const maskIdCard = (idCard: string) => {
   &::after {
     border: none;
   }
+}
+.add-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

@@ -401,7 +401,7 @@ defineExpose({
   text-align: center;
   font-size: 32rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: #2D2D2D;
 }
 
 .header-action {
@@ -455,7 +455,7 @@ defineExpose({
 .date-info__value {
   font-size: 32rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: #2D2D2D;
 }
 
 .date-info__value.placeholder {
@@ -508,7 +508,7 @@ defineExpose({
   text-align: center;
   font-size: 30rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: #2D2D2D;
 }
 
 .weekdays,
@@ -622,7 +622,7 @@ defineExpose({
 .time-header__title {
   font-size: 28rpx;
   font-weight: 700;
-  color: #1d2129;
+  color: #2D2D2D;
 }
 
 .time-header__desc {
@@ -662,7 +662,7 @@ defineExpose({
 
 .time-chip__text {
   font-size: 26rpx;
-  color: #1d2129;
+  color: #2D2D2D;
   font-weight: 500;
 }
 

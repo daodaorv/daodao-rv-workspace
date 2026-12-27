@@ -70,8 +70,12 @@ async function submit(){busy.value=true;error.value='';try{await props.submitSig
   min-height: 88rpx;
   margin-top: $uni-spacing-sm;
   background: $dd-orange-600;
-  color: $dd-surface;
+  color: var(--dd-action-primary-text);
   font-size: $dd-mini-button;
+}
+.signature-submit:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .signature-submit[disabled] {

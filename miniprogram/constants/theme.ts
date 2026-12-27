@@ -26,7 +26,7 @@ export const THEME_COLORS = {
   bgColorGrey: '#F2F3F5',
 
   /** 主要文字颜色 */
-  textColor: '#1D2129',
+  textColor: '#2D2D2D',
   /** 次要文字颜色 */
   textColorSecondary: '#4E5969',
   /** 占位符颜色 */

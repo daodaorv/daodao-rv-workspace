@@ -401,6 +401,10 @@ function viewVehicles() {
 	border-radius: var(--dd-radius);
 	font-size: var(--dd-mini-button);
 	font-weight: 500;
-	color: var(--dd-surface);
+	color: var(--dd-action-primary-text);
+}
+.primary-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

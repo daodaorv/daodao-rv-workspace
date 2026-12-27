@@ -311,7 +311,7 @@ export function useShareRanking() {
    * @param rank 排名
    */
   const getRankBadgeColor = (rank: number): string => {
-    if (rank === 1) return '#FFD700' // 金色
+    if (rank === 1) return '#B76E00' // 金色
     if (rank === 2) return '#C0C0C0' // 银色
     if (rank === 3) return '#CD7F32' // 铜色
     return '#909399'

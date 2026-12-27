@@ -355,7 +355,7 @@ onUnload(() => {
   height: 88rpx;
   line-height: 88rpx;
   background: $uni-color-primary;
-  color: $uni-text-color-inverse;
+  color: var(--dd-action-primary-text);
   font-size: $uni-font-size-base;
   font-weight: 600;
   border-radius: $uni-radius-btn;
@@ -364,6 +364,10 @@ onUnload(() => {
   &::after {
     border: none;
   }
+}
+.follow-btn:not([disabled]):is(:hover, :active) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .follow-btn.following {

@@ -1600,7 +1600,7 @@ const submitBooking = async () => {
     line-height: 88rpx;
     margin: 0;
     background: $uni-color-primary;
-    color: $uni-text-color-inverse;
+    color: var(--dd-action-primary-text);
     border-radius: $uni-radius-btn;
     font-size: $uni-font-size-base;
     font-weight: 600;
@@ -1620,6 +1620,10 @@ const submitBooking = async () => {
       background: $uni-bg-color-grey;
       color: $uni-text-color-placeholder;
     }
+  }
+  .submit-btn:not([disabled]):is(:hover, :active) {
+    color: var(--dd-action-primary-interactive-text);
+    background: var(--dd-orange-700);
   }
 }
 </style>
