@@ -1,3 +1,5 @@
+import { registerOwnerGuarantees } from '../enterprise-guarantees.js'
+import { guaranteeDetail } from '../../services/enterprise-guarantees.js'
 import { assertConfirmedAmount, confirmedAmountSchema, enterpriseDetail, paymentEligibility, paymentRelations, registerEnterpriseProofSubmission } from '../enterprise-transfer-proofs.js'
 import { persistMultipartUpload } from '../../lib/upload-asset.js'
 import { enterprisePhoneRequired, hasMainlandMobile, mainlandMobilePattern } from '../../lib/business-phone.js'
@@ -62,6 +64,7 @@ async function ensureStoreExists(app: FastifyInstance, storeId?: string) {
 }
 
 export async function registerEnterpriseBookingRoutes(app: FastifyInstance) {
+  registerOwnerGuarantees(app)
   registerEnterpriseProofSubmission(app)
   app.get('/v1/enterprise-bookings', { preHandler: [app.authenticate] }, async (request) => {
     const query = listMyEnterpriseBookingSchema.parse(request.query)
@@ -203,8 +206,8 @@ export async function registerEnterpriseBookingRoutes(app: FastifyInstance) {
 
   app.get('/v1/enterprise-master-orders/:id', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
-    const master = await app.prisma.enterpriseMasterOrder.findUnique({ where: { id }, include: { ...paymentRelations, subOrders: { orderBy: { subOrderNo: 'asc' } }, invoices: { orderBy: { createdAt: 'desc' }, take: 1 }, guaranteeLedgers: { orderBy: { createdAt: 'asc' } } } })
+    const master = await app.prisma.enterpriseMasterOrder.findUnique({ where: { id }, include: { ...paymentRelations, subOrders: { omit: { vehicleEvidence: true, trafficEvidence: true }, orderBy: { subOrderNo: 'asc' } }, invoices: { orderBy: { createdAt: 'desc' }, take: 1 }, guaranteeLedgers: { orderBy: { createdAt: 'asc' } } } })
     if (!master || master.accountId !== request.user.sub) throw createBusinessHttpError(404, '企业主订单不存在')
-    return success({ ...master, ...await enterpriseDetail(app, master) })
+    return success({ ...master, ...await enterpriseDetail(app, master), ...await guaranteeDetail(app.prisma, master, request.user.sub) })
   })
 }

@@ -23,3 +23,9 @@ export function reviewEnterpriseTransferProof(id, data) {
 export function enterpriseTransferProofContentPath(id, assetId) {
   return `${proofBase}/${encodeURIComponent(id)}/assets/${encodeURIComponent(assetId)}/content`
 }
+
+export function submitGuaranteeEvidence(id, data) {
+  return request(`/ops/v1/enterprise-sub-orders/${encodeURIComponent(id)}/guarantee-evidence`, {
+    method: 'POST', data, showPermissionAndNotFoundMessages: true
+  })
+}

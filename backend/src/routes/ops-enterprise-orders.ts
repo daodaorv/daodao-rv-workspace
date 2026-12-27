@@ -1,3 +1,4 @@
+import { evidenceSchema, saveEvidence } from '../services/enterprise-guarantee-evidence.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
@@ -25,6 +26,10 @@ export function registerOpsEnterpriseOrders(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/v1/enterprise-master-orders/:id', { preHandler: [app.authenticate] }, async request => {
     const { storeId, allowFulfill } = await currentStore(request, 'ops.fulfillment.view')
     return success(await getOnsiteEnterpriseOrder(app.prisma, storeId, allowFulfill, request.params.id))
+  })
+  app.post<{ Params: { id: string } }>('/v1/enterprise-sub-orders/:id/guarantee-evidence', { preHandler: app.authenticate }, async request => {
+    const { storeId } = await currentStore(request, 'ops.fulfillment.update')
+    return success(await saveEvidence(app.prisma, { id: request.user.sub, storeId }, request.params.id, evidenceSchema.parse(request.body)))
   })
   app.post<{ Params: { id: string } }>('/v1/enterprise-sub-orders/:id/fulfill', { preHandler: [app.authenticate] }, async request => {
     const { storeId } = await currentStore(request, 'ops.fulfillment.update')

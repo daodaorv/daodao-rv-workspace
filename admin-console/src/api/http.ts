@@ -57,7 +57,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const payload = (await response.json()) as ApiResponse<T>
   if (session) assertCurrent(session)
   if (!response.ok || payload.code !== 0)
-    throw new Error(payload.message || `request failed: ${response.status}`)
+    throw Object.assign(new Error(payload.message || `request failed: ${response.status}`), { statusCode: response.status })
   return payload.data
 }
 export async function requestText(path: string, init?: RequestInit): Promise<Response> {
