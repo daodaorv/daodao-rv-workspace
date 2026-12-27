@@ -870,6 +870,7 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
       if (!existing) {
         throw createHttpError(404, 'wallet freeze ledger not found')
       }
+      if (existing.relatedType === 'enterprise_guarantee_ledger' || ['enterprise_vehicle', 'enterprise_traffic'].includes(existing.freezeType)) throw createHttpError(409, '历史企业保证金请人工核对')
       if (existing.status !== 'active') {
         throw createHttpError(409, 'wallet freeze ledger is not active')
       }
@@ -933,6 +934,7 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
       if (!existing) {
         throw createHttpError(404, 'wallet freeze ledger not found')
       }
+      if (existing.relatedType === 'enterprise_guarantee_ledger' || ['enterprise_vehicle', 'enterprise_traffic'].includes(existing.freezeType)) throw createHttpError(409, '历史企业保证金请人工核对')
       if (existing.status !== 'active') {
         throw createHttpError(409, 'wallet freeze ledger is not active')
       }

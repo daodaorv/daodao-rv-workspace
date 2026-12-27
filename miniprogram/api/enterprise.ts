@@ -1,3 +1,4 @@
+import type { GuaranteeLedger } from '../../mobile-admin/utils/enterprise-guarantee'
 import { API_BASE_URL } from '@/config/api'
 import { uploadPrivateAsset } from './upload'
 import { request, type ResponseData } from '@/utils/request'
@@ -93,15 +94,7 @@ export interface EnterpriseRentalSubOrderRecord {
   updatedAt: string
 }
 
-export interface EnterpriseGuaranteeLedgerRecord {
-  id: string
-  guaranteeNo: string
-  guaranteeType: string
-  status: string
-  amount: number
-  frozenAmount: number
-  deductedAmount: number
-  releasedAmount: number
+export interface EnterpriseGuaranteeLedgerRecord extends GuaranteeLedger {
   reason: string
   createdAt: string
   updatedAt: string
@@ -181,3 +174,11 @@ export const uploadEnterpriseTransferProof = (id: string, filePath: string) =>
 
 export const submitEnterpriseTransferProof = (id: string, assetIds: string[], confirmedAmount: number, remark?: string): Promise<ResponseData<EnterpriseProofSummary>> =>
   request({ url: `/v1/enterprise-master-orders/${encodeURIComponent(id)}/transfer-proofs`, method: 'POST', data: { assetIds, confirmedAmount, remark } })
+
+type OwnerGuaranteeData = { version: number; idempotencyKey: string }
+export function writeEnterpriseGuarantee(id: string, input:
+  | { action: 'pay-wallet' | 'authorize'; data: OwnerGuaranteeData & { paymentPassword: string; confirmedAmount: number } }
+  | { action: 'revoke'; data: OwnerGuaranteeData & { authorizationId: string } }
+) {
+  return request({ url: `/v1/enterprise-guarantees/${encodeURIComponent(id)}/${input.action}`, method: 'POST', data: input.data })
+}

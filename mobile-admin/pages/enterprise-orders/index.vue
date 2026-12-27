@@ -1,12 +1,12 @@
 <template>
   <view class="screen direction-b-screen">
-    <button class="action refresh-action" :disabled="busy" @tap="load(1)">刷新企业订单</button>
+    <button class="action refresh-action" :disabled="busy || recording" @tap="load(1)">刷新企业订单</button>
     <view v-if="error" class="error">{{ error }}</view>
     <view v-else-if="!busy && !items.length">暂无本店相关企业订单</view>
     <view v-for="item in items" :key="item.id" class="card">
       <view class="section-title">{{ item.masterOrderNo }} · {{ enterpriseRentalStatusLabel('master', item.status) }}</view>
       <view class="support">本店相关子订单 {{ item.subOrders.length }} 个</view>
-      <button class="action" :disabled="busy" @tap="toggle(item)">{{ selected?.id === item.id ? '收起详情' : '查看详情' }}</button>
+      <button class="action" :disabled="busy || recording" @tap="toggle(item)">{{ selected?.id === item.id ? '收起详情' : '查看详情' }}</button>
       <template v-if="selected?.id === item.id">
         <view>主单创建时间：{{ formatTime(selected.createdAt) }}</view>
         <view v-for="sub in selected.subOrders" :key="sub.id" class="sub-order">
@@ -14,15 +14,17 @@
           <view>取车门店：{{ sub.pickupStoreName || '待确认' }}</view>
           <view>还车门店：{{ sub.returnStoreName || '待确认' }}</view>
           <view>库存状态：{{ enterpriseRentalStatusLabel('inventory', sub.inventoryStatus) }}</view>
-          <button class="action action-primary" v-if="sub.canFulfill === true" :disabled="busy" @tap="fulfill(item, sub)">完成履约</button>
+          <button class="action" v-if="sub.canFulfill === true" :disabled="busy || recording" @tap="fulfill(item, sub)">完成履约</button>
+          <GuaranteeEvidence :sub="sub" :busy="busy || recording" @pending="recording = $event" :format-time="formatTime" :refresh="() => run(() => readDetail(item.id))" />
         </view>
       </template>
     </view>
-    <button class="action" v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多订单</button>
+    <button class="action" v-if="items.length < total" :disabled="busy || recording" @tap="load(page + 1)">加载更多订单</button>
   </view>
 </template>
 
 <script setup>
+import GuaranteeEvidence from './GuaranteeEvidence.vue'
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { request, requireSession } from '../../utils/api.js'
@@ -34,6 +36,7 @@ const selected = ref(null)
 const total = ref(0)
 const page = ref(1)
 const busy = ref(false)
+const recording = ref(false)
 const error = ref('')
 
 function formatTime(value) {
@@ -43,7 +46,7 @@ function formatTime(value) {
 }
 
 async function run(action) {
-  if (busy.value || !requireSession()) return
+  if (recording.value || busy.value || !requireSession()) return
   busy.value = true
   error.value = ''
   try {
@@ -111,6 +114,7 @@ onShow(() => load(1))
 </script>
 
 <style scoped>
+.screen { font-variant-numeric: tabular-nums; }
 .direction-b-screen .action { margin-top: 16rpx; }
 .direction-b-screen .refresh-action { margin: 0 0 24rpx; }
 .sub-order {

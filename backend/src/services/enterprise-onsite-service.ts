@@ -19,10 +19,11 @@ function masterSelect(storeId: string) {
   return {
     id: true, masterOrderNo: true, status: true, paymentStatus: true, createdAt: true,
     enterpriseRequest: { select: endpointStores },
+    guaranteeLedgers: { where: { version: { gt: 0 }, poolKey: { not: null }, status: { in: ['held', 'partially_deducted'] } }, select: { guaranteeType: true } },
     subOrders: {
       where: relatedSubOrders(storeId),
       orderBy: { subOrderNo: 'asc' },
-      select: { id: true, subOrderNo: true, status: true, inventoryStatus: true, order: { select: endpointStores } }
+      select: { actualReturnedAt: true, id: true, subOrderNo: true, status: true, inventoryStatus: true, order: { select: endpointStores } }
     }
   } as const satisfies Prisma.EnterpriseMasterOrderSelect
 }
@@ -30,11 +31,12 @@ function masterSelect(storeId: string) {
 function onsiteMaster(
   master: Prisma.EnterpriseMasterOrderGetPayload<{ select: ReturnType<typeof masterSelect> }>, storeId: string, allowFulfill: boolean
 ) {
-  const { enterpriseRequest, subOrders, paymentStatus, ...basic } = master
+  const { enterpriseRequest, guaranteeLedgers, subOrders, paymentStatus, ...basic } = master
   return { ...basic, subOrders: subOrders.map(({ order, ...sub }) => {
     const stores = order ?? enterpriseRequest
+    const evidenceTypes = allowFulfill && stores?.returnStore?.id === storeId && sub.status === 'fulfilled' ? guaranteeLedgers.map(row => row.guaranteeType) : []
     return {
-      ...sub, pickupStoreName: stores?.pickupStore?.name ?? '', returnStoreName: stores?.returnStore?.name ?? '',
+      ...sub, evidenceTypes, canRecordGuaranteeEvidence: evidenceTypes.length > 0, pickupStoreName: stores?.pickupStore?.name ?? '', returnStoreName: stores?.returnStore?.name ?? '',
       canFulfill: allowFulfill && paymentStatus !== 'proof_pending' && stores?.returnStore?.id === storeId && sub.inventoryStatus === 'confirmed'
         && !['fulfilled', 'cancelled', 'refunded'].includes(sub.status)
     }
