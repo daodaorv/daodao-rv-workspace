@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { expect } from '@playwright/test'
 import { test, loginSession } from './admin-session'
 
@@ -24,7 +25,7 @@ test('handoff discount store applies and headquarters approves the service line'
   const workspace = await request.put(api + '/v1/auth/workspace',{headers:staffHeaders,data:{storeId}})
   expect(workspace.ok()).toBeTruthy()
   const profile = (await (await request.get(api + '/v1/users/profile',{headers:staffHeaders})).json()).data
-  await page.addInitScript(s => localStorage.setItem('daodao-admin-auth',JSON.stringify(s)), {token:staff.token,refreshToken:staff.refreshToken,profile})
+  await mockSessionRestore(page, staff.token)
   await page.goto('/value-fees/handoff-services')
   await page.getByRole('row').filter({hasText:orderNo}).locator('.el-table__expand-icon').click()
   await page.getByRole('button',{name:'项目减免'}).click()
@@ -36,7 +37,7 @@ test('handoff discount store applies and headquarters approves the service line'
   await expect(apply.getByRole('button',{name:'批准减免'})).toHaveCount(0)
   const context = await browser.newContext()
   try {
-    await context.addInitScript(s => localStorage.setItem('daodao-admin-auth',JSON.stringify(s)), {token:admin.token,refreshToken:admin.refreshToken,profile:admin.user})
+    await mockSessionRestore(context, admin.token)
     const finance = await context.newPage()
     await finance.goto(new URL('/',page.url()).href)
     await finance.getByRole('button',{name:'待审取还车减免'}).click()

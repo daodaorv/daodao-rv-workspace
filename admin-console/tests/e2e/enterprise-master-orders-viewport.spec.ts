@@ -1,8 +1,9 @@
+import { mockSessionRestore } from './session-restore'
 import { expect } from '@playwright/test'
 import { test } from './admin-session'
 
 test('enterprise rental order table scrolls independently and opens details by keyboard', async ({ page, adminSession: data }) => {
-  await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), { token: data.token, refreshToken: data.refreshToken, profile: data.user })
+  await mockSessionRestore(page, data.token)
   const order = { id: 'viewport-master', masterOrderNo: 'EM-VIEWPORT', status: 'partially_fulfilled', actualAmount: 10000, paidAmount: 10000, guaranteeAmount: 1000 }
   await page.route('**/api/admin/v1/enterprise-master-orders?*', route => route.fulfill({ json: { code: 0, data: { items: [order, { ...order, id: 'viewport-settled', masterOrderNo: 'EM-SETTLED', status: 'settled' }], total: 2 } } }))
   await page.route('**/api/admin/v1/enterprise-master-orders/viewport-master', route => route.fulfill({ json: { code: 0, data: { ...order, contractStatus: 'signed', paymentStatus: 'paid', invoiceStatus: 'future_invoice_code', subOrders: [{ id: 'sub', subOrderNo: 'EM-VIEWPORT-1', status: 'ready', inventoryStatus: 'confirmed', actualAmount: 10000 }, { id: 'sub-paused', subOrderNo: 'EM-VIEWPORT-2', status: 'suspended', inventoryStatus: 'confirmed', actualAmount: 0 }], invoices: [], guaranteeLedgers: [{ id: 'unknown-guarantee', guaranteeType: 'future_guarantee_type', status: 'future_guarantee_status', amount: 500 }] } } }))
@@ -32,7 +33,7 @@ test('enterprise rental order table scrolls independently and opens details by k
 
 test('enterprise pending guarantee remains read-only when admin wallet payment is closed', async ({ page, adminSession: data }) => {
   test.skip(process.env.ADMIN_CONSOLE_E2E_ISOLATED !== '1', 'Requires isolated backend')
-  await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), { token: data.token, refreshToken: data.refreshToken, profile: data.user })
+  await mockSessionRestore(page, data.token)
   const order = { id: 'payment-master', masterOrderNo: 'EM-PAYMENT', status: 'paid', actualAmount: 10000, paidAmount: 10000, guaranteeAmount: 1500 }
   const guarantees = [{ id: 'pending-vehicle', guaranteeType: 'vehicle', amount: 1000, status: 'pending' }, { id: 'frozen-traffic', guaranteeType: 'traffic', amount: 500, status: 'frozen' }]
   const writes: string[] = []

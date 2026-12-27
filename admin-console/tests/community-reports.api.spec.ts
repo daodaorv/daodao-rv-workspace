@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -20,12 +21,7 @@ describe('community reports api', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
-    localStorage.setItem(
-      'daodao-admin-auth',
-      JSON.stringify({
-        token: 'token-community-report'
-      })
-    )
+    setAccessToken('token-community-report')
   })
 
   it('requests community comments, comment review, reports and report handling', async () => {

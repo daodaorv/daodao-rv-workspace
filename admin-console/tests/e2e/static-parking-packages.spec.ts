@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { expect, test } from '@playwright/test'
 
 test.use({ channel: 'chrome' })
@@ -8,7 +9,7 @@ test('opens static parking package configuration with independent prices for all
   const login = await request.post(`${API_BASE_URL}/v1/auth/login`, { data: { phone: '13900000000', password: 'Passw0rd!' }, headers: { 'x-contract-test': 'pc-e2e-static-parking' } })
   expect(login.ok()).toBeTruthy()
   const auth = (await login.json()).data
-  await page.addInitScript((value) => localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: value.token, refreshToken: value.refreshToken, profile: value.user })), auth)
+  await mockSessionRestore(page, auth.token)
   await page.goto('/hosting/static-parking')
   await expect(page.getByRole('tab', { name: '托管车辆', exact: true })).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('tab', { name: '套餐设置', exact: true }).click()

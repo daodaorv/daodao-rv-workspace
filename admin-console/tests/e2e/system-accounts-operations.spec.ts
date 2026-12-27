@@ -1,9 +1,9 @@
+import { mockSessionRestore } from './session-restore'
 import { expect, test } from '@playwright/test'
 
 const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? process.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:3201/api'
 const ADMIN_PHONE = '13900000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
-const AUTH_STORAGE_KEY = 'daodao-admin-auth'
 
 interface LoginPayload {
   token: string
@@ -96,19 +96,7 @@ test('system account operations page shows invitation and password reset flows',
     })
   })
 
-  await page.addInitScript(
-    ({ session, storageKey }) => {
-      localStorage.setItem(storageKey, JSON.stringify(session))
-    },
-    {
-      storageKey: AUTH_STORAGE_KEY,
-      session: {
-        token: adminSession.token,
-        refreshToken: adminSession.refreshToken,
-        profile: adminSession.user
-      }
-    }
-  )
+  await mockSessionRestore(page, adminSession.token)
 
   await page.goto('/system/roles')
   await page.getByRole('button', { name: '新建自定义角色' }).click()

@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,7 +15,7 @@ test('uploads, reloads, previews, and deletes a media-library OSS asset', async 
   })
   expect(login.ok()).toBeTruthy()
   const session = (await login.json()).data
-  await page.addInitScript(value => localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: value.token, refreshToken: value.refreshToken, profile: value.user })), session)
+  await mockSessionRestore(page, session.token)
   await page.goto('/media/library')
   await expect(page.getByRole('heading', { name: '媒体资源中心' })).toBeVisible()
   const library = page.locator('.library-grid')

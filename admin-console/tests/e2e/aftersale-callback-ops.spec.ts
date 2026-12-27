@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { prepareRentalFixture } from './rental-fixture'
 import { expect, test } from '@playwright/test'
 
@@ -5,7 +6,6 @@ const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0
 const ADMIN_PHONE = '13900000000'
 const CUSTOMER_PHONE = '13800000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
-const AUTH_STORAGE_KEY = 'daodao-admin-auth'
 const PC_ADMIN_PERMISSIONS = [
   'dashboard.view',
   'orders.view',
@@ -274,19 +274,7 @@ test('aftersale operator submits claim and vendor payment callbacks from PC page
       })
     })
 
-    await page.addInitScript(
-      ({ session, storageKey }) => {
-        localStorage.setItem(storageKey, JSON.stringify(session))
-      },
-      {
-        storageKey: AUTH_STORAGE_KEY,
-        session: {
-          token: adminSession.token,
-          refreshToken: adminSession.refreshToken,
-          profile: adminProfile
-        }
-      }
-    )
+    await mockSessionRestore(page, adminSession.token)
 
     await page.clock.setFixedTime(new Date(resolution.agreementDueAt))
     await page.goto('/orders/aftersale')

@@ -19,7 +19,6 @@ export interface UserProfile {
 
 export interface LoginPayload {
   token: string
-  refreshToken: string
   user: UserProfile
   isNewUser?: boolean
 }

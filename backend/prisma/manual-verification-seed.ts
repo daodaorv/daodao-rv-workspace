@@ -1,3 +1,4 @@
+import { sealSystemConfig } from '../src/services/system-settings-service.js'
 import 'dotenv/config'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -419,12 +420,12 @@ async function seedSystemSettings(prisma: PrismaClient, updatedById: string) {
     await prisma.systemConfig.upsert({
       where: { category: config.category },
       update: {
-        value: config.value,
+        value: sealSystemConfig(config.category, config.value),
         updatedById
       },
       create: {
         category: config.category,
-        value: config.value,
+        value: sealSystemConfig(config.category, config.value),
         updatedById
       }
     })

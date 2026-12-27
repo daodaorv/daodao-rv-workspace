@@ -1,3 +1,4 @@
+import { sealSystemConfig } from '../../src/services/system-settings-service.js'
 import { prisma } from '../../src/lib/prisma.js'
 import { assertTestDataMutationAllowed } from '../../src/lib/test-data-mutation-guard.js'
 export async function setupCommunityIdentity() {
@@ -7,8 +8,8 @@ export async function setupCommunityIdentity() {
   const value = { appId: 'wxCommunityTest', enabled: true, appSecret: 'fixture-only' }
   await prisma.systemConfig.upsert({
     where: { category: 'wechat' },
-    create: { category: 'wechat', value },
-    update: { value }
+    create: { category: 'wechat', value: sealSystemConfig('wechat', value) },
+    update: { value: sealSystemConfig('wechat', value) }
   })
   const identity = await prisma.customerIdentity.create({
     data: {

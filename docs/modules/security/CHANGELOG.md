@@ -1,3 +1,10 @@
+## 2026-12-27 · v2026.12.27-security.5 · 配置、PC 会话、提现和后端镜像
+
+- 更新 `docs/contract-sync.md`、`backend/.env.example`、`docker-compose.yml` 与本记录。系统配置 JSON 内敏感字段加密，未改变表结构。PC 登录与刷新用 Cookie，新增 PC 退出，移动端令牌契约不变。提现复用原权限、审核人和唯一转账约束，补出金审计与并发保护。
+- 本地基础镜像分阶段编译，运行层保留 Prisma 迁移工具和应用静态引用的人工验收模块，排除 tests 和开发依赖。以 node 用户运行，迁移前核验 /app/storage 下 uploads、private-contracts、private-vehicle-acceptance、private-cooperation-finance 可读写及进入。已有卷需提前核对实际 UID/GID，不自动修改宿主目录属主。
+- 隔离验证覆盖旧配置转换、密文篡改、账号及权限边界、同单并发、审计、PC Cookie 轮换与退出。定向浏览器首轮 2 项及修正后 4 项通过，另开取还车开关补验 8 项通过，定向临时库均已精确清理。Windows 临时目录复现编译和依赖裁剪，确认 Prisma CLI、生成客户端及入口存在，直接开发依赖均已排除。当前主机无 Docker，需在 Linux 隔离环境实测镜像、已有卷及只读挂载。未操作开发库、生产库、真实密钥或真实出金。
+- 回退需同步恢复后端、PC、依赖锁与镜像，重新登录，并按授权恢复转换前的配置备份。保留密钥直至回退窗口结束。不得回放已提交的转账或回滚已发生的资金流水。
+
 ## 2026-12-26 · v2026.12.26-security.4 · H-07 生产依赖门禁
 
 - 更新本记录和 `docs/modules/security/dependency-audit.md`。更新后端包清单与四端锁文件，限定 Prisma 配置覆盖范围，适配 Zod 4 字典、套餐、营地、配置类型、局部更新和网址校验。无 API、数据库结构或迁移变更。

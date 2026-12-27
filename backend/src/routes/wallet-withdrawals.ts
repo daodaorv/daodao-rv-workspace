@@ -1,3 +1,4 @@
+import { BusinessHttpError } from '../lib/http-error.js'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma, WalletWithdrawal } from '@prisma/client'
 import { z } from 'zod'
@@ -169,7 +170,7 @@ export async function registerAdminWalletWithdrawalRoutes(app: FastifyInstance, 
         restoredAmount: body.action === 'reject' ? Number((withdrawal.amount / 100).toFixed(2)) : 0
       })
     } catch (error) {
-      const message = error instanceof Error ? error.message : '提现审核失败'
+      const message = (error as { code?: string }).code === 'P2025' ? '当前提现单不可审核' : error instanceof Error ? error.message : '提现审核失败'
       const statusCode = message === 'pc admin permission required' ? 403 : message === '提现单不存在' ? 404 : 409
       return reply.status(statusCode).send({
         code: statusCode,
@@ -183,10 +184,10 @@ export async function registerAdminWalletWithdrawalRoutes(app: FastifyInstance, 
     try {
       await requireFinanceAccess(app, request, mobile, 'wallet.withdrawals.review')
       const { id } = request.params as { id: string }
-      return success(await submitWalletWechatTransfer({ withdrawalId: id }))
+      return success(await submitWalletWechatTransfer({ withdrawalId: id, actorId: request.user.sub }))
     } catch (error) {
       const statusCode = (error as { statusCode?: number }).statusCode ?? 409
-      return reply.status(statusCode).send({ code: statusCode, message: error instanceof Error ? error.message : '提现转账提交失败', data: null })
+      return reply.status(statusCode).send({ code: statusCode, message: error instanceof BusinessHttpError ? error.message : '提现转账未能提交，请先核对转账状态', data: null })
     }
   })
 }

@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { expect, test } from '@playwright/test'
 
 test('rental rules supports four viewport widths and keyboard cancellation', async ({ page, request }) => {
@@ -7,9 +8,7 @@ test('rental rules supports four viewport widths and keyboard cancellation', asy
   })
   expect(login.ok()).toBeTruthy()
   const { data } = await login.json()
-  await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), {
-    token: data.token, refreshToken: data.refreshToken, profile: data.user
-  })
+  await mockSessionRestore(page, data.token)
   let writes = 0
   await page.route(/\/v1\/rules\/rental(?:\?|$)/, route => {
     if (route.request().method() !== 'GET') {

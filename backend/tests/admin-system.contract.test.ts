@@ -1,3 +1,4 @@
+import { openSystemConfig } from '../src/services/system-settings-service.js'
 import type { Prisma } from '@prisma/client'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -258,7 +259,9 @@ describe('admin system rbac audit contract', () => {
     expect(saved.json().data.config.bankAccountNo).toBe('[REDACTED]')
     expect((await app.inject({ url: root + '/settings', headers })).body).not.toContain(secret)
     expect((await save(saved.json().data.config)).statusCode).toBe(200)
-    expect((await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'payment' } })).value).toMatchObject({ bankAccountNo: secret })
+    const storedPayment = (await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'payment' } })).value
+    expect(storedPayment).not.toMatchObject({ bankAccountNo: secret })
+    expect(openSystemConfig('payment', storedPayment)).toMatchObject({ bankAccountNo: secret })
     expect((await app.inject({ url: root + '/contract-templates', headers })).statusCode).toBe(200)
     await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [] } })
     expect((await save(prior.config)).statusCode).toBe(403)
@@ -936,7 +939,9 @@ describe('admin system rbac audit contract', () => {
     expect(detail.json().data.config).toMatchObject({ apiAccessKey: '[REDACTED]', apiAccessSecret: '[REDACTED]', eventCallbackSecret: '[REDACTED]' })
     const replay = await app.inject({ method: 'PUT', url: root + '/telematics', headers, payload: { config: detail.json().data.config, reason: '验证原值保留' } })
     expect(replay.statusCode).toBe(200)
-    expect((await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'telematics' } })).value).toMatchObject({ apiAccessKey: 'iot-ak', apiAccessSecret: 'iot-sk', eventCallbackSecret: 'callback-secret' })
+    const storedTelematics = (await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'telematics' } })).value
+    expect(storedTelematics).not.toMatchObject({ apiAccessKey: 'iot-ak', apiAccessSecret: 'iot-sk', eventCallbackSecret: 'callback-secret' })
+    expect(openSystemConfig('telematics', storedTelematics)).toMatchObject({ apiAccessKey: 'iot-ak', apiAccessSecret: 'iot-sk', eventCallbackSecret: 'callback-secret' })
     expect(JSON.stringify(auditResponse.json())).not.toContain('iot-ak')
     expect(JSON.stringify(auditResponse.json())).not.toContain('iot-sk')
     expect(JSON.stringify(auditResponse.json())).not.toContain('callback-secret')

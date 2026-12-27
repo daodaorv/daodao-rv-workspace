@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:3201/api').replace(/\/+$/, '')
@@ -32,7 +33,7 @@ describe('admin vehicles api', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
-    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'token-vehicles' }))
+    setAccessToken('token-vehicles')
   })
 
   it('requests the admin vehicle ledger with sanitized query params', async () => {

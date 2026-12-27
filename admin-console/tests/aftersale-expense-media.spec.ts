@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import fs from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,7 +14,7 @@ describe('售后费用 PDF 媒体控件', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
-    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'admin-token' }))
+    setAccessToken('admin-token')
   })
 
   it('专用上传控件校验 PDF MIME 与魔数，并使用延后上传队列', () => {

@@ -1,3 +1,4 @@
+import { sealSystemConfig } from '../services/system-settings-service.js'
 import { csvEscape } from '../lib/csv.js'
 import { mainlandMobilePattern } from '../lib/business-phone.js'
 import { registerContractTemplateRoutes } from './contract-template-management.js'
@@ -739,8 +740,8 @@ function registerSettingsRoutes(app: FastifyInstance, authorize: (request: Fasti
       }
       await app.prisma.systemConfig.upsert({
         where: { category: 'wechat' },
-        create: { category: 'wechat', value: config, updatedById: request.user.sub },
-        update: { value: config, updatedById: request.user.sub }
+        create: { category: 'wechat', value: sealSystemConfig('wechat', config), updatedById: request.user.sub },
+        update: { value: sealSystemConfig('wechat', config), updatedById: request.user.sub }
       })
       committed = true
       const oldIds = [merchantCert && previous.merchantCert?.id, merchantKey && previous.merchantKey?.id,

@@ -1,10 +1,11 @@
+import { mockSessionRestore } from './session-restore'
 import { expect, test } from '@playwright/test'
 
 test('enterprise booking ledger and drawers support four widths and keyboard cancellation', async ({ page, request }) => {
   const login = await request.post(`${process.env.ADMIN_CONSOLE_E2E_API_BASE_URL}/v1/auth/login`, { data: { phone: '13900000000', password: 'Passw0rd!' } })
   expect(login.ok()).toBeTruthy()
   const { data } = await login.json()
-  await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), { token: data.token, refreshToken: data.refreshToken, profile: data.user })
+  await mockSessionRestore(page, data.token)
   const writes: string[] = []
   await page.route('**/api/admin/v1/enterprise-bookings**', route => {
     if (route.request().method() !== 'GET') {

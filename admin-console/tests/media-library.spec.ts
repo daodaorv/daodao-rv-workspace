@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -15,7 +16,7 @@ function success<T>(data: T) {
 beforeEach(() => {
   fetchMock.mockReset()
   localStorage.clear()
-  localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'media-token' }))
+  setAccessToken('media-token')
 })
 
 describe('媒体资源中心页面契约', () => {

@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -29,7 +30,7 @@ describe('admin system api', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
-    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'token-system' }))
+    setAccessToken('token-system')
   })
 
   it('saves the complete WeChat connection with PEM files in one multipart request', async () => {
