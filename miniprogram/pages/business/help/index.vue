@@ -54,7 +54,10 @@
 				<text class="service-hours">{{ entry?.serviceHours }}</text>
 			</view>
 			<view class="service-grid">
-				<CustomerServiceEntry class="service-item service-contact" />
+				<CustomerServiceEntry class="service-item service-contact">
+					<view class="service-icon"><image class="vi-icon" src="/static/icons/customer-service.png" mode="aspectFit" /></view>
+					<text>联系客服</text>
+				</CustomerServiceEntry>
 				<view
 					v-for="item in serviceEntries"
 					:key="item.id"
@@ -62,7 +65,7 @@
 					@tap="handleServiceAction()"
 				>
 					<view class="service-icon">
-						<u-icon :name="item.icon" size="28" color="#FF8A1F" />
+						<image class="vi-icon" src="/static/icons/help.png" mode="aspectFit" />
 					</view>
 					<view class="service-info">
 						<text class="service-title">{{ item.title }}</text>
@@ -150,7 +153,7 @@
 		<view class="contact-section">
 			<view class="contact-card">
 				<view class="contact-icon">
-					<u-icon name="chat-fill" size="40" color="#FF8A1F" />
+					<image class="vi-icon" src="/static/icons/customer-service.png" mode="aspectFit" />
 				</view>
 				<view class="contact-content">
 					<text class="contact-title">没有找到答案？</text>
@@ -700,4 +703,6 @@ onMounted(() => {
 	  background: var(--dd-orange-700);
 	}
 }
+
+.vi-icon { width: 44rpx; height: 44rpx; flex-shrink: 0; }
 </style>

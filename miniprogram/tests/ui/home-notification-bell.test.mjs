@@ -82,6 +82,7 @@ function setup(destination = home, { platform = 'h5', isNewUser = true, selectio
     },
     './logger': { logger },
     '@/utils/logger': { logger },
+    '@/utils/use-navigation-bar': { useNavigationBar: () => ({ style: {} }) },
     '@/utils/share': { resolveShareLanding: async () => null },
     '@/api/auth': {
       register: async ({ phone }) => ({ ...account, userInfo: { id: 'registered', phone } }),

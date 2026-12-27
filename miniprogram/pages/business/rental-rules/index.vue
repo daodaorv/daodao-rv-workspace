@@ -1,6 +1,5 @@
 <template>
   <view class="rules-page">
-    <view class="rules-header"><text class="back" @tap="goBack">‹</text><text class="title">租车须知</text><view class="header-spacer" /></view>
     <view class="tabs"><view v-for="tab in tabs" :key="tab.key" class="tab" :class="{active: activeTab===tab.key}" @tap="activeTab=tab.key">{{ tab.label }}</view></view>
     <scroll-view scroll-y class="body">
       <view v-if="loading" class="empty">正在加载...</view>
@@ -33,7 +32,6 @@ const visibleSections = computed(() => sections.value.filter(section => {
   return activeTab.value === 'guide' ? (!isProcess && !isBooking) || /(guide|指南|驾驶|设施|厨房|卫生|房车)/i.test(id) : activeTab.value === 'process' ? isProcess : isBooking
 }))
 async function load() { loading.value = true; try { sections.value = (await getRentalRules({productType:'vehicle'})).sections } finally { loading.value = false } }
-function goBack() { uni.navigateBack({delta:1}) }
 onLoad((query) => { if (query?.tab && tabs.some(tab => tab.key === query.tab)) activeTab.value = query.tab as TabKey })
 onMounted(load)
 </script>
@@ -42,35 +40,11 @@ onMounted(load)
 .rules-page {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: calc(100vh - var(--window-top, 0px));
   color: $dd-ink;
   background: $dd-bg;
 }
 
-.rules-header {
-  flex-shrink: 0;
-  height: 96rpx;
-  padding: env(safe-area-inset-top) 28rpx 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: $dd-bg;
-}
-
-.back {
-  display: flex;
-  align-items: center;
-  min-height: 88rpx;
-  width: 88rpx;
-  font-size: 56rpx;
-  color: $dd-teal-700;
-}
-
-.header-spacer {
-  width: 88rpx;
-}
-
-.title,
 .section-title {
   font-size: $dd-mini-title;
   font-weight: 700;
@@ -85,7 +59,12 @@ onMounted(load)
 
 .tab {
   flex: 1;
-  padding: 24rpx 0;
+  min-height: max(88rpx, 44px);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
   border-bottom: 6rpx solid transparent;
   color: $dd-text-secondary;
   text-align: center;

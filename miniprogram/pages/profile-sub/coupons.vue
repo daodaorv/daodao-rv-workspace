@@ -42,7 +42,7 @@
 		<scroll-view class="coupons-list" scroll-y="true">
 			<!-- 空状态 -->
 			<view v-if="filteredCoupons.length === 0" class="empty-state">
-				<u-icon name="gift" size="80" color="var(--dd-line)"></u-icon>
+				<image class="coupon-empty-icon" src="/static/icons/coupon.png" mode="aspectFit" />
 				<text class="empty-text">暂无{{ tabs[currentTab].name }}优惠券</text>
 			</view>
 
@@ -661,4 +661,6 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 		}
 	}
 }
+
+.coupon-empty-icon { width: 112rpx; height: 112rpx; }
 </style>

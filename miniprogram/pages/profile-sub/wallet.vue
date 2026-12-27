@@ -46,7 +46,7 @@
     <view class="quick-links">
       <view class="link-item" @tap="goToCoupons">
         <view class="link-icon coupons">
-          <u-icon name="gift-fill" size="24" color="var(--dd-teal-700)"></u-icon>
+          <image class="vi-icon" src="/static/icons/coupon.png" mode="aspectFit" />
         </view>
         <view class="link-info">
           <text class="link-title">我的优惠券</text>
@@ -955,4 +955,6 @@ onPullDownRefresh(() => {
   border: 0;
 }
 
+
+.vi-icon { width: 44rpx; height: 44rpx; flex-shrink: 0; }
 </style>

@@ -62,7 +62,7 @@
       </view>
 
       <view v-else class="hero-empty">
-        <image class="empty-image" :src="emptyState.image" mode="aspectFit"></image>
+        <view class="empty-badge"><image class="empty-image" :src="emptyState.image && emptyState.image !== '/static/images/empty-vehicle.png' ? emptyState.image : fallbackEmptyState.image" mode="aspectFit" /></view>
         <text class="hero-title">{{ emptyState.title }}</text>
         <text class="hero-subtitle">{{ emptyState.subtitle }}</text>
         <button class="light-btn" @tap="handleEmptyAction">{{ emptyState.buttonText || copy.goHosting }}</button>
@@ -204,7 +204,7 @@ const fallbackEmptyState: EmptyStateItem = {
   id: 'hosting-empty-fallback',
   title: copy.emptyTitle,
   subtitle: copy.emptySubtitle,
-  image: '/static/images/empty-vehicle.png',
+  image: '/static/icons/home/service-hosting.png',
   buttonText: copy.goHosting,
   link: '/pages/hosting-sub/old-car/index'
 }
@@ -665,11 +665,16 @@ onShareAppMessage(() => getShareContent())
   border: 1rpx solid var(--dd-nav);
 }
 
-.empty-image {
-  width: 220rpx;
-  height: 220rpx;
-  margin-bottom: 12rpx;
+.empty-badge {
+  display: grid;
+  place-items: center;
+  width: 116rpx;
+  height: 116rpx;
+  border-radius: 50%;
+  margin-bottom: 16rpx;
+  background: var(--dd-teal-100);
 }
+.empty-image { width: 72rpx; height: 72rpx; }
 
 .section {
   margin-bottom: 28rpx;

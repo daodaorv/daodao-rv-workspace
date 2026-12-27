@@ -4,7 +4,8 @@
 			"path": "pages/index/index",
 			"style": {
 				"navigationBarTitleText": "叨叨房车",
-				"navigationStyle": "custom"
+				"navigationStyle": "custom",
+				"mp-alipay": { "transparentTitle": "always", "titlePenetrate": "YES" }
 			}
 		},
 		{
@@ -507,7 +508,8 @@
 					"path": "rental-rules/index",
 					"style": {
 						"navigationBarTitleText": "租车须知",
-						"navigationStyle": "custom"
+						"navigationBarBackgroundColor": "#FFF8F0",
+						"navigationBarTextStyle": "black"
 					}
 				}
 			]

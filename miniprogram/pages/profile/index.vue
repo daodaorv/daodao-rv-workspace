@@ -1,10 +1,10 @@
 <template>
-	<view class="profile-page">
+	<view class="profile-page" :style="navigationStyle">
 		<!-- 沉浸式头部背景 -->
 		<view class="header-bg"></view>
 
 		<!-- 用户信息区 -->
-		<view class="user-section" :style="{ paddingTop: (statusBarHeight + 44) + 'px' }" @tap="handleLogin">
+		<view class="user-section" @tap="handleLogin">
 			<image class="profile-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
 			<view class="user-row">
 				<view class="avatar-box">
@@ -13,16 +13,17 @@
 						:src="isLogin ? userInfo.avatar : '/static/default-avatar.png'"
 						mode="aspectFill"
 					></image>
-					<view v-if="isLogin" class="vip-tag">
-						<u-icon name="star-fill" size="10" color="var(--dd-orange-600)"></u-icon>
-						<text class="vip-text">{{ userInfo.levelName }}</text>
-					</view>
 				</view>
 				
 				<view class="info-box">
 					<view class="name-row">
 						<text class="nickname">{{ isLogin ? userInfo.nickname : '点击登录/注册' }}</text>
 						<u-icon v-if="!isLogin" name="arrow-right" size="14" color="var(--dd-ink)"></u-icon>
+					</view>
+
+					<view v-if="isLogin" class="vip-tag">
+						<image class="vip-tag-icon" src="/static/icons/crown.png" mode="aspectFit" />
+						<text class="vip-text">{{ userInfo.levelName }}</text>
 					</view>
 					<text class="subtitle">{{ isLogin ? `ID: ${userInfo.id || '未知'}` : '登录后享受更多权益' }}</text>
 				</view>
@@ -32,7 +33,7 @@
 			<view class="vip-banner" v-if="isLogin" @tap.stop="navigateTo('/pages/business/membership/index')">
 				<view class="vip-content">
 					<view class="vip-left">
-						<u-icon name="star-fill" size="18" color="var(--dd-orange-600)"></u-icon>
+						<image class="vip-banner-icon" src="/static/icons/crown.png" mode="aspectFit" />
 						<text class="vip-label">PLUS会员</text>
 					</view>
 					<view class="vip-right">
@@ -154,10 +155,10 @@
 </template>
 
 <script setup lang="ts">
+import { useNavigationBar } from '@/utils/use-navigation-bar'
 import { ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { isLoggedIn, getCurrentUser, requireLogin, logout as logoutUtil } from '@/utils/auth';
-import { getWindowInfo } from '@/utils/system';
 import { BackendOrderStatus } from '@/utils/orderStatus';
 import { getOrders } from '@/api/order';
 import { logger } from '@/utils/logger';
@@ -166,12 +167,10 @@ import { getWalletSummary } from '@/api/wallet';
 import { partnerHandoverApi } from '@/api/cooperation';
 import { hasMainlandMobile } from '@/utils/business-phone';
 
-// 获取系统状态栏高度
-const statusBarHeight = ref(0);
+const { style: navigationStyle } = useNavigationBar()
+
 const acceptanceEnabled=import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED==='true';
 const cooperationEnabled=import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED==='true'&&import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED==='true';
-const windowInfo = getWindowInfo();
-statusBarHeight.value = windowInfo.statusBarHeight || 0;
 
 // 登录状态
 const isLogin = ref(false);
@@ -218,7 +217,7 @@ const gridMenu = ref<GridMenuItem[]>([
 ]);
 
 const listMenu = ref<ListMenuItem[]>([
-  { name: '托管中心', icon: 'home-fill', path: '/pages/hosting/index' },
+  { name: '托管中心', icon: 'home-fill', iconImage: '/static/icons/home/service-hosting.png', path: '/pages/hosting/index' },
   { name: '我的托管车辆', icon: 'car-fill', path: '/pages/hosting-sub/vehicle-list/index' },
   { name: '托管收益', icon: 'rmb-circle-fill', path: '/pages/hosting-sub/income/index' },
   { name: '电子合同', icon: 'file-text', iconImage: '/static/icons/contract.png', path: '/pages/contracts/index' },
@@ -385,7 +384,7 @@ const navigateTo = (url: string) => {
 .user-section {
 	position: relative;
 	z-index: 1;
-	padding: 0 $uni-spacing-lg $uni-spacing-md;
+	padding: calc(var(--navigation-top) + var(--navigation-row) + 12rpx) $uni-spacing-lg $uni-spacing-md;
 }
 
 .profile-wordmark {
@@ -413,28 +412,23 @@ const navigateTo = (url: string) => {
 		box-shadow: $uni-shadow-sm;
 	}
 	
-	.vip-tag {
-		position: absolute;
-		bottom: -6rpx;
-		left: 50%;
-		transform: translateX(-50%);
-		background-color: $dd-teal-800;
-		color: $dd-orange-100;
-		font-size: 20rpx;
-		padding: 2rpx 12rpx;
-		border-radius: 16rpx;
-		display: flex;
-		align-items: center;
-		gap: 4rpx;
-		white-space: nowrap;
-		border: 2rpx solid $dd-surface;
-	}
-	
-	.vip-text {
-		font-size: 18rpx;
-		font-weight: bold;
-	}
 }
+
+.vip-tag {
+	display: inline-flex;
+	align-items: center;
+	gap: 6rpx;
+	max-width: 100%;
+	padding: 2rpx 12rpx;
+	border-radius: 20rpx;
+	background: $dd-teal-800;
+	color: $dd-orange-100;
+	white-space: nowrap;
+	font-size: 20rpx;
+}
+.vip-text { white-space: nowrap; }
+.vip-tag-icon { width: 24rpx; height: 24rpx; flex-shrink: 0; }
+.vip-banner-icon { width: 36rpx; height: 36rpx; flex-shrink: 0; }
 
 .info-box {
 	flex: 1;
@@ -453,6 +447,7 @@ const navigateTo = (url: string) => {
 	}
 	
 	.subtitle {
+		display: block;
 		font-size: 24rpx;
 		color: $uni-text-color-secondary;
 	}

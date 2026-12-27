@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { returnToOrderList, takeOrderListFilterReset } from '../../utils/order-list-navigation.ts'
 import { getOrderRatingAction } from '../../pages/order/rating-navigation.ts'
+import { measureNavigation, navigationTouchTarget } from '../../utils/nav-bar.ts'
 
 test('已完成租赁订单使用真实评价目标，保留含特殊字符的车型名称', () => {
   const action = getOrderRatingAction({ id: 'order/1', vehicleId: 'vehicle?1', vehicleName: '房车 A&B 50%', hasRated: false })
@@ -150,6 +151,121 @@ test('评价文字编辑带原版本且不回写旧图，换图同时发送地�
     if (change) {
       assert.equal(payload.images[0], 'new')
       assert.equal(payload.imageAssetIds[0], '2')
+    }
+  }
+})
+
+const viewport = { statusBarHeight: 24, windowWidth: 375, windowHeight: 740, safeArea: { top: 24, left: 0, right: 375 } }
+const capsule = { top: 29, bottom: 61, left: 278, right: 365, width: 87, height: 32 }
+
+test('微信依据有效胶囊计算导航行高和右侧间距', () => {
+  const result = measureNavigation('wechat', {
+    getWindowInfo: () => viewport,
+    getSystemInfoSync: () => { throw new Error('不应读取旧接口') },
+    getMenuButtonBoundingClientRect: () => capsule
+  })
+  assert.deepEqual(result, { native: false, top: 24, row: 42, left: 0, right: 105, retry: false })
+  assert.equal(result.top + result.row / 2, (capsule.top + capsule.bottom) / 2)
+})
+
+test('微信旧窗口接口可降级，无效胶囊留出控件行并允许就绪后重试', () => {
+  for (const malformed of [{ ...capsule, width: 0 }, { ...capsule, top: 16 }, { ...capsule, right: 380 }]) {
+    const result = measureNavigation('wechat', {
+      getWindowInfo: () => { throw new Error('窗口信息暂不可用') },
+      getSystemInfoSync: () => viewport,
+      getMenuButtonBoundingClientRect: () => malformed
+    })
+    assert.equal(result.top, 24 + navigationTouchTarget)
+    assert.equal(result.retry, true)
+  }
+  assert.equal(measureNavigation('wechat', { getWindowInfo: () => viewport, getMenuButtonBoundingClientRect: () => capsule }).retry, false)
+})
+
+test('支付宝原生模式不测量也不预留自定义标题栏', () => {
+  assert.deepEqual(measureNavigation('alipay', { canIUse: () => { throw new Error('不应探测 API') } }),
+    { native: true, top: 0, row: 0, left: 0, right: 0, retry: false })
+})
+
+test('支付宝透明模式避开左返回热区和右胶囊，低版本回退到原生栏下方', () => {
+  const left = { top: 29, bottom: 61, left: 8, right: 78, width: 70, height: 32 }
+  const api = {
+    canIUse: () => true,
+    getWindowInfo: () => viewport,
+    getSystemInfoSync: () => ({ titleBarHeight: 41 }),
+    getLeftButtonsBoundingClientRect: () => ({ backButtonInteractive: left, homeButtonIcon: null }),
+    getMenuButtonBoundingClientRect: () => capsule
+  }
+  assert.deepEqual(measureNavigation('alipay', api, true),
+    { native: false, top: 24, row: 42, left: 86, right: 105, retry: false })
+  const unavailable = measureNavigation('alipay', { ...api, canIUse: name => name !== 'getLeftButtonsBoundingClientRect' }, true)
+  assert.deepEqual(unavailable, { native: false, top: 65, row: navigationTouchTarget, left: 0, right: 0, retry: true })
+})
+
+test('微信窗口宽度有效但顶部零值或缺失时从旧接口恢复 68px 安全边界', () => {
+  for (const statusBarHeight of [0, undefined]) {
+    for (const legacy of [viewport, { ...viewport, statusBarHeight: 0 }]) {
+      const result = measureNavigation('wechat', {
+        getWindowInfo: () => ({ statusBarHeight, windowWidth: 375, windowHeight: 740, safeArea: { top: 0 } }),
+        getSystemInfoSync: () => legacy
+      })
+      assert.equal(result.top, 68)
+      assert.equal(result.top - result.row, 24)
+      assert.equal(result.retry, true)
+    }
+  }
+  const safeArea = measureNavigation('wechat', {
+    getWindowInfo: () => ({ ...viewport, statusBarHeight: 0 }),
+    getSystemInfoSync: () => assert.fail('可信现代安全区无需旧接口'),
+    getMenuButtonBoundingClientRect: () => capsule
+  })
+  assert.equal(safeArea.top, 24)
+  assert.equal(safeArea.retry, false)
+})
+
+test('支付宝左按钮未知或混有非法矩形时下移整行并重试', () => {
+  const left = { top: 29, bottom: 61, left: 8, right: 78, width: 70, height: 32 }
+  for (const leftButtons of [{}, { unrelated: null }, null, 'unknown', { backButtonIcon: undefined },
+    { backButtonInteractive: left, homeButtonIcon: { ...left, height: 320 } }]) {
+    const result = measureNavigation('alipay', {
+      getWindowInfo: () => viewport,
+      getSystemInfoSync: () => ({ titleBarHeight: 41 }),
+      getMenuButtonBoundingClientRect: () => capsule,
+      getLeftButtonsBoundingClientRect: () => leftButtons as { backButtonIcon?: typeof left | null }
+    }, true)
+    assert.deepEqual(result, { native: false, top: 65, row: 44, left: 0, right: 0, retry: true })
+  }
+  const withoutTitle = measureNavigation('alipay', {
+    getWindowInfo: () => viewport,
+    getMenuButtonBoundingClientRect: () => capsule,
+    getLeftButtonsBoundingClientRect: () => { throw new Error('测量未就绪') }
+  }, true)
+  assert.equal(withoutTitle.top, 68)
+  assert.equal(withoutTitle.retry, true)
+})
+
+test('支付宝仅明确返回空按钮键时正常使用零左侧按钮占位', () => {
+  for (const leftButtons of [{ homeButtonIcon: null }, { homeButtonIcon: null, backButtonIcon: null, backButtonInteractive: null }]) {
+    const result = measureNavigation('alipay', {
+      getWindowInfo: () => viewport,
+      getMenuButtonBoundingClientRect: () => capsule,
+      getLeftButtonsBoundingClientRect: () => leftButtons
+    }, true)
+    assert.deepEqual(result, { native: false, top: 24, row: 42, left: 0, right: 105, retry: false })
+  }
+})
+
+test('双平台拒绝畸形、越界和超高的胶囊', () => {
+  for (const platform of ['wechat', 'alipay'] as const) {
+    for (const malformed of [{ ...capsule, height: 320 }, { ...capsule, width: 55 }, { ...capsule, left: NaN },
+      { ...capsule, right: 377, width: 99 }, { ...capsule, top: 720, bottom: 752 }, { ...capsule, bottom: 129, height: 100 }]) {
+      const result = measureNavigation(platform, {
+        getWindowInfo: () => viewport,
+        getMenuButtonBoundingClientRect: () => malformed,
+        getLeftButtonsBoundingClientRect: () => ({ backButtonInteractive: null })
+      }, true)
+      assert.equal(result.top, 68)
+      assert.equal(result.row, 44)
+      assert.equal(result.retry, true)
     }
   }
 })
