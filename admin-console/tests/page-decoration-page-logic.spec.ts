@@ -1,11 +1,31 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
+  buildDecorationBlockPayload,
   buildDecorationPreviewModel,
   createDecorationPageBlocks,
   normalizeDecorationBlock
 } from '@/modules/content/page-decoration-page-logic'
 
 describe('page decoration preview model', () => {
+  it('首页空数据预览使用与小程序一致的默认轮播素材', () => {
+    const [section] = buildDecorationPreviewModel('home', []).sections
+    if (section.kind !== 'banner_carousel') throw new Error('缺少首页轮播')
+    expect(section.items.map(item => item.image)).toEqual(['/static/logo.png', '/static/场景推荐2.jpg'])
+    for (const { image } of section.items) {
+      expect(readFileSync(`public${image}`)).toEqual(
+        readFileSync(`../miniprogram${image}`)
+      )
+    }
+  })
+
+  it.each(['/uploads/draft.png', 'https://cdn.example.com/published.jpg?v=2'])('预览和序列化保留素材地址 %s', image => {
+    const [block] = createDecorationPageBlocks('home')
+    block.config.image = image
+    expect(buildDecorationPreviewModel('home', [block]).sections[0]).toMatchObject({ items: [{ image }] })
+    expect(buildDecorationBlockPayload(block, 0).config.image).toBe(image)
+  })
+
   it('groups home page banner and notice blocks into a visual preview model', () => {
     const preview = buildDecorationPreviewModel('home', createDecorationPageBlocks('home'))
 
