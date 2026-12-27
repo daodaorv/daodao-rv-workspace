@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -20,12 +21,7 @@ describe('wallet api', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
-    localStorage.setItem(
-      'daodao-admin-auth',
-      JSON.stringify({
-        token: 'token-wallet'
-      })
-    )
+    setAccessToken('token-wallet')
   })
 
   it('requests the withdrawal review list with auth header and query params', async () => {

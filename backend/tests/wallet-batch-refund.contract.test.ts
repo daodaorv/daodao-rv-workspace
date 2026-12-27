@@ -9,6 +9,7 @@ let authorization: string
 let adminId: string
 let renterId: string
 let planId: string
+const vehicleId = `wallet-refund-${randomUUID()}`
 const prefix = '/api/admin/v1/commission'
 const batches = '/settlement-batches'
 const number = () => randomUUID().replaceAll('-', '').slice(0, 28)
@@ -30,7 +31,12 @@ beforeAll(async () => {
   authorization = await login('13900000000')
   adminId = (await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })).id
   renterId = (await app.prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })).id
+  await app.prisma.vehicle.create({ data: {
+    id: vehicleId, storeId: 'store_hz_001', name: '钱包退款测试车', brand: '测试', model: '测试', status: 'offline',
+    seats: 4, beds: 2, transmission: '自动', fuelType: '汽油', image: '', images: [], features: [], tags: []
+  } })
   planId = (await app.prisma.commissionPlan.create({ data: {
+    scopes: { create: { resourceType: 'vehicle', resourceId: vehicleId } },
     planNo: randomUUID(), version: 1, businessType: 'vehicle_rental', status: 'approved', basisType: 'fee_items', participants: [],
     settlementTrigger: 'order_completed_refund_window', settlementCycle: 'monthly', refundAdjustmentRule: 'proportional', createdById: adminId,
     snapshot: { rentalTerms: { sourceType: 'partner', distributionBasis: 'order_distributable' }, serviceRules: { directBps: 0 } }
@@ -46,7 +52,6 @@ async function api(path: string, payload?: Record<string, unknown>, status = 200
 async function rental(partyId: string) {
   const db = app.prisma
   const store = { id: 'store_hz_001', name: '测试门店', storeType: 'direct', ownerPartnerId: null }
-  const vehicleId = 'vehicle_001'
   const startedAt = '2026-11-01T00:00:00Z', endedAt = '2026-11-02T00:00:00Z'
   const order = await db.order.create({ data: {
     orderNo: number(), accountId: renterId, vehicleId, pickupStoreId: store.id, returnStoreId: store.id,
@@ -74,9 +79,9 @@ async function rental(partyId: string) {
 async function reviewedBatch(allocationIds: string[]) {
   const batch = await api(batches, { allocationIds })
   const path = batches + '/' + batch.id
-  await api(path + '/review', {})
+  const approved = await api(path + '/review', { expectedTotalCents: batch.totalCents })
   const paymentReference = 'TEST-' + number()
-  return () => app.inject({ method: 'POST', url: prefix + path + '/pay', headers: { authorization }, payload: { paymentReference, paymentProofAssetIds: [] } })
+  return () => app.inject({ method: 'POST', url: prefix + path + '/pay', headers: { authorization }, payload: { expectedTotalCents: approved.totalCents, expectedReviewedAt: approved.reviewedAt, paymentReference, paymentProofAssetIds: [] } })
 }
 
 function walletAccount() {

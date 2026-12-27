@@ -1914,16 +1914,6 @@ export async function createVehicleFromProfile(
 }
 
 export async function registerAdminVehicleRoutes(app: FastifyInstance) {
-  app.post('/v1/vehicles/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const uploaded = await persistMultipartUpload(app, request, 'vehicle-models')
-
-    return success({
-      url: uploaded.url,
-      publicPath: uploaded.publicPath
-    })
-  })
-
   registerVehicleAssetUpload(app, async (request, id) => {
     ensurePcAdminUser(request)
     const vehicle = await findVehicleOrThrow(app, id)

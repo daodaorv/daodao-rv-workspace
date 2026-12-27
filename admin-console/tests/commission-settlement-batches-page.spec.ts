@@ -1,7 +1,8 @@
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessageBox } from 'element-plus'
 import { createApp, type App } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Page from '../src/modules/cooperation/CommissionSettlementBatchesPage.vue'
+import { request } from '../src/api/http'
 
 const api = vi.hoisted(() => ({
   listCommissionSettlementBatches: vi.fn(),
@@ -26,12 +27,22 @@ const rows = [batch, { ...batch, id: 'batch-b', statementNo: '原付款批次乙
 const listResponse = { items: rows, total: 41, page: 1, pageSize: 20, pendingRecoveryTotalCents: 9007199254740991 }
 let app: App
 let host: HTMLElement
+let state: {
+  review: (row: { id: string; status: string; totalCents?: number }) => Promise<void>
+  openPayment: (row: { id: string; status: string }) => Promise<void> | undefined
+  paySelected: () => Promise<void>
+  uploadProof: (event: Event) => Promise<void>
+  selected: typeof batch & { reviewedAt?: string }
+  error: string
+  paymentReference: string
+  proofIds: string[]
+}
 
 function mountPage(initialBatchId?: string) {
   host = document.createElement('div')
   document.body.append(host)
   app = createApp(Page, { initialBatchId }).use(ElementPlus)
-  app.mount(host)
+  state = (app.mount(host).$ as unknown as { setupState: typeof state }).setupState
 }
 
 function clickButton(label: string, index = 0) {
@@ -54,6 +65,14 @@ async function selectOption(index: number, label: string) {
   })
 }
 
+async function confirmReview() {
+  await vi.waitFor(() => {
+    const button = document.querySelector<HTMLButtonElement>('.el-message-box__btns .el-button--primary')
+    expect(button).not.toBeNull()
+    button!.click()
+  })
+}
+
 beforeEach(() => {
   vi.resetAllMocks()
   api.listCommissionSettlementBatches.mockResolvedValue(listResponse)
@@ -61,6 +80,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   app.unmount()
+  vi.restoreAllMocks()
   document.body.replaceChildren()
 })
 
@@ -183,4 +203,285 @@ it('按供车合作商底价筛选和翻页，并在批次、分录及待追偿�
   expect(drawer.querySelector('.el-drawer__body > .el-table tbody tr')?.textContent).toContain(roleLabel)
   expect(drawer.querySelector('.recovery-detail tbody tr')?.textContent).toContain(`${roleLabel} · ${recovery.partyId}`)
   expect(host.textContent).not.toContain('其他收益主体')
+})
+
+const noPaymentBatch = {
+  ...batch, statementNo: '原冲减结算单', status: 'no_payment_required', totalCents: 0,
+  pendingRecoveryCents: 0, reviewedAt: null, reviewedById: null, paidAt: null, paymentReference: null,
+  allocations: [{ ...recovery, amountCents: 20000, adjustmentCents: 20000, status: 'adjusted' }],
+}
+
+it('全额冲减的原批次在列表和明细均为无需付款，保留编号、分录和空值占位', async () => {
+  api.listCommissionSettlementBatches.mockResolvedValue({ ...listResponse, items: [noPaymentBatch] })
+  api.getCommissionSettlementBatch.mockResolvedValue(noPaymentBatch)
+  mountPage()
+  const row = await vi.waitFor(() => {
+    const entry = host.querySelector('tbody tr')!
+    expect(entry?.textContent).toContain(noPaymentBatch.statementNo)
+    return entry
+  })
+  expect(row.querySelector('.el-tag--info')?.textContent).toBe('无需付款')
+  expect(row.textContent).toContain('¥0.00')
+  expect(row.textContent).not.toMatch(/复核|待付款|已付款|登记付款/)
+  clickButton('明细')
+  await vi.waitFor(() => expect(host.querySelector('.batch-metadata')?.textContent).toContain('无需付款'))
+  const drawer = host.querySelector('.el-drawer')!
+  expect(drawer.querySelector('.el-tag--info')?.textContent).toBe('无需付款')
+  for (const text of [noPaymentBatch.statementNo, `批次编号：${noPaymentBatch.id}`, '¥0.00', '复核时间：-', '复核人：-', '付款时间：-', '已登记流水：-']) {
+    expect(drawer.textContent).toContain(text)
+  }
+  const allocation = drawer.querySelector('tbody tr')!
+  expect(allocation.textContent).toContain(recovery.orderNo)
+  expect(allocation.querySelectorAll('td')[3].textContent).toBe('¥200.00')
+  expect(drawer.textContent).not.toMatch(/待付款|已付款/)
+  expect(drawer.querySelector('.drawer-actions, .payment-form')).toBeNull()
+  expect(api.getCommissionSettlementBatch).toHaveBeenCalledExactlyOnceWith(noPaymentBatch.id)
+
+  const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue('cancel')
+  await state.review(noPaymentBatch)
+  await state.openPayment(noPaymentBatch)
+  const { input, event } = proofEvent()
+  await state.uploadProof(event)
+  expect(input.value).toBe('')
+  expect(api.uploadCommissionSettlementPaymentProof).not.toHaveBeenCalled()
+  state.paymentReference = 'BANK-001'
+  state.proofIds = ['proof-a']
+  await state.paySelected()
+  expect(confirm).not.toHaveBeenCalled()
+  expect(api.getCommissionSettlementBatch).toHaveBeenCalledTimes(1)
+  expect(api.listCommissionAllocations).not.toHaveBeenCalled()
+  expect(api.reviewCommissionSettlementBatch).not.toHaveBeenCalled()
+  expect(api.payCommissionSettlementBatch).not.toHaveBeenCalled()
+})
+
+it('筛选无需付款时精确传值，展示无结果与接口失败，清空状态后省略参数', async () => {
+  mountPage()
+  await vi.waitFor(() => expect(host.textContent).toContain(batch.statementNo))
+  await selectOption(1, '无需付款')
+  api.listCommissionSettlementBatches.mockResolvedValueOnce({ ...listResponse, items: [], total: 0, pendingRecoveryTotalCents: 0 })
+  clickButton('查询')
+  await vi.waitFor(() => expect(host.textContent).toContain('暂无结算单'))
+  expect(api.listCommissionSettlementBatches).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'no_payment_required', page: '1' }))
+  expect(host.textContent).not.toContain(batch.statementNo)
+
+  api.listCommissionSettlementBatches.mockResolvedValueOnce({ ...listResponse, items: [noPaymentBatch] })
+  clickButton('刷新')
+  await vi.waitFor(() => expect(host.textContent).toContain(noPaymentBatch.statementNo))
+  api.listCommissionSettlementBatches.mockRejectedValueOnce(new Error('request failed: 503'))
+  clickButton('刷新')
+  await vi.waitFor(() => expect(host.textContent).toContain('结算单暂不可用'))
+  expect(host.textContent).toContain('无法加载结算单列表：分润结算功能暂不可用')
+  expect(host.textContent).not.toContain(noPaymentBatch.statementNo)
+  expect(host.querySelector('.recovery-summary strong')).toBeNull()
+
+  const statusSelect = host.querySelectorAll<HTMLElement>('.el-select')[1]
+  statusSelect.dispatchEvent(new MouseEvent('mouseenter'))
+  await vi.waitFor(() => {
+    const clear = statusSelect.querySelector<HTMLElement>('.el-select__clear')
+    expect(clear).not.toBeNull()
+    clear!.click()
+  })
+  clickButton('查询')
+  await vi.waitFor(() => expect(host.textContent).toContain(batch.statementNo))
+  expect(api.listCommissionSettlementBatches.mock.lastCall?.[0]).not.toHaveProperty('status')
+})
+
+it('正额冲减后原批回到草稿，复核成功才可登记银行付款并回到只读已付款', async () => {
+  const draft = {
+    ...noPaymentBatch, status: 'draft', totalCents: 12000,
+    allocations: [{ ...noPaymentBatch.allocations[0], adjustmentCents: 8000 }],
+  }
+  const approved = { ...draft, status: 'approved', reviewedById: '复核员甲', reviewedAt: recovery.createdAt }
+  const paid = { ...approved, status: 'paid', paymentReference: 'BANK-001', paidAt: recovery.createdAt }
+  api.listCommissionSettlementBatches.mockResolvedValueOnce({ ...listResponse, items: [draft] })
+    .mockResolvedValueOnce({ ...listResponse, items: [approved] })
+    .mockResolvedValueOnce({ ...listResponse, items: [paid] })
+  api.getCommissionSettlementBatch.mockResolvedValueOnce(draft).mockResolvedValueOnce(approved)
+  api.listCommissionAllocations.mockResolvedValue({ items: [{ partyId: draft.partyId, settlementMethod: 'bank_transfer' }] })
+  const confirm = vi.spyOn(ElMessageBox, 'confirm')
+  api.reviewCommissionSettlementBatch.mockResolvedValue(approved)
+  api.uploadCommissionSettlementPaymentProof.mockResolvedValue({ id: 'proof-a' })
+  api.payCommissionSettlementBatch.mockResolvedValue(paid)
+
+  mountPage(draft.id)
+  await vi.waitFor(() => expect(host.querySelector('.batch-metadata')?.textContent).toContain('草稿'))
+  const drawer = host.querySelector('.el-drawer')!
+  for (const text of [draft.statementNo, `批次编号：${draft.id}`, '¥120.00', '复核时间：-', '复核人：-']) {
+    expect(drawer.textContent).toContain(text)
+  }
+  expect(drawer.querySelector('.payment-form')).toBeNull()
+  await state.openPayment(draft)
+  await state.paySelected()
+  expect(api.payCommissionSettlementBatch).not.toHaveBeenCalled()
+  expect(api.getCommissionSettlementBatch).toHaveBeenCalledTimes(1)
+
+  clickButton('复核', 1)
+  await confirmReview()
+  await vi.waitFor(() => expect(drawer.querySelector('.el-tag--warning')?.textContent).toBe('待付款'))
+  expect(confirm).toHaveBeenCalledTimes(1)
+  expect(api.reviewCommissionSettlementBatch).toHaveBeenCalledExactlyOnceWith(draft.id, draft.totalCents)
+  expect(api.getCommissionSettlementBatch.mock.calls).toEqual([[draft.id], [draft.id]])
+  expect(drawer.textContent).toContain('复核员甲')
+  expect(drawer.querySelector('.drawer-actions')?.textContent).toBe('登记银行付款')
+
+  enter('[aria-label="银行流水号"]', 'BANK-001')
+  const proofInput = drawer.querySelector<HTMLInputElement>('input[type="file"]')!
+  Object.defineProperty(proofInput, 'files', { value: [new File(['proof'], 'proof.png', { type: 'image/png' })] })
+  proofInput.dispatchEvent(new Event('change'))
+  await vi.waitFor(() => expect(drawer.textContent).toContain('已上传 1 张付款凭证'))
+  clickButton('登记银行付款')
+  await vi.waitFor(() => expect(host.querySelector('tbody .el-tag--success')?.textContent).toBe('已付款'))
+  expect(api.payCommissionSettlementBatch).toHaveBeenCalledExactlyOnceWith(draft.id, 'BANK-001', ['proof-a'], approved.totalCents, approved.reviewedAt)
+  expect(host.querySelector('tbody tr')?.textContent).not.toMatch(/复核|登记付款|无需付款/)
+})
+
+it.each([
+  { status: 'draft', label: '草稿', action: '复核', cause: new Error('request failed: 409') },
+  { status: 'approved', label: '待付款', action: '付款登记', cause: Object.assign(new Error('Conflict'), { status: 409 }) },
+])('$action遇到409时提示刷新核对并保留$label', async ({ status, label, action, cause }) => {
+  const current = { ...batch, status, reviewedAt: recovery.createdAt }
+  api.listCommissionSettlementBatches.mockResolvedValue({ ...listResponse, items: [current] })
+  api.getCommissionSettlementBatch.mockResolvedValue(current)
+  api.listCommissionAllocations.mockResolvedValue({ items: [{ partyId: current.partyId, settlementMethod: 'bank_transfer' }] })
+  api.reviewCommissionSettlementBatch.mockRejectedValue(cause)
+  api.payCommissionSettlementBatch.mockRejectedValue(cause)
+  mountPage(current.id)
+  await vi.waitFor(() => expect(host.querySelector('.batch-metadata')?.textContent).toContain(label))
+  if (status === 'draft') {
+    clickButton('复核', 1)
+    await confirmReview()
+  } else {
+    state.paymentReference = 'BANK-001'
+    state.proofIds = ['proof-a']
+    clickButton('登记银行付款')
+  }
+  const drawer = host.querySelector('.el-drawer')!
+  await vi.waitFor(() => expect(drawer.textContent).toContain(`${action}失败：结算单状态或资料已变化，请刷新后核对`))
+  expect(drawer.querySelector('.el-tag')?.textContent).toBe(label)
+  expect(host.querySelector('tbody .el-tag')?.textContent).toBe(label)
+  expect(api.listCommissionSettlementBatches).toHaveBeenCalledTimes(1)
+  expect(api.reviewCommissionSettlementBatch).toHaveBeenCalledTimes(status === 'draft' ? 1 : 0)
+  expect(api.payCommissionSettlementBatch).toHaveBeenCalledTimes(status === 'approved' ? 1 : 0)
+})
+
+const oldApproval = { ...batch, status: 'approved', totalCents: 33, reviewedAt: '2026-12-21T14:07:08.123+08:00' }
+const conflictMessage = '结算单状态或金额已变化，请刷新后核对'
+
+function rejectWithHttpConflict(message: string) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ code: 409, message }), { status: 409 }))
+  return async () => {
+    const pending = request(`/admin/v1/commission/settlement-batches/${batch.id}`, { method: 'POST' })
+    await expect(pending).rejects.toEqual(new Error(message || 'request failed: 409'))
+    await expect(pending).rejects.not.toHaveProperty('status')
+    return pending
+  }
+}
+
+async function mountBatch(current: Omit<typeof batch, 'allocations'> & { allocations: unknown[] }) {
+  api.listCommissionSettlementBatches.mockResolvedValue({ ...listResponse, items: [current] })
+  api.getCommissionSettlementBatch.mockResolvedValueOnce(current)
+  api.listCommissionAllocations.mockResolvedValue({ items: [{ partyId: current.partyId, settlementMethod: 'bank_transfer' }] })
+  mountPage(current.id)
+  await vi.waitFor(() => expect(host.querySelector('.batch-metadata')?.textContent).toContain(current.id))
+}
+
+function proofEvent() {
+  const input = { value: 'proof.png', files: [new File(['proof'], 'proof.png', { type: 'image/png' })] }
+  return { input, event: { target: input } as unknown as Event }
+}
+
+it.each(['draft', 'approved'])('陈旧 %s 批次携带所见快照请求一次，真实 HTTP 409 保留当前详情', async status => {
+  const current = { ...oldApproval, status }
+  const submit = status === 'draft' ? api.reviewCommissionSettlementBatch : api.payCommissionSettlementBatch
+  submit.mockImplementation(rejectWithHttpConflict(conflictMessage))
+  await mountBatch(current)
+  api.getCommissionSettlementBatch.mockResolvedValue({ ...current, totalCents: 17, reviewedAt: recovery.createdAt })
+  if (status === 'draft') {
+    clickButton('复核', 1)
+    await confirmReview()
+  } else {
+    state.paymentReference = 'BANK-001'
+    state.proofIds = ['proof-a']
+    await state.paySelected()
+  }
+  const drawer = host.querySelector('.el-drawer')!
+  await vi.waitFor(() => expect(drawer.textContent).toContain(conflictMessage))
+  expect(drawer.textContent).toContain('¥0.33')
+  expect(drawer.querySelector('.el-tag')?.textContent).toBe(status === 'draft' ? '草稿' : '待付款')
+  expect(api.getCommissionSettlementBatch).toHaveBeenCalledTimes(1)
+  expect(api.listCommissionSettlementBatches).toHaveBeenCalledTimes(1)
+  expect(submit).toHaveBeenCalledExactlyOnceWith(...(status === 'draft'
+    ? [current.id, 33]
+    : [current.id, 'BANK-001', ['proof-a'], 33, current.reviewedAt]))
+})
+
+it.each([undefined, 0, -1, 1.5])('复核净额 %s 时提示刷新且不弹框', async totalCents => {
+  const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue('cancel')
+  mountPage()
+  await state.review({ ...batch, status: 'draft', totalCents })
+  expect(state.error).toContain('刷新后核对')
+  expect(confirm).not.toHaveBeenCalled()
+  expect(api.reviewCommissionSettlementBatch).not.toHaveBeenCalled()
+})
+
+it.each([
+  noPaymentBatch,
+  { ...oldApproval, status: 'draft' },
+  { ...oldApproval, status: 'paid' },
+  { ...oldApproval, totalCents: 0 },
+  { ...oldApproval, totalCents: 1.5 },
+  { ...oldApproval, reviewedAt: undefined },
+  { ...oldApproval, reviewedAt: '   ' },
+])('不可付款的批次拒绝付款和上传（%j）', async current => {
+  await mountBatch(current)
+  const { input, event } = proofEvent()
+  state.paymentReference = 'BANK-001'
+  state.proofIds = ['proof-a']
+  await state.paySelected()
+  expect.soft(state.error).toContain('刷新后核对')
+  expect.soft(api.payCommissionSettlementBatch).not.toHaveBeenCalled()
+  await state.uploadProof(event)
+  expect.soft(state.error).toContain('刷新后核对')
+  expect.soft(input.value).toBe('')
+  expect.soft(api.uploadCommissionSettlementPaymentProof).not.toHaveBeenCalled()
+  expect(state.proofIds).toEqual(['proof-a'])
+})
+
+it.each([conflictMessage, '结算单状态已变化', ''])('上传失效保留提示并引导刷新（%s）', async message => {
+  api.uploadCommissionSettlementPaymentProof.mockImplementation(rejectWithHttpConflict(message))
+  await mountBatch(oldApproval)
+  const { input, event } = proofEvent()
+  state.proofIds = ['proof-a']
+  await state.uploadProof(event)
+  expect(input.value).toBe('')
+  expect(state.proofIds).toEqual(['proof-a'])
+  expect(api.uploadCommissionSettlementPaymentProof).toHaveBeenCalledExactlyOnceWith(batch.id, input.files[0])
+  expect(api.getCommissionSettlementBatch).toHaveBeenCalledTimes(1)
+  if (message) expect(state.error).toContain(message)
+  expect(state.error).toContain('刷新后核对')
+})
+
+it('付款保留真实 HTTP 409 的中文正文并补充刷新指引', async () => {
+  const message = '结算单已重新复核'
+  api.payCommissionSettlementBatch.mockImplementation(rejectWithHttpConflict(message))
+  await mountBatch(oldApproval)
+  state.paymentReference = 'BANK-001'
+  state.proofIds = ['proof-a']
+  await state.paySelected()
+  await vi.waitFor(() => expect(host.querySelector('.el-drawer')?.textContent).toContain(`${message}，请刷新后核对`))
+})
+
+it('凭证上传期间批次版本变化时丢弃返回的凭证', async () => {
+  let resolveUpload!: (proof: { id: string }) => void
+  api.uploadCommissionSettlementPaymentProof.mockImplementation(() => new Promise(resolve => { resolveUpload = resolve }))
+  await mountBatch(oldApproval)
+  const { input, event } = proofEvent()
+  const pending = state.uploadProof(event)
+  state.selected = { ...oldApproval, totalCents: 17, reviewedAt: recovery.createdAt }
+  resolveUpload({ id: 'stale-proof' })
+  await pending
+  expect(state.proofIds).toEqual([])
+  expect(input.value).toBe('')
+  expect(state.error).toContain('刷新后核对')
+  expect(api.uploadCommissionSettlementPaymentProof).toHaveBeenCalledTimes(1)
 })

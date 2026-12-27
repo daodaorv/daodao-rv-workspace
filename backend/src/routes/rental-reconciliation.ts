@@ -1,3 +1,4 @@
+import { quotedCsvRow } from '../lib/csv.js'
 import { directStoreShare } from '../services/rental-store-settlement.js'
 import { readRentalUserBatches } from '../services/rental-reconciliation-batches.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -196,12 +197,6 @@ async function buildRows(app: FastifyInstance, keyword: string, scope: ReturnTyp
   return rows
 }
 
-function csvCell(value: string | number) {
-  const text = String(value)
-  const safe = /^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text
-  return '"' + safe.replaceAll('"', '""') + '"'
-}
-
 export async function registerRentalReconciliationRoutes(app: FastifyInstance) {
   const prefix = '/v1/commission/rental-reconciliation'
   async function authorize(request: FastifyRequest) {
@@ -245,6 +240,6 @@ export async function registerRentalReconciliationRoutes(app: FastifyInstance) {
     })
     return reply.type('text/csv; charset=utf-8')
       .header('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent('租赁结算总表.csv'))
-      .send('\uFEFF' + [header, ...data].map(row => row.map(csvCell).join(',')).join('\r\n'))
+      .send('\uFEFF' + [header, ...data].map(quotedCsvRow).join('\r\n'))
   })
 }

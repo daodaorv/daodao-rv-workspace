@@ -157,7 +157,7 @@ const incidentClaimCallbackSchema = z.object({
   claimStatus: z.enum(['submitted', 'approved', 'rejected', 'settled']),
   approvedClaimAmount: z.coerce.number().min(0),
   remark: z.string().trim().max(300).optional(),
-  callbackPayload: z.record(z.unknown()).optional()
+  callbackPayload: z.record(z.string(), z.unknown()).optional()
 })
 
 const productionIncidentClaimCallbackSchema = incidentClaimCallbackSchema.extend(productionChannelCallbackFields)
@@ -448,7 +448,7 @@ export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: F
     const resolution = await app.prisma.orderIncidentResolutionLedger.findUnique({ where: { id }, select: { id: true } })
     if (!resolution) throw createHttpError(404, 'incident resolution not found')
     return success(await persistMultipartUpload(app, request, `aftersale-resolution-${id}`, {
-      mediaOnly: false,
+      mediaOnly: true,
       maxBytes: 20 * 1024 * 1024,
       mediaDescriptor: { domain: 'aftersale', entityId: id, purpose: 'attachment', visibility: 'private' }
     }))

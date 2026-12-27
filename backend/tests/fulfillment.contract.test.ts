@@ -1,3 +1,4 @@
+import { sealSystemConfig } from '../src/services/system-settings-service.js'
 import { checkRentalWindowOccupancy } from '../src/services/rental-inventory.js'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { afterAll, beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
@@ -682,7 +683,7 @@ beforeAll(async () => {
   await prisma.account.update({ where: { id: mobileAdminId }, data: { adminStoreId: 'store_hz_001' } })
   await setPaymentPassword(prisma, customerAccountId, '123456', customer.paymentPasswordHash ? '123456' : undefined)
   originalPaymentConfig = await prisma.systemConfig.findUnique({ where: { category: 'payment' }, select: { value: true } })
-  await prisma.systemConfig.upsert({ where: { category: 'payment' }, create: { category: 'payment', value: { enabled: true, bankAccountName: '履约测试收款户', bankAccountNo: 'FULFILLMENT-TEST', bankName: '测试银行' } }, update: { value: { enabled: true, bankAccountName: '履约测试收款户', bankAccountNo: 'FULFILLMENT-TEST', bankName: '测试银行' } } })
+  await prisma.systemConfig.upsert({ where: { category: 'payment' }, create: { category: 'payment', value: sealSystemConfig('payment', { enabled: true, bankAccountName: '履约测试收款户', bankAccountNo: 'FULFILLMENT-TEST', bankName: '测试银行' }) }, update: { value: sealSystemConfig('payment', { enabled: true, bankAccountName: '履约测试收款户', bankAccountNo: 'FULFILLMENT-TEST', bankName: '测试银行' }) } })
   const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' }, include: { store: true } })
   originalVehicle = { status: vehicle.status, storeId: vehicle.storeId }
   const sharedRule = { active: true, reason: '履约契约测试价格', createdById: admin.id }

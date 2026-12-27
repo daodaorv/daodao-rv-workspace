@@ -53,7 +53,7 @@ function normalizePostSummary(value: unknown): AdminCommunityCommentPostSummary 
   }
 }
 
-function normalizeReportTarget(value: unknown): AdminCommunityReportTargetSummary {
+function normalizeReportTarget(value: unknown, targetId: unknown): AdminCommunityReportTargetSummary {
   const source = isRecord(value) ? value : {}
   const commentSource = isRecord(source.comment) ? source.comment : {}
 
@@ -62,6 +62,8 @@ function normalizeReportTarget(value: unknown): AdminCommunityReportTargetSummar
       ? {
           id: normalizeString(commentSource.id),
           content: normalizeString(commentSource.content),
+          ...(commentSource.id === targetId && typeof commentSource.checkVersion === 'number' ? { checkVersion: commentSource.checkVersion } : {}),
+          ...(commentSource.id === targetId && typeof commentSource.checkStatus === 'string' ? { checkStatus: commentSource.checkStatus } : {}),
           status: normalizeString(commentSource.status)
         }
       : null,
@@ -97,6 +99,8 @@ export function normalizeCommunityCommentModerationPayload(value: unknown): Admi
     author: normalizeAuthor(source.author),
     post: normalizePostSummary(source.post),
     content: normalizeString(source.content),
+    ...(typeof source.checkVersion === 'number' ? { checkVersion: source.checkVersion } : {}),
+    ...(typeof source.checkStatus==='string'?{checkStatus:source.checkStatus}:{}),
     status: normalizeString(source.status),
     likeCount: normalizeNumber(source.likeCount),
     parentId: normalizeString(source.parentId) || null,
@@ -139,7 +143,7 @@ export function normalizeCommunityReportPayload(value: unknown): AdminCommunityR
     handledAt: normalizeString(source.handledAt) || null,
     reporter: normalizeAuthor(source.reporter),
     handler: source.handler ? normalizeAuthor(source.handler) : null,
-    target: normalizeReportTarget(source.target),
+    target: normalizeReportTarget(source.target, source.targetId),
     createdAt: normalizeString(source.createdAt)
   }
 }
@@ -177,7 +181,7 @@ export function buildCommunityCommentReviewPlan(options: {
   }
 
   const action = normalizeString(options.action)
-  if (action !== 'hide' && action !== 'restore') {
+  if (action !== 'hide') {
     return { status: 'invalid', message: 'invalid comment review action' } as const
   }
 

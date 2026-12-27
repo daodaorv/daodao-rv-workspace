@@ -1,128 +1,49 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { assertProfilePayload, fetchProfile, loginWithPassword } from '@/api/auth'
+import { accessToken, bindSessionAccount, endSession, restoreAccess, setAccessToken } from '@/api/session'
+import { fetchProfile, loginWithPassword } from '@/api/auth'
 import type { LoginParams, UserProfile } from '@/api/types/auth'
 
 export const AUTH_STORAGE_KEY = 'daodao-admin-auth'
 
-interface StoredSession {
-  token: string
-  refreshToken: string
-  profile: UserProfile | null
-}
-
-function readStoredSession(): StoredSession | null {
-  try {
-    const raw = localStorage.getItem(AUTH_STORAGE_KEY)
-    const stored = raw ? JSON.parse(raw) as StoredSession : null
-
-    if (!stored || typeof stored.token !== 'string' || !stored.token.trim()) {
-      localStorage.removeItem(AUTH_STORAGE_KEY)
-      return null
-    }
-
-    if (typeof stored.refreshToken !== 'string') {
-      localStorage.removeItem(AUTH_STORAGE_KEY)
-      return null
-    }
-
-    if (stored.profile !== null) {
-      assertProfilePayload(stored.profile)
-    }
-
-    return {
-      token: stored.token.trim(),
-      refreshToken: stored.refreshToken,
-      profile: stored.profile
-    }
-  } catch {
-    localStorage.removeItem(AUTH_STORAGE_KEY)
-    return null
-  }
-}
-
 export const useAuthStore = defineStore('auth', () => {
-  const token = ref('')
-  const refreshToken = ref('')
+  const token = accessToken
   const profile = ref<UserProfile | null>(null)
 
   const isAuthenticated = computed(() => token.value.length > 0)
   const displayName = computed(() => profile.value?.realName || profile.value?.nickname || '运营主管')
   const permissionSet = computed(() => new Set(profile.value?.permissions ?? []))
 
-  function persistSession() {
-    if (!token.value) {
-      localStorage.removeItem(AUTH_STORAGE_KEY)
-      return
-    }
-
-    localStorage.setItem(
-      AUTH_STORAGE_KEY,
-      JSON.stringify({
-        token: token.value,
-        refreshToken: refreshToken.value,
-        profile: profile.value
-      } satisfies StoredSession)
-    )
-  }
-
-  function hydrate() {
-    const stored = readStoredSession()
-    if (!stored) {
-      return false
-    }
-
-    token.value = stored.token
-    refreshToken.value = stored.refreshToken
-    profile.value = stored.profile
-    return true
-  }
-
   async function refreshProfile() {
-    const nextProfile = await fetchProfile()
-    // The shared HTTP layer may rotate the refresh token while fetching the
-    // profile. Re-read the persisted credentials before persisting the new
-    // profile, otherwise this store can write the revoked token pair back.
-    const rotatedSession = readStoredSession()
-    if (rotatedSession) {
-      token.value = rotatedSession.token
-      refreshToken.value = rotatedSession.refreshToken
-    }
-    profile.value = nextProfile
-    persistSession()
-    return nextProfile
+    profile.value = await fetchProfile()
+    bindSessionAccount(profile.value.id)
+    return profile.value
   }
 
   async function login(params: LoginParams) {
     const payload = await loginWithPassword(params)
-    token.value = payload.token
-    refreshToken.value = payload.refreshToken
-    profile.value = payload.user
-    persistSession()
+    setAccessToken(payload.token)
+    bindSessionAccount(payload.user.id)
     await refreshProfile()
     return true
   }
 
   async function restoreSession() {
-    const restored = hydrate()
-    if (!restored || !token.value) {
-      return false
-    }
-
     try {
+      localStorage.removeItem(AUTH_STORAGE_KEY)
+      if (!await restoreAccess()) return false
       await refreshProfile()
       return true
     } catch {
-      logout()
+      setAccessToken('')
+      profile.value = null
       return false
     }
   }
 
-  function logout() {
-    token.value = ''
-    refreshToken.value = ''
+  async function logout() {
     profile.value = null
-    localStorage.removeItem(AUTH_STORAGE_KEY)
+    await endSession()
   }
 
   function hasPermission(actionCode?: string | null) {
@@ -134,13 +55,11 @@ export const useAuthStore = defineStore('auth', () => {
 
   return {
     token,
-    refreshToken,
     profile,
     permissionSet,
     displayName,
     isAuthenticated,
     hasPermission,
-    hydrate,
     refreshProfile,
     login,
     restoreSession,

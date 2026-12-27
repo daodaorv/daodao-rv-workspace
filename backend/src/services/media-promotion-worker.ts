@@ -15,10 +15,10 @@ export function startMediaPromotionWorker(app: FastifyInstance, intervalMs = 15_
     try {
       const result = await runMediaPromotionJobs(app)
       if (result.retryable > 0 || result.failed > 0) {
-        app.log.warn({ result }, '媒体晋升任务存在待重试或失败项')
+        app.log.warn({ retryable: result.retryable, failed: result.failed }, '媒体晋升任务存在待重试或失败项')
       }
-    } catch (error) {
-      app.log.warn({ err: error }, '媒体晋升任务周期执行失败，将在下一周期重试')
+    } catch {
+      app.log.warn('媒体晋升任务周期执行失败，将在下一周期重试')
     } finally {
       busy = false
     }

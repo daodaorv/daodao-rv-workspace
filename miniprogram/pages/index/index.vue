@@ -93,11 +93,11 @@
       <view v-else class="content-list">
         <view
           v-for="item in communityList"
-          :key="item.id"
+          :key="`${item.id}:${item.revision}`"
           class="content-item"
           @tap="navigateTo(`/pages/community-sub/detail?id=${item.id}`)"
         >
-          <image class="content-image" :src="item.image" mode="aspectFill"></image>
+          <image v-if="item.image" class="content-image" :src="item.image" mode="aspectFill" @error="removeCommunityImage(item)"></image>
           <view class="content-info">
             <text class="content-title">{{ item.title }}</text>
             <text v-if="item.description" class="content-desc">{{ item.description }}</text>
@@ -122,7 +122,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { onShow, onUnload } from '@dcloudio/uni-app'
+import { onHide, onShow, onUnload } from '@dcloudio/uni-app'
 import NoticeBanner from '@/components/base/NoticeBanner.vue'
 import BookingForm from '@/components/business/BookingForm.vue'
 import ServiceGrid from '@/components/business/ServiceGrid.vue'
@@ -142,6 +142,7 @@ interface CommunityItem {
   author: string
   likes: string
   image: string
+  revision: number
 }
 
 interface DatePickerData {
@@ -189,6 +190,8 @@ const banners = ref<BannerItem[]>(fallbackBanners)
 const notices = ref<NoticeItem[]>(fallbackNotices)
 const communityList = ref<CommunityItem[]>([])
 const communityLoading = ref(false)
+let communityRevision = 0
+let communityUnloaded = false
 
 const bookingFormRef = ref<InstanceType<typeof BookingForm> | null>(null)
 const rentDatePickerRef = ref<InstanceType<typeof RentDatePicker> | null>(null)
@@ -235,7 +238,6 @@ async function loadHomeContent() {
   }
 
   homeContentLoading = true
-  communityLoading.value = true
 
   const bannerResult = await Promise.allSettled([getBanners()]).then((results) => results[0])
 
@@ -259,27 +261,40 @@ async function loadHomeContent() {
     }
   }
 
-  const featuredResult = await Promise.allSettled([getPosts({ featured: true, page: 1, pageSize: 4 })]).then(
-    (results) => results[0]
-  )
+  homeContentLoading = false
+}
 
-  if (featuredResult.status === 'fulfilled') {
-    const list = Array.isArray(featuredResult.value.list) ? featuredResult.value.list : []
+async function loadCommunityContent() {
+  if (communityUnloaded) return
+  const revision = ++communityRevision
+  const current = () => !communityUnloaded && revision === communityRevision
+  communityLoading.value = true
+  try {
+    const response = await getPosts({ featured: true, page: 1, pageSize: 4 })
+    if (!current()) return
+    const list = Array.isArray(response.list) ? response.list : []
     communityList.value = list.map((item) => ({
       id: item.id,
       title: item.title,
       description: richContentPlainText(item.richContent),
       author: item.userName || '匿名用户',
       likes: String(item.likeCount ?? 0),
-      image: resolveCommunityImage(item.images)
+      image: resolveCommunityImage(item.images),
+      revision
     }))
-  } else {
-    logger.error('首页社区精选加载失败', featuredResult.reason)
+  } catch (error) {
+    if (!current()) return
+    logger.error('首页社区精选加载失败', error)
     communityList.value = []
+  } finally {
+    if (current()) communityLoading.value = false
   }
+}
 
-  communityLoading.value = false
-  homeContentLoading = false
+function removeCommunityImage(item: CommunityItem) {
+  if (communityUnloaded || item.revision !== communityRevision || !item.image) return
+  const current = communityList.value.find((entry) => entry.id === item.id && entry.revision === item.revision)
+  if (current?.image === item.image) current.image = ''
 }
 
 function handleBannerClick(index: number) {
@@ -362,7 +377,10 @@ onMounted(() => {
 })
 
 uni.$on(AUTH_SESSION_CLEARED_EVENT, clearUnreadCount)
+onHide(() => { communityRevision++ })
 onUnload(() => {
+  communityUnloaded = true
+  communityRevision++
   uni.$off(AUTH_SESSION_CLEARED_EVENT, clearUnreadCount)
   clearUnreadCount()
 })
@@ -370,6 +388,7 @@ onUnload(() => {
 onShow(() => {
   void refreshUnreadCount()
   loadHomeContent()
+  void loadCommunityContent()
 })
 </script>
 

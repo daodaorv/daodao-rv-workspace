@@ -76,7 +76,7 @@ export const valueFeeBaseSchema = z.object({
   maxQuantity: z.number().int().positive().max(1000).nullable().optional(),
   excludeFromCommission: z.boolean().nullable().optional(),
   scopeType: z.enum(['platform', 'store', 'resource']).default('platform'),
-  scope: z.record(z.unknown()).default({}),
+  scope: z.record(z.string(), z.unknown()).default({}),
   required: z.boolean().default(false),
   defaultSelected: z.boolean().default(false),
   sort: z.number().int().min(0).max(100000).default(0),

@@ -213,4 +213,21 @@ describe('admin console routes', () => {
     expect(getFirstAccessibleRouteLocation(new Set(['finance.view']))).toEqual({ name: 'settlement-center' })
     expect(getFirstAccessibleRouteLocation(new Set())).toEqual({ name: 'dashboard' })
   })
+
+  it('registers the platform work order receipt page for either explicit action', () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    const route = router.resolve('/finance/service-refund-receipts')
+    const record = 'finance.service_refunds.record'
+    const verify = 'finance.service_refunds.verify'
+    expect(route.name).toBe('service-refund-receipts')
+    expect(route.meta).toMatchObject({ requiresAuth: true, moduleCode: 'finance', dataScopeType: 'platform', actionCode: record, anyActionCodes: [record, verify] })
+    for (const codes of [[record], [verify], [record, verify]]) {
+      expect(canAccessRoute(route, new Set(codes))).toBe(true)
+      expect(getFirstAccessibleRouteLocation(new Set(codes))).toEqual({ name: 'service-refund-receipts' })
+    }
+    for (const codes of [[], ['finance.view']]) {
+      expect(canAccessRoute(route, new Set(codes))).toBe(false)
+    }
+    expect(getFirstAccessibleRouteLocation(new Set(['finance.view', verify]))).toEqual({ name: 'settlement-center' })
+  })
 })

@@ -1,4 +1,6 @@
-import type { PrismaClient } from '@prisma/client'
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { createBusinessHttpError } from '../lib/http-error.js'
+import type { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 
 const mapSettingsSchema = z.object({
@@ -7,7 +9,7 @@ const mapSettingsSchema = z.object({
     name: z.string().trim().min(1).max(80),
     key: z.string().trim().min(1),
     enabled: z.boolean()
-  })).default([])
+  }).refine(item => item.id || item.key !== '[REDACTED]', '新增地图密钥不能为空')).default([])
 }).strict()
 
 const paymentSettingsSchema = z.object({
@@ -71,10 +73,14 @@ const ossSettingsSchema = z.object({
   pathPrefix: z.string().trim().max(120).default('')
 })
 
+export function isAliyunSmsEndpoint(value: string) {
+  return value === '' || /^https:\/\/dysmsapi(?:\.[a-z0-9-]+)?\.aliyuncs\.com\/?$/i.test(value)
+}
+
 const notificationSettingsSchema = z.object({
   smsEnabled: z.boolean().default(false),
   smsProvider: z.string().trim().max(80).default(''),
-  smsApiEndpoint: z.string().trim().max(200).default(''),
+  smsApiEndpoint: z.string().trim().max(200).refine(isAliyunSmsEndpoint, '请填写阿里云短信官方 HTTPS 地址').default(''),
   smsSignName: z.string().trim().max(80).default(''),
   smsCallbackUrl: z.string().trim().max(200).default(''),
   smsTemplateOrderCreated: z.string().trim().max(120).default(''),
@@ -142,7 +148,7 @@ export interface SystemSettingDefinition<C extends SystemSettingsCategory = Syst
   label: string
   description: string
   sensitiveFields: string[]
-  schema: z.ZodType<SystemSettingsConfigMap[C], z.ZodTypeDef, unknown>
+  schema: z.ZodType<SystemSettingsConfigMap[C], unknown>
 }
 
 export interface SystemSettingPayload<C extends SystemSettingsCategory = SystemSettingsCategory> {
@@ -259,12 +265,85 @@ export function getSystemSettingDefinition<C extends SystemSettingsCategory>(cat
   return systemSettingDefinitions[category]
 }
 
+function configKey() {
+  const raw = process.env.SYSTEM_CONFIG_KEY ?? ''
+  const key = Buffer.from(raw, 'base64')
+  if (key.length !== 32 || key.toString('base64') !== raw) throw createBusinessHttpError(503, '系统配置加密密钥未正确设置')
+  return key
+}
+
+function transformConfig(category: string, value: unknown, operation: 'seal' | 'open' | 'migrate') {
+  const result = isPlainRecord(value) ? { ...value } : {}
+  if (!isSystemSettingsCategory(category) || category === 'map') return result
+  for (const field of getSystemSettingDefinition(category).sensitiveFields) {
+    const input = result[field]
+    if (input === undefined || input === '') continue
+    const scope = Buffer.from('SystemConfig:v1:' + category + ':' + field)
+    const key = configKey()
+    if (operation === 'seal' || (operation === 'migrate' && typeof input === 'string')) {
+      if (typeof input !== 'string') throw createBusinessHttpError(400, '敏感配置格式错误')
+      const iv = randomBytes(12)
+      const cipher = createCipheriv('aes-256-gcm', key, iv)
+      cipher.setAAD(scope)
+      const data = Buffer.concat([cipher.update(input, 'utf8'), cipher.final()])
+      result[field] = { v: 1, data: Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64') }
+    } else {
+      try {
+        if (!isPlainRecord(input) || input.v !== 1 || typeof input.data !== 'string') throw new Error()
+        const bytes = Buffer.from(input.data, 'base64')
+        if (bytes.length <= 28 || bytes.toString('base64') !== input.data) throw new Error()
+        const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12))
+        decipher.setAAD(scope)
+        decipher.setAuthTag(bytes.subarray(12, 28))
+        const text = Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString('utf8')
+        if (operation === 'open') result[field] = text
+      } catch {
+        throw createBusinessHttpError(503, '敏感配置未迁移或密文校验失败')
+      }
+    }
+  }
+  return result
+}
+
+export function sealSystemConfig(category: string, value: unknown) {
+  return transformConfig(category, value, 'seal') as Prisma.InputJsonObject
+}
+
+// Explicit one-time conversion only. Never run on application startup or during reads.
+export async function migrateSystemConfig(client: PrismaClient) {
+  return client.$transaction(async tx => {
+    const records = await tx.systemConfig.findMany({ where: { category: { in: [...systemSettingsCategories] } } })
+    let changed = 0
+    for (const record of records) {
+      const { category, value, updatedAt } = record
+      if (!isSystemSettingsCategory(category) || category === 'map' || !isPlainRecord(value)) continue
+      const converted = transformConfig(category, value, 'migrate') as Prisma.InputJsonObject
+      if (!getSystemSettingDefinition(category).sensitiveFields.some(field => converted[field] !== value[field])) continue
+      await tx.systemConfig.update({ where: { category, updatedAt }, data: { value: converted } })
+      changed++
+    }
+    return changed
+  })
+}
+
+export function openSystemConfig(category: string, value: unknown) {
+  return transformConfig(category, value, 'open')
+}
+
 export function normalizeSystemSettingConfig<C extends SystemSettingsCategory>(
   category: C,
   value: unknown
 ): SystemSettingsConfigMap[C] {
   const definition = getSystemSettingDefinition(category)
-  const parsed = definition.schema.safeParse(normalizeUnknownValue(isPlainRecord(value) ? value : {}))
+  const normalized = normalizeUnknownValue(isPlainRecord(value) ? value : {})
+  if (category === 'notification' && isPlainRecord(normalized)) {
+    // 历史地址失效时只隔离短信。空地址会使用默认网关，因此必须同时关闭发送。
+    if (!notificationSettingsSchema.shape.smsApiEndpoint.safeParse(normalized.smsApiEndpoint).success) {
+      normalized.smsEnabled = false
+      normalized.smsApiEndpoint = ''
+    }
+  }
+  const parsed = definition.schema.safeParse(normalized)
 
   if (parsed.success) {
     return parsed.data
@@ -309,7 +388,7 @@ export function createSystemSettingPayload<C extends SystemSettingsCategory>(
     label: definition.label,
     description: definition.description,
     sensitiveFields: [...definition.sensitiveFields],
-    config: normalizeSystemSettingConfig(category, record?.value),
+    config: normalizeSystemSettingConfig(category, openSystemConfig(category, record?.value)),
     updatedAt: record?.updatedAt?.toISOString() ?? null,
     updatedById: record?.updatedById ?? null
   }
@@ -382,24 +461,27 @@ export async function upsertSystemSetting<C extends SystemSettingsCategory>(
     })
     return getSystemSettingPayload(client, category)
   }
-  const normalizedConfig = normalizeSystemSettingConfig(category, config)
+  const normalizedConfig = category === 'notification'
+    ? notificationSettingsSchema.parse(config)
+    : normalizeSystemSettingConfig(category, config)
   const existing = await client.systemConfig.findUnique({ where: { category } })
   const sensitiveFields = getSystemSettingDefinition(category).sensitiveFields
   for (const field of sensitiveFields) {
-    if ((normalizedConfig as Record<string, unknown>)[field] === '[REDACTED]' && existing?.value && typeof existing.value === 'object') {
-      ;(normalizedConfig as Record<string, unknown>)[field] = (existing.value as Record<string, unknown>)[field] ?? ''
+    if ((normalizedConfig as Record<string, unknown>)[field] === '[REDACTED]') {
+      ;(normalizedConfig as Record<string, unknown>)[field] = openSystemConfig(category, existing?.value)[field] ?? ''
     }
   }
 
+  const value = sealSystemConfig(category, normalizedConfig)
   const record = await client.systemConfig.upsert({
     where: { category },
     update: {
-      value: normalizedConfig,
+      value,
       updatedById
     },
     create: {
       category,
-      value: normalizedConfig,
+      value,
       updatedById
     }
   })

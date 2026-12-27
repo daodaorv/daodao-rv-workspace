@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createHttpError } from './admin-helpers.js'
-import { persistMultipartUpload } from '../lib/upload-asset.js'
+import { persistMultipartUpload, proofMimeTypes } from '../lib/upload-asset.js'
 
 export async function registerOpsMallRoutes(app: FastifyInstance) {
   async function currentStore(request: FastifyRequest) {
@@ -44,7 +44,7 @@ export async function registerOpsMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const task = await app.prisma.mallDeliveryTask.findFirst({ where: { id, storeId, assigneeId: request.user.sub }, select: { orderId: true } })
     if (!task) throw createHttpError(404, '交付任务不存在或未分配给当前人员')
-    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${task.orderId}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: task.orderId, purpose: 'attachment', visibility: 'private' } })
+    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${task.orderId}`, { mediaOnly: false, allowedMimeTypes: proofMimeTypes, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: task.orderId, purpose: 'attachment', visibility: 'private' } })
     await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'mall_delivery_task', ownerId: id, field: 'evidence', purpose: 'attachment', visibility: 'private' } })
     return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })

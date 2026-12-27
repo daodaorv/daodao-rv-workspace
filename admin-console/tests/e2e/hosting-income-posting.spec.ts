@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { expect } from '@playwright/test'
 import { test } from './admin-session'
 import { withIsolatedDatabase } from './rental-fixture'
@@ -27,9 +28,7 @@ test('托管收益台账按交车时合同向原车主入账并展示流水', as
     return { order, ownerId: owner.id, ownerBalance: owner.balance, adminId: admin.id, adminBalance: admin.balance }
   })
 
-  await page.addInitScript(auth => localStorage.setItem('daodao-admin-auth', JSON.stringify(auth)), {
-    token: session.token, refreshToken: session.refreshToken, profile: session.user
-  })
+  await mockSessionRestore(page, session.token)
   await page.goto('/hosting/operations')
   await page.getByRole('tab', { name: '收益台账' }).click()
   const row = page.getByRole('row').filter({ hasText: fixture.order.orderNo })

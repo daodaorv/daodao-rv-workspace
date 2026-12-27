@@ -593,7 +593,9 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
 
     await t.test('payments, transfer proof, and uploads keep the P0 transaction chain aligned', async () => {
       await withIsolatedFixture(baseUrl, async tx => {
-        const payment = { enabled: true, bankAccountName: '测试收款户名', bankAccountNo: 'TEST-ACCOUNT', bankName: '测试银行' }
+        const { tsImport } = await import('../../../backend/node_modules/tsx/dist/esm/api/index.mjs')
+        const { sealSystemConfig } = await tsImport('../../../backend/src/services/system-settings-service.ts', import.meta.url)
+        const payment = sealSystemConfig('payment', { enabled: true, bankAccountName: '测试收款户名', bankAccountNo: 'TEST-ACCOUNT', bankName: '测试银行' })
         await tx.systemConfig.upsert({
           where: { category: 'payment' },
           create: { category: 'payment', value: payment },

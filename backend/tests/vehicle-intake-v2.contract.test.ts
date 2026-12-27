@@ -255,7 +255,7 @@ it.each(['showroom', 'partner_supply', 'cooperation_service'] as const)(
   }
 )
 
-it('卖车估价保持未入场，寄售委托绑定本车主，拒收保留资料且不建档', async () => {
+it.each(['accepted', 'rejected'] as const)('寄售委托绑定本车主，双签后按结论处理入场 %s', async decision => {
   const db = app.prisma
   const owner = await db.account.findFirstOrThrow({ where: { userType: 'customer', status: 'active' } })
   const staff = await createIntakeEmployee()
@@ -290,8 +290,13 @@ it('卖车估价保持未入场，寄售委托绑定本车主，拒收保留资�
   expect(r.statusCode, r.body).toBe(200)
   const intake = await db.vehicleIntake.findUniqueOrThrow({ where: { id: r.json().data.id } })
   expect(intake.signerAccountId).toBe(owner.id)
-  await signIntake(intake, headers, owner, 'rejected')
+  await signIntake(intake, headers, owner, decision)
   const current = await db.vehicleIntake.findUniqueOrThrow({ where: { id: intake.id } })
+  if (decision === 'accepted') {
+    expect(current).toMatchObject({ status: 'accepted', receivedAt: expect.any(Date), receivedById: staff.id, vehicleId: expect.any(String) })
+    expect((await db.consignmentMandate.findUniqueOrThrow({ where: { id: mandate.id } })).vehicleId).toBe(current.vehicleId)
+    return
+  }
   expect(current).toMatchObject({ status: 'rejected', receivedAt: null, vehicleId: null })
   expect((await db.consignmentMandate.findUniqueOrThrow({ where: { id: mandate.id } })).vehicleId).toBeNull()
 })

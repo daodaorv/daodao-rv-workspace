@@ -42,8 +42,8 @@ export function httpsCallback(url: string, provider: PaymentProvider, kind: 'pay
   }
   return parsed.toString()
 }
-export async function wechatConfig(): Promise<WechatRuntimeConfig> {
-  const { config } = await getSystemSettingPayload(prisma, 'wechat')
+export async function wechatConfig(db: Pick<typeof prisma, 'systemConfig' | 'mapKey'> = prisma): Promise<WechatRuntimeConfig> {
+  const { config } = await getSystemSettingPayload(db, 'wechat')
   if (!config.merchantKey || !config.merchantCert || !config.wechatPublicKey) throw paymentError('微信支付 PEM 配置不完整', 503)
   if (!/^[A-Za-z0-9]{32}$/.test(config.apiV3Key)) throw paymentError('微信 APIv3 密钥必须是 32 位字母或数字', 503)
   return {
@@ -257,15 +257,22 @@ export async function queryOnlineRefundForRecovery(channel: { provider: 'wechat'
   }
 }
 
-export async function createWechatMerchantTransfer(input: { transferNo: string; openId: string; amount: number; remark: string }) {
+export function prepareWechatMerchantTransfer(config: WechatRuntimeConfig) {
   if (process.env.WECHAT_TRANSFER_ENABLED !== 'true') throw paymentError('微信商家转账尚未开启，请完成场景与运营账户配置', 503)
   const sceneId = process.env.WECHAT_TRANSFER_SCENE_ID?.trim()
   if (!sceneId) throw paymentError('微信商家转账缺少转账场景 ID', 503)
-  const config = await wechatConfig()
+  const notifyUrl = httpsCallback(new URL('/api/v1/wallet/transfers/notify/wechat', config.callbackOrigin).toString(), 'wechat', 'transfer')
+  return { config, sceneId, notifyUrl }
+}
+
+export async function createWechatMerchantTransfer(
+  { config, sceneId, notifyUrl }: ReturnType<typeof prepareWechatMerchantTransfer>,
+  input: { transferNo: string; openId: string; amount: number; remark: string }
+) {
   const result = await wechatRequest(config, '/v3/fund-app/mch-transfer/transfer-bills', {
     appid: config.appId, out_bill_no: input.transferNo, transfer_scene_id: sceneId,
     openid: input.openId, transfer_amount: input.amount, transfer_remark: input.remark,
-    notify_url: httpsCallback(new URL('/api/v1/wallet/transfers/notify/wechat', config.callbackOrigin).toString(), 'wechat', 'transfer'),
+    notify_url: notifyUrl,
     user_recv_perception: '钱包提现'
   })
   return { state: String(result.state || 'WAIT_USER_CONFIRM'), channelBillNo: result.transfer_bill_no ? String(result.transfer_bill_no) : undefined, packageInfo: result.package_info ? String(result.package_info) : undefined }

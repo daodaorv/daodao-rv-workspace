@@ -52,9 +52,10 @@
 					class="post-card"
 					@click="goToDetail(post.id)"
 				>
-					<image :src="post.cover" class="post-img" mode="widthFix"></image>
+					<image :src="post.cover" class="post-img" mode="widthFix" @error="useCoverFallback(post)"></image>
 					<view class="post-body">
 						<text class="post-title">{{ post.title }}</text>
+						<text v-if="post.statusLabel" class="meta-text">{{ post.statusLabel }}</text>
 						<view class="post-footer">
 							<view class="user-box">
 								<image :src="post.userAvatar" class="avatar" mode="aspectFill"></image>
@@ -76,9 +77,10 @@
 					class="post-card"
 					@click="goToDetail(post.id)"
 				>
-					<image :src="post.cover" class="post-img" mode="widthFix"></image>
+					<image :src="post.cover" class="post-img" mode="widthFix" @error="useCoverFallback(post)"></image>
 					<view class="post-body">
 						<text class="post-title">{{ post.title }}</text>
+						<text v-if="post.statusLabel" class="meta-text">{{ post.statusLabel }}</text>
 						<view class="post-footer">
 							<view class="user-box">
 								<image :src="post.userAvatar" class="avatar" mode="aspectFill"></image>
@@ -103,9 +105,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { ref, computed } from 'vue'
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { getCommunityFeatureCards, type FeatureCardItem } from '@/api/content'
+import { AUTH_SESSION_CLEARED_EVENT } from '@/utils/auth-session'
+import { readCommunityViewerKey } from '@/utils/community-comment-likes'
 import { logger } from '@/utils/logger'
 import { getPosts, PostType } from '@/api/community'
 
@@ -148,13 +152,38 @@ const fallbackBusinessCards: FeatureCardItem[] = [
 
 const businessCards = ref<FeatureCardItem[]>(fallbackBusinessCards)
 
-const posts = ref<Array<{ id: string; cover: string; title: string; userName: string; userAvatar: string; likeCount: number }>>([])
+const posts = ref<Array<{ id: string; cover: string; title: string; userName: string; userAvatar: string; likeCount: number; statusLabel: string }>>([])
+
+let viewer = readCommunityViewerKey()
+let postRevision = 0
+let cardsRevision = 0
+let unloaded = false
+
+function syncViewer() {
+	const next = readCommunityViewerKey()
+	if (next === viewer) return
+	viewer = next
+	postRevision++
+	cardsRevision++
+	posts.value = []
+	businessCards.value = fallbackBusinessCards
+}
+
+function statusLabel(status: string) {
+	const labels: Record<string, string> = { PENDING: '审核中', REJECTED: '未通过', HIDDEN: '已下架' }
+	return status === 'PUBLISHED' ? '' : labels[status] || '未公开'
+}
 
 const loadBusinessCards = async () => {
+	const revision = ++cardsRevision
+	const actor = viewer
+	const current = () => !unloaded && revision === cardsRevision && actor === readCommunityViewerKey()
 	try {
 		const cards = await getCommunityFeatureCards()
+		if (!current()) return
 		businessCards.value = Array.isArray(cards) && cards.length > 0 ? cards : fallbackBusinessCards
 	} catch (error) {
+		if (!current()) return
 		logger.warn('加载社区业务入口卡片失败，使用本地兜底', error)
 		businessCards.value = fallbackBusinessCards
 	}
@@ -166,6 +195,10 @@ function resolvePostCover(images?: string[]) {
 		return '/static/images/post1.jpg'
 	}
 	return image
+}
+
+function useCoverFallback(post: { cover: string }) {
+	post.cover = '/static/images/post1.jpg'
 }
 
 function resolveAvatar(avatar?: string) {
@@ -186,26 +219,25 @@ const rightPosts = computed(() => {
 	return posts.value.filter((_, index) => index % 2 === 1)
 })
 
-// 页面加载
-onMounted(() => {
-	// 获取状态栏高度
-	const systemInfo = uni.getSystemInfoSync()
-	statusBarHeight.value = systemInfo.statusBarHeight || 0
-
-	// 加载帖子数据
-	loadBusinessCards()
-	loadPosts()
+onLoad(() => {
+	statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 0
 })
 
 // 切换分类
 const switchCategory = (categoryId: string) => {
 	currentCategory.value = categoryId
+	posts.value = []
 	logger.debug('切换分类', { categoryId })
 	loadPosts()
 }
 
 // 加载帖子数据
 const loadPosts = async () => {
+	syncViewer()
+	const revision = ++postRevision
+	const actor = viewer
+	const current = () => !unloaded && revision === postRevision && actor === readCommunityViewerKey()
+	const viewerId = actor ? (JSON.parse(actor) as [string, string])[1] : ''
 	logger.debug('加载帖子数据', { category: currentCategory.value })
 	try {
 		const typeMap: Record<string, PostType | undefined> = {
@@ -221,20 +253,19 @@ const loadPosts = async () => {
 			page: 1,
 			pageSize: 20
 		})
+		if (!current()) return
 		const list = Array.isArray(response?.list) ? response.list : []
-		if (!list.length) {
-			posts.value = []
-			return
-		}
-		posts.value = list.map((item) => ({
+		posts.value = list.filter((item) => item.status === 'PUBLISHED' || (viewerId !== '' && item.userId === viewerId)).map((item) => ({
 			id: String(item.id),
 			cover: resolvePostCover(item.images),
 			title: item.title,
 			userName: item.userName || '匿名用户',
 			userAvatar: resolveAvatar(item.userAvatar),
-			likeCount: item.likeCount || 0
+			likeCount: item.likeCount || 0,
+			statusLabel: statusLabel(item.status)
 		}))
 	} catch (error) {
+		if (!current()) return
 		logger.error('加载社区帖子失败', error)
 		posts.value = []
 	}
@@ -242,6 +273,7 @@ const loadPosts = async () => {
 
 // 跳转到帖子详情
 const goToDetail = (postId: string) => {
+	if (viewer !== readCommunityViewerKey() || !posts.value.some((post) => post.id === postId)) return
 	uni.navigateTo({
 		url: `/pages/community-sub/detail?id=${postId}`
 	})
@@ -262,8 +294,19 @@ const navigateTo = (url?: string) => {
 	uni.navigateTo({ url })
 }
 
-onShow(() => {
-	loadBusinessCards()
+function refresh() {
+	syncViewer()
+	void loadBusinessCards()
+	void loadPosts()
+}
+
+uni.$on(AUTH_SESSION_CLEARED_EVENT, refresh)
+onShow(refresh)
+onUnload(() => {
+	unloaded = true
+	uni.$off(AUTH_SESSION_CLEARED_EVENT, refresh)
+	posts.value = []
+	businessCards.value = fallbackBusinessCards
 })
 </script>
 

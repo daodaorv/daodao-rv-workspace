@@ -65,7 +65,7 @@
 
 ## 租赁订单转账凭证（当前契约）
 
-`POST /api/v1/payments/transfer-proof/upload?orderNo=...` 上传订单归属的私有图片，响应 `data.assetId`；`POST /api/v1/payments/transfer-proof` 仅提交 `{ orderNo, assetIds, remark? }`。`orderType`、`projectId` 是转账页显示与返回导航的本地路由状态，不属于凭证提交参数；后端按订单号判断归属。旧 `imageUrls` 和额外导航参数由严格请求校验拒绝。此处不扩展营地或旅游线下转账业务。
+`POST /api/v1/payments/transfer-proof/upload?orderNo=...` 上传本人订单的私有图片，订单不存在或不属于当前账号均返回 404，成功响应 `data.assetId`；`POST /api/v1/payments/transfer-proof` 仅提交 `{ orderNo, assetIds, remark? }`。`orderType`、`projectId` 是转账页显示与返回导航的本地路由状态，不属于凭证提交参数；后端按订单号判断归属。旧 `imageUrls` 和额外导航参数由严格请求校验拒绝。此处不扩展营地或旅游线下转账业务。
 
 ## 商城咨询与统一接待关联（2026-10-01）
 
@@ -91,7 +91,7 @@
 
 ## 电子合同（君子签沙箱）
 
-个人中心入口`pages/contracts/index`，签署页面`pages/contracts/sign?id=合同ID`。GET `/api/v1/electronic-contracts`返回本人列表；GET同路径`/:id`返回本人冻结正文；POST `/:id/signing-link`返回`{url}`本人临时签署链接；GET `/:id/file`为鉴权PDF文件流，尚未归档返回409。普通接口使用统一响应信封。列表包含`id/businessType/businessId/templateId/version/title/contentHash/status/archiveStatus/createdAt/updatedAt`，不含签署方证件或私有归档地址。
+个人中心入口`pages/contracts/index`，签署页面`pages/contracts/sign?id=合同ID`。GET `/api/v1/electronic-contracts`仅列出本人 `rental`、`rental_incident`、`hosting` 合同。GET 同路径 `/:id` 返回本人合同摘要和格式。签署页按详情的 `businessType` 核验，忽略路由传入类型。POST `/:id/signing-link` 仅为开放业务的本人签署角色返回 `{url}`，`new_vehicle_sale`、`used_vehicle_sale`、`consignment` 及未开放类型返回 403，非本人返回 404。寄售入场验收签署、异议和完结规则不变。GET `/:id/file`为鉴权PDF文件流，尚未归档返回409。普通接口使用统一响应信封。列表包含`id/businessType/businessId/templateId/version/title/contentHash/status/archiveStatus/createdAt/updatedAt`，不含签署方证件或私有归档地址。
 
 页面不接收外部传入的签署URL；必须登录向后端换取链接。微信web-view业务域名需另行配置。签署返回后刷新列表；`signed`为已签待保全、`preserved`为已保全，`archiveStatus=archived`才可下载最终件。真实沙箱签署及微信真机尚未验证，发起默认关闭。
 
@@ -397,10 +397,14 @@
 - `POST /api/v1/community/posts/{id}/unfavorite`
 - `GET /api/v1/community/posts/{id}/comments`
 - `POST /api/v1/community/posts/{id}/comments`
+- `POST /api/v1/community/posts/{id}/comments/{commentId}/like`
+- `POST /api/v1/community/posts/{id}/comments/{commentId}/unlike`
 - `GET /api/v1/community/users/{id}/profile`
 - `POST /api/v1/community/users/{id}/follow`
 - `POST /api/v1/community/users/{id}/unfollow`
-- `POST /api/v1/community/upload/image`
+- 社区图片先 POST `/api/v1/media-upload-sessions`，传 `domain=community`、`purpose=gallery`、`visibility=private`，再 POST `/api/v1/media-upload-sessions/{sessionId}/assets` 上传 `file`。
+
+`likeComment(postId, commentId)`、`unlikeComment(postId, commentId)` 使用目标顶评或二级回复自身 ID，登录后发送，无需请求体。重复请求返回当前 `{ isLiked, likeCount }`，仅按服务端成功结果更新该项。游客列表两层 `isLiked` 均为 `false`。写入未登录返回 401，目标不可见或跨帖返回 404。创建回复的 `replyToId` 只能是本帖已发布顶评 ID，跨帖或回复二级返回 400。换号重载，忽略旧会话、旧页面和已被新操作取代的列表响应，失败保留原状态。
 
 ### P1 Support 链路
 
@@ -420,8 +424,9 @@
 ### 历史冲突收口
 
 - 用户主页现行路径是 `GET /api/v1/community/users/{id}/profile`，旧路径 `GET /api/v1/community/users/{id}` 作废。
-- 图片上传现行路径是 `POST /api/v1/community/upload/image`，旧路径 `POST /api/v1/community/upload-image` 作废。
-- 图片上传现行方式是 `multipart/form-data` + `file`，不再使用 JSON `{ filePath }`。
+- 帖子、评论、回复创建要求绑定同一微信小程序 AppID 的 openid，缺失返回 403 并提示绑定。内容与本版检测任务在同一事务入库，初始状态为 PENDING。只有当前版本文本与逐图检测全部通过、媒体 ready 且上级可见才自动公开。受理、配置缺失、关闭、异常、复核、超时、撤下及历史未检内容均不公开。
+- 社区正文仍支持 5000 字。服务端按标题、正文纯文本、地点、各标签和关联商品的顺序用换行拼接非空内容，每段最多 2500 个 UTF-16 代码单元，保留分隔符且不拆分代理对。当前版本所有文本段与每张图片均通过且媒体就绪后才能公开。任一段拒绝、复核、异常或超时均停止放行。
+- 带图发帖提交 `uploadSessionId` 和有序的 `imageAssetIds`，禁止提交 `images` 或外部地址。服务端校验归属并派生私有对象，响应 `images` 为 `/v1/community/images/{postId}/{version}/{assetId}` 路径。客户端拼接 API 基址，私有预览携带登录凭据，公开读取仍逐次校验状态，禁止缓存。
 - 首页社区精选直接复用 `GET /api/v1/community/posts?featured=true&page=1&pageSize=4`。
 
 ### 当前真实联调状态
@@ -861,8 +866,27 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 - `GET /api/v1/mall/listings`：公开已上架新车现车、新车预售和二手车车源，支持 `listingType`、`storeId`、`page`、`pageSize`；不返回 VIN、完整车牌、车主联系方式、成本和佣金底价。
 - `GET /api/v1/mall/listings/:id`：公开车源详情和当前发布报价。
 - 登录后可调用 `POST /api/v1/mall/leads`、`POST /api/v1/mall/viewing-appointments`、`POST /api/v1/mall/sell-applications` 提交咨询、看车预约和卖车资料。
-- `GET /api/v1/mall/me/leads`、`GET /api/v1/mall/me/viewing-appointments`、`GET /api/v1/mall/me/sell-applications` 返回本人进度。
-- 当前阶段已提供公开读模型和提交入口；后台上架审核、寄售评估签约与销售锁车工作区仍需后续阶段完成。
+
+## 2026-12-24 · v2026.12.24-mall-progress.2 · 取消后重约与卖车图片回执
+
+- `POST /api/v1/mall/me/viewing-appointments/:id/cancel` 的 `data.id`、`listingId`、`slotId` 须与本人记录一致且 `status` 为 `cancelled`，才通知原详情刷新余量。已知预约编号匹配时释放旧键，返回详情后须手动重选。失败、迟到、切号或其他预约不释放已知键。
+- 创建结果未知时，取消通知只提供核对依据。用户手动重选并确认后先用原键提交，回执须有有效编号、匹配的车源与时段，且状态为 `requested` 或 `confirmed` 才能提示预约成功。若原键重放 `cancelled`，仅在编号、车源、时段与取消证据完全匹配且页面和会话仍有效时，追加一次新键提交。新键结果不明时保留新键。错配、无效或已取消的回执均不能作为成功凭据。
+- `POST /api/v1/mall/sell-applications/:id/images` 使用 `multipart/form-data` 的 `file` 字段。小程序按每个图片位置生成独立的 `Idempotency-Key` 请求头，重传沿用原值。键为 8 至 100 个英文字母、数字、下划线或连字符，区分大小写。单图限 10 MiB，支持 JPEG、PNG、WebP，每份申请最多 20 张。
+- 仅本人可上传。成功响应 `data` 含 `applicationId` 和 `assetId`。同一申请同键同内容返回原编号，即使已满 20 张也能重放。同键异图返回 409，键格式错误或新增图片超限返回 400，申请不存在或非本人返回 404。响应丢失、申请编号不符或资产编号无效时不前移上传队列，用户可在原页面按原键重试。旧客户端不带键时仍逐次新增，不提供去重保证。
+
+## 2026-12-24 · v2026.12.24-mall-progress · 商城本人进度
+
+商城首页暂时隐藏房车配件和维修保养，保留配置及操作。商城首页「我的咨询进度」和提交后的进度入口共用 `/pages/mall-sub/progress`。以下 GET 均须登录，服务端按认证账号查询，成功时 `data` 为数组。
+
+| 路径 | 每项返回字段 | 排序 |
+| --- | --- | --- |
+| `/api/v1/mall/me/leads` | `id`、`listingId`、`message`、`status`、`createdAt`、`updatedAt` | 创建时间倒序 |
+| `/api/v1/mall/me/viewing-appointments` | `id`、`slotId`、`leadId`、`listingId`、`storeId`、`startsAt`、`endsAt`、`status`、`createdAt`、`updatedAt` | 看车开始时间倒序 |
+| `/api/v1/mall/me/sell-applications` | 仅 `id`、`status`、`createdAt` | 创建时间倒序 |
+
+- 页面只保留编号、中文状态、北京时间和是否可取消。咨询及卖车取创建时间，预约取开始时间。未知状态显示「处理中」。本人预约仅 `requested`、`confirmed` 可确认取消，调用 `POST /api/v1/mall/me/viewing-appointments/:id/cancel` 后刷新。已取消可重复请求，非本人或不存在返回 404，其他不可取消状态返回 409。
+- 详情咨询提交 `listingId`，预约提交 `listingId`、`slotId`、`idempotencyKey` 和 `contact: { source: 'miniprogram' }`。成功响应的 `data` 必须是对象，且 `id` 为非空、不含空白字符的字符串。截断、空值或无效编号均提示先查本人进度。同一详情实例和会话中，未知结果的同车咨询不再发送，预约同车同时段重试复用原键。
+- 卖车提交仍传 `brandModelText`、`contact.phone`、`vehicleInfo.description`，创建响应仍为原申请对象。收到申请编号后按顺序上传最多 20 张图片。图片缺少 `assetId` 或上传失败时保留原申请，从失败图片继续上传剩余图片，不重复创建。创建结果未知时先查进度。
 
 > 商城后台寄售授权凭证必须引用按委托隔离的受控私有 FileAsset；公开 API 不返回凭证地址。
 
@@ -875,8 +899,8 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 
 # 2026-10-07 OSS 媒体资产引用
 
-- 社区发布的图片上传响应包含 `assetId`；创建帖子请求必须携带 `imageAssetIds`，不能只提交外部 URL。
-- 社区草稿发布响应增加 `mediaStatus`：`pending` 表示媒体晋升任务仍在重试，`ready` 表示图片已归档到 `public/community/{postId}`；发布详情在 `pending` 时图片数组可能为空，客户端不应把草稿 key 当作展示地址。
+- 社区图片上传返回 `assetId`，删除的草稿图片不得提交。
+- 媒体状态 `pending`、`ready`、`failed` 分别表示归档中、就绪、失败。仅 `PUBLISHED` 且 `checkStatus=PASSED` 的就绪帖子可以公开展示。
 - 卖车申请图片上传响应为 `{ applicationId, assetId }`，读取通过本人或授权后台的受保护媒体接口，不能把私有对象 URL 写入业务字段。
 - 历史媒体不迁移、不兼容；本条只约束新上传。
 

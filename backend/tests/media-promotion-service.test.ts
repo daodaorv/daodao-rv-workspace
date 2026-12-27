@@ -33,7 +33,7 @@ it('marks a community post failed after the promotion retry limit', async () => 
   const state: any = {
     id: 'job-community-failed', status: 'pending', ownerType: 'community_post', ownerId: 'post-1',
     attempts: 7, nextAttemptAt: new Date(0), leaseUntil: null, leaseToken: null,
-    plan: [{ sessionId: 'session-1', assets: [{ sourceKey: 'source', targetKey: 'target', mimeType: 'image/png' }] }]
+    plan: [{ sessionId: 'session-1', visibility:'private', assets: [{ sourceKey: 'source', targetKey: 'target', mimeType: 'image/png' }] }]
   }
   const post: any = { mediaStatus: 'pending' }
   const prisma = {
@@ -297,7 +297,7 @@ it('requeues an intact failed job and writes an audit record', async () => {
   const asset = { id: 'asset-1', uploadSessionId: 'session-1', uploadedBy: 'author-1', storageProvider: 'oss', objectKey: 'private/draft/session-1/gallery/photo.png', references: [] }
   const job: any = {
     id: 'job-retry', operationKey: 'community:operation-2', ownerType: 'community_post', ownerId: 'post-2', actorId: 'author-1',
-    status: 'failed', attempts: 8, plan: [{ sessionId: 'session-1', ownerType: 'community_post', ownerId: 'post-2', field: 'images', purpose: 'gallery', visibility: 'public', assets: [{ assetId: asset.id, sourceKey: asset.objectKey, targetKey: 'public/community/post-2/gallery/photo.png', sort: 0 }] }]
+    status: 'failed', attempts: 8, plan: [{ sessionId: 'session-1', ownerType: 'community_post', ownerId: 'post-2', field: 'images', purpose: 'gallery', visibility: 'private', assets: [{ assetId: asset.id, sourceKey: asset.objectKey, targetKey: 'private/community/post-2/gallery/photo.png', sort: 0 }] }]
   }
   const post: any = { id: 'post-2', authorId: 'author-1', status: 'PENDING', mediaStatus: 'failed', mediaOperationKey: job.operationKey }
   const session: any = { id: 'session-1', status: 'promoting', ownerType: 'community_post', ownerId: 'post-2', createdBy: 'author-1', expiresAt: new Date(Date.now() + 60_000), assets: [asset] }

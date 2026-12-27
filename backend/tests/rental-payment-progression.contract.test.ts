@@ -1,3 +1,4 @@
+import { sealSystemConfig } from '../src/services/system-settings-service.js'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -213,7 +214,7 @@ describe('租赁付款统一推进', () => {
     const original = await prisma.systemConfig.findUnique({ where: { category: 'payment' } })
     try {
       const value = { enabled: true, bankAccountName: '测试真实配置', bankAccountNo: 'TEST-ONLY', bankName: '测试银行' }
-      await prisma.systemConfig.upsert({ where: { category: 'payment' }, create: { category: 'payment', value }, update: { value } })
+      await prisma.systemConfig.upsert({ where: { category: 'payment' }, create: { category: 'payment', value: sealSystemConfig('payment', value) }, update: { value: sealSystemConfig('payment', value) } })
       const request = { method: 'GET' as const, url: '/api/v1/payments/transfer-recipient', headers: { authorization: `Bearer ${token}` } }
       expect((await app.inject(request)).json().data).toEqual(value)
       await prisma.systemConfig.update({ where: { category: 'payment' }, data: { value: { ...value, bankAccountNo: '' } } })

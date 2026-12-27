@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -29,7 +30,7 @@ describe('admin system api', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
-    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'token-system' }))
+    setAccessToken('token-system')
   })
 
   it('saves the complete WeChat connection with PEM files in one multipart request', async () => {
@@ -49,9 +50,12 @@ describe('admin system api', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0]!
     expect(url).toBe('http://127.0.0.1:3201/api/admin/v1/system/settings/wechat/connection')
+    expect(init?.method).toBe('POST')
     expect(init?.body).toBeInstanceOf(FormData)
     expect(new Headers(init?.headers).has('content-type')).toBe(false)
     const form = init?.body as FormData
+    expect(form.get('appSecret')).toBe('[REDACTED]')
+    expect(form.get('apiV3Key')).toBe('[REDACTED]')
     expect(form.get('merchantCert')).toBe(certificate)
     expect(form.get('merchantKey')).toBe(privateKey)
     expect(form.get('wechatPublicKey')).toBe(publicKey)

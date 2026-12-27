@@ -70,14 +70,14 @@ export function startHandoffScheduleWorker(app: FastifyInstance) {
     try {
       const recovery = await recoverMissingPlatformPlans(app.prisma, recoveryCursor)
       recoveryCursor = recovery.after
-      if (recovery.failures.length) app.log.warn({orderIds:recovery.failures}, '平台订单服务计划补派失败，将重试')
+      if (recovery.failures.length) app.log.warn({ count: recovery.failures.length }, '平台订单服务计划补派失败，将重试')
       storeCursor = await reconcileReturnStores(app.prisma, storeCursor)
       await activateDueHandoffLines(app.prisma)
       const batch = await scanHandoffAccruals(app.prisma, after)
       after = batch.after
-      if (batch.failures.length) app.log.warn({failures:batch.failures}, '取还车服务记账有待重试记录')
-    } catch (error) {
-      app.log.warn({ err: error }, '取还车服务到期待办更新失败，将在下一周期重试')
+      if (batch.failures.length) app.log.warn({ count: batch.failures.length }, '取还车服务记账有待重试记录')
+    } catch {
+      app.log.warn('取还车服务到期待办更新失败，将在下一周期重试')
     } finally {
       running = false
     }

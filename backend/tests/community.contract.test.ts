@@ -1,21 +1,23 @@
+import { setupCommunityIdentity } from './fixtures/community-identity.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 
+let cleanupIdentity:()=>Promise<void>
 let app: Awaited<ReturnType<typeof createApp>>
 let customerAccountId = ''
 let communityAuthorId = ''
 let accessToken = ''
-const richText = (text: string) => ({ schema: 'daodaorv.rich-content' as const, version: 1 as const, nodes: [{ type: 'paragraph' as const, html: `<p>${text}</p>` }], assets: [] })
+const richText = (text: string) => ({ schema: 'daodaorv.rich-content' as const, version: 1 as const, nodes: [{ type: 'paragraph' as const, html: text }], assets: [] })
 
-async function login() {
+async function login(phone = '13800000000') {
   const response = await app.inject({
     method: 'POST',
     url: '/api/v1/auth/login',
     payload: {
-      phone: '13800000000',
+      phone,
       password: 'Passw0rd!'
     }
   })
@@ -89,6 +91,7 @@ async function cleanupCommunityForAccount(accountId: string) {
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  cleanupIdentity=await setupCommunityIdentity()
 
   const [customer, communityAuthor] = await Promise.all([
     prisma.account.findUnique({
@@ -114,14 +117,88 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await cleanupCommunityForAccount(customerAccountId)
+  await cleanupIdentity?.()
   await app.close()
 })
 
 describe('community contract', () => {
+  async function commentThread() {
+    const postId = 'comment-like-post'
+    const data = { status:'PUBLISHED',checkVersion:1,checkStatus:'PASSED',authorId: customerAccountId, type: 'GUIDE', title: '评论点赞测试', images: [], tags: [] }
+    await prisma.communityPost.createMany({ data: [{ ...data, id: postId }, { ...data, id: 'other-thread' }] })
+    const base = `/api/v1/community/posts/${postId}/comments`
+    const headers = { authorization: `Bearer ${accessToken}` }
+    const create = (replyToId?: string, url = base) => app.inject({
+      method: 'POST', url, headers, payload: { content: '评论测试', replyToId }
+    })
+    const root = (await create()).json().data.id as string
+    await prisma.communityComment.update({where:{id:root},data:{status:'PUBLISHED',checkStatus:'PASSED'}})
+    const reply = (await create(root)).json().data.id as string
+    await prisma.communityComment.update({where:{id:reply},data:{status:'PUBLISHED',checkStatus:'PASSED'}})
+    const react = (id: string, action = 'like', token = accessToken, url = base) => app.inject({
+      method: 'POST', url: `${url}/${id}/${action}`, headers: token ? { authorization: `Bearer ${token}` } : {}
+    })
+    const list = async (token = '') => (await app.inject({
+      method: 'GET', url: base, headers: token ? { authorization: `Bearer ${token}` } : {}
+    })).json().data.list
+    return { postId, root, reply, create, react, list }
+  }
+
+  it('serializes repeated likes and unlikes on both levels and isolates viewers', async () => {
+    const { root, reply, react, list } = await commentThread()
+    const other = await login('13600000000')
+    expect((await react(root, 'like', '')).statusCode).toBe(401)
+    for (const id of [root, reply]) {
+      const results = await Promise.all(Array.from({ length: 5 }, () => react(id)))
+      for (const response of results) expect(response.json().data).toEqual({ isLiked: true, likeCount: 1 })
+      expect(await prisma.communityCommentLike.count({ where: { commentId: id } })).toBe(1)
+    }
+    for (const token of [accessToken, other, '']) {
+      const expected = { isLiked: token === accessToken, likeCount: 1 }
+      expect(await list(token)).toMatchObject([{ id: root, ...expected, replies: [{ id: reply, ...expected }] }])
+    }
+    for (const id of [root, reply]) {
+      expect((await react(id, 'unlike', other)).json().data).toEqual({ isLiked: false, likeCount: 1 })
+      const results = await Promise.all(Array.from({ length: 5 }, () => react(id, 'unlike')))
+      for (const response of results) expect(response.json().data).toEqual({ isLiked: false, likeCount: 0 })
+      await Promise.all([react(id), react(id, 'like', other)])
+      expect(await prisma.communityCommentLike.count({ where: { commentId: id } })).toBe(2)
+      expect((await prisma.communityComment.findUniqueOrThrow({ where: { id } })).likeCount).toBe(2)
+    }
+  })
+
+  it('rejects cross-post and deeper replies, hidden ancestors and unavailable posts, and cascades deletion', async () => {
+    const { postId, root, reply, react, create, list } = await commentThread()
+    const other = '/api/v1/community/posts/other-thread/comments'
+    expect((await create(root, other)).statusCode).toBe(400)
+    expect((await create(reply)).statusCode).toBe(400)
+    expect((await react(reply, 'like', accessToken, other)).statusCode).toBe(404)
+    await prisma.communityComment.create({ data: { id: 'too-deep', authorId: customerAccountId, postId, parentId: reply, content: '历史三级' } })
+    expect((await react('too-deep')).statusCode).toBe(404)
+    await prisma.communityComment.update({ where: { id: reply }, data: { likeCount: 7 } })
+    expect((await react(reply, 'unlike')).json().data).toEqual({ isLiked: false, likeCount: 7 })
+    expect((await react(reply)).json().data).toEqual({ isLiked: true, likeCount: 8 })
+    await prisma.communityComment.update({ where: { id: root }, data: { status: 'HIDDEN' } })
+    expect(await list(accessToken)).toEqual([])
+    expect((await create(root)).statusCode).toBe(400)
+    expect((await react(root)).statusCode).toBe(404)
+    expect((await react(reply, 'unlike')).statusCode).toBe(404)
+    await prisma.communityComment.update({ where: { id: root }, data: { status: 'PUBLISHED' } })
+    for (const status of ['PENDING', 'REJECTED']) {
+      await prisma.communityPost.update({ where: { id: postId }, data: { status } })
+      expect((await react(root)).statusCode).toBe(404)
+      expect((await react(reply, 'unlike')).statusCode).toBe(404)
+    }
+    expect(await prisma.communityCommentLike.count({ where: { commentId: reply } })).toBe(1)
+    await prisma.communityPost.delete({ where: { id: postId } })
+    expect((await react(reply)).statusCode).toBe(404)
+    expect(await prisma.communityCommentLike.count({ where: { commentId: reply } })).toBe(0)
+  })
+
   it('lists featured and typed posts for the homepage and community feed', async () => {
     // 不依赖其他测试保留 seed 帖子，使用本测试拥有且会清理的公开攻略。
     const postId = `community-contract-featured-${customerAccountId}`
-    await prisma.communityPost.create({ data: { id: postId, authorId: customerAccountId, type: 'GUIDE', status: 'PUBLISHED', title: '社区攻略契约测试', richContent: richText('用于首页和攻略列表的独立测试资料'), images: [], tags: [], isFeatured: true } })
+    await prisma.communityPost.create({ data: { id: postId, authorId: customerAccountId, type: 'GUIDE', status: 'PUBLISHED', checkVersion:1,checkStatus:'PASSED', title: '社区攻略契约测试', richContent: richText('用于首页和攻略列表的独立测试资料'), images: [], tags: [], isFeatured: true } })
     await prisma.communityRecommendation.create({ data: { slot: 'community_featured', postId, active: true } })
     const featuredResponse = await app.inject({
       method: 'GET',
@@ -354,7 +431,7 @@ describe('community contract', () => {
     expect(commentsResponse.json()).toMatchObject({
       code: 0,
       data: {
-        list: expect.arrayContaining([
+        list: expect.not.arrayContaining([
           expect.objectContaining({
             content: 'community contract comment'
           })
@@ -377,11 +454,7 @@ describe('community contract', () => {
       payload: Buffer.concat([multipartHead, png, multipartTail])
     })
 
-    expect(uploadResponse.statusCode).toBe(200)
-    const { assetId, url, thumbnail } = uploadResponse.json().data
-    expect(assetId).toEqual(expect.any(String))
-    expect(url).toEqual(expect.stringContaining('https://media.test/'))
-    expect(thumbnail).toBe(url)
+    expect(uploadResponse.statusCode).toBe(404)
     const createPostResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/community/posts',
@@ -410,7 +483,6 @@ describe('community contract', () => {
         type: 'GUIDE',
         title: 'community contract created post',
         richContent: richText('community contract created content'),
-        images: [],
         imageAssetIds: [],
         tags: ['contract', 'p1'],
         location: '杭州'

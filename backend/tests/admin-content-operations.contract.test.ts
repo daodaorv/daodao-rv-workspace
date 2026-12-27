@@ -133,10 +133,10 @@ async function resetContentOperationsFixture() {
       id: TEST_POST_ID,
       authorId: customerAccountId,
       type: 'GUIDE',
-      status: 'PUBLISHED',
+      status: 'PUBLISHED',checkStatus:'PASSED',checkVersion:1,
       title: 'admin content ops community post',
       richContent: 'admin content ops contract community content',
-      images: ['https://example.com/community/content-ops.jpg'],
+      images: [],
       tags: [TEST_TOPIC_NAME, 'contract'],
       location: '杭州',
       viewCount: 8,
@@ -704,12 +704,14 @@ describe('admin community topic and recommendation contracts', () => {
         active: true,
         post: expect.objectContaining({
           id: TEST_POST_ID,
-          images: ['https://example.com/community/content-ops.jpg'],
+          images: [],
           tags: [TEST_TOPIC_NAME, 'contract']
         })
       }
     })
 
+    expect((await prisma.communityPost.findUniqueOrThrow({where:{id:TEST_POST_ID}})).isFeatured).toBe(false)
+    await prisma.communityPost.update({where:{id:TEST_POST_ID},data:{isFeatured:true}})
     const publicFeatured = await app.inject({
       method: 'GET',
       url: '/api/v1/community/posts?featured=true&page=1&pageSize=10'
@@ -719,7 +721,7 @@ describe('admin community topic and recommendation contracts', () => {
       expect.arrayContaining([
         expect.objectContaining({
           id: TEST_POST_ID,
-          images: ['https://example.com/community/content-ops.jpg'],
+          images: [],
           tags: [TEST_TOPIC_NAME, 'contract']
         })
       ])
@@ -738,6 +740,7 @@ describe('admin community topic and recommendation contracts', () => {
       method: 'GET',
       url: '/api/v1/community/posts?featured=true&page=1&pageSize=10'
     })
+    expect((await prisma.communityPost.findUniqueOrThrow({where:{id:TEST_POST_ID}})).isFeatured).toBe(true)
     expect(hiddenUntilStart.statusCode).toBe(200)
     expect(hiddenUntilStart.json().data.list).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ id: TEST_POST_ID })])

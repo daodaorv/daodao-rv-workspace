@@ -1,3 +1,4 @@
+import { sealSystemConfig } from '../src/services/system-settings-service.js'
 import { describe, expect, it, vi } from 'vitest'
 import { bindAftersalePrivateAssets } from '../src/routes/aftersale/shared.js'
 import { buildAftersaleExpenseMediaDescriptor, validateAftersaleExpensePdf } from '../src/routes/aftersale/expenses.js'
@@ -49,7 +50,7 @@ describe('售后媒体资产契约', () => {
     const createMany = vi.fn().mockResolvedValue({ count: 1 })
     const findMany = vi.fn().mockResolvedValue([{ id: 'asset-a', objectKey: 'tenant-a/private/aftersale/incident-1/evidence/a.jpg' }])
     const tx = {
-      systemConfig: { findUnique: vi.fn().mockResolvedValue({ value: {
+      systemConfig: { findUnique: vi.fn().mockResolvedValue({ value: sealSystemConfig('oss', {
         enabled: true,
         endpoint: 'https://oss.example.invalid',
         region: 'cn-shenzhen',
@@ -57,7 +58,7 @@ describe('售后媒体资产契约', () => {
         accessKeyId: 'key',
         accessKeySecret: 'secret',
         pathPrefix: 'tenant-a'
-      } }) },
+      }) }) },
       fileAsset: { findMany },
       fileAssetReference: { createMany }
     } as any

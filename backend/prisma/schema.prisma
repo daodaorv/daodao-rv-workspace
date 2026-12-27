@@ -72,6 +72,7 @@ model Account {
   communityComments                       CommunityComment[]                    @relation("CommunityCommentAuthor")
   reviewedCommunityComments               CommunityComment[]                    @relation("CommunityCommentReviewer")
   communityPostLikes                      CommunityPostLike[]
+  communityCommentLikes                   CommunityCommentLike[]
   communityPostFavorites                  CommunityPostFavorite[]
   communityFollowing                      CommunityFollow[]                     @relation("CommunityFollowFollower")
   communityFollowers                      CommunityFollow[]                     @relation("CommunityFollowFollowing")
@@ -2016,7 +2017,19 @@ model MallViewingSlot {
   @@unique([storeId, startsAt])
 }
 
+model MallSellImageReceipt {
+  applicationId  String
+  idempotencyKey String                 @db.VarChar(100)
+  assetId        String                 @unique
+  digest         String                 @db.Char(64)
+  application    VehicleSaleApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  asset          FileAsset              @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@id([applicationId, idempotencyKey])
+}
+
 model VehicleSaleApplication {
+  imageReceipts      MallSellImageReceipt[]
   id                 String              @id @default(cuid())
   accountId          String
   vehicleId          String? @db.LongText
@@ -3460,6 +3473,8 @@ model VehicleAcceptanceSignature {
 }
 
 model FileAsset {
+  mallSellImageReceipt MallSellImageReceipt?
+  serviceRefundReceipt ServiceRefundReceipt?
   acceptancePhotoEvidence AcceptancePhotoEvidence?
   id              String               @id @default(cuid())
   kind            String
@@ -3791,7 +3806,9 @@ model CommunityPost {
   id             String                  @id
   authorId       String
   type           String @db.LongText
-  status         String                  @default("PUBLISHED")
+  status String @default("PENDING")
+  checkVersion Int @default(0)
+  checkStatus String @default("LEGACY")
   title          String @db.LongText
   richContent Json @default("{\"schema\":\"daodaorv.rich-content\",\"version\":1,\"nodes\":[],\"assets\":[]}")
   images         Json
@@ -3850,7 +3867,9 @@ model CommunityComment {
   authorId     String
   parentId     String?
   content      String @db.LongText
-  status       String             @default("PUBLISHED")
+  status String @default("PENDING")
+  checkVersion Int @default(0)
+  checkStatus String @default("LEGACY")
   likeCount    Int                @default(0)
   reviewReason String? @db.LongText
   reviewedAt   DateTime?
@@ -3862,10 +3881,23 @@ model CommunityComment {
   reviewer     Account?           @relation("CommunityCommentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   parent       CommunityComment?  @relation("CommunityCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
   replies      CommunityComment[] @relation("CommunityCommentReplies")
+  likes        CommunityCommentLike[]
 
   @@index([postId, status, createdAt])
   @@index([authorId, status, createdAt])
   @@index([status, createdAt])
+}
+
+model CommunityCommentLike {
+  id        String           @id
+  accountId String
+  commentId String
+  createdAt DateTime         @default(now())
+  account   Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  comment   CommunityComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, commentId])
+  @@index([commentId])
 }
 
 model CommunityReport {
@@ -4291,7 +4323,27 @@ model SettlementBatch {
   @@index([batchType, status, createdAt])
 }
 
+model ServiceRefundReceipt {
+  id String @id
+  workOrderId String
+  workOrder ServiceWorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  refundId String @db.VarChar(120)
+  refundCents Int
+  bankReference String @unique @db.VarChar(120)
+  assetId String @unique
+  asset FileAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  digest String @unique @db.Char(64)
+  recordedById String
+  recordedAt DateTime @default(now())
+  verifiedById String?
+  verifiedAt DateTime?
+  pendingRecoveryCents Int @default(0)
+
+  @@unique([workOrderId, refundId])
+}
+
 model ServiceWorkOrder {
+  refundReceipts ServiceRefundReceipt[]
   id                       String                    @id @default(cuid())
   workOrderNo              String                    @unique
   serviceType              String
@@ -4881,4 +4933,33 @@ model HandoffFinanceEntry {
   @@unique([actorId, requestKey])
   @@unique([lineId,kind,reference])
   @@index([createdAt,id])
+}
+
+model CommunityCheck {
+  id String @id @default(cuid())
+  postId String
+  commentId String?
+  version Int
+  appId String
+  channelId String
+  channelVersion Int
+  identityId String
+  assetId String?
+  traceId String? @unique
+  state String @default("QUEUED")
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([state, expiresAt])
+  @@index([postId, commentId, version])
+}
+
+model SmsChallenge {
+  phone     String   @id @db.VarChar(11)
+  codeId    String   @db.Char(36)
+  purpose   String   @db.VarChar(32)
+  digest    String?  @db.Char(64)
+  sentAt    DateTime
+  dayCount  Int
+  attempts  Int
 }

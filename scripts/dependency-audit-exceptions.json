@@ -1,0 +1,600 @@
+{
+  "chains": {
+    "mobile-admin": {
+      "@dcloudio/uni-app": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-app"
+        ],
+        "via": [
+          "@dcloudio/uni-components"
+        ]
+      },
+      "@dcloudio/uni-cli-shared": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-cli-shared"
+        ],
+        "via": [
+          "@intlify/core-base",
+          "@intlify/vue-devtools",
+          "@vue/server-renderer",
+          "adm-zip",
+          "source-map-js"
+        ]
+      },
+      "@dcloudio/uni-components": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-components"
+        ],
+        "via": [
+          "@dcloudio/uni-h5"
+        ]
+      },
+      "@dcloudio/uni-h5": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-h5"
+        ],
+        "via": [
+          "@dcloudio/uni-h5-vite",
+          "@dcloudio/uni-h5-vue",
+          "@vue/server-renderer"
+        ]
+      },
+      "@dcloudio/uni-h5-vite": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-h5-vite"
+        ],
+        "via": [
+          "@dcloudio/uni-cli-shared",
+          "@vue/server-renderer"
+        ]
+      },
+      "@dcloudio/uni-h5-vue": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-h5-vue"
+        ],
+        "via": [
+          "@vue/server-renderer"
+        ]
+      },
+      "@intlify/core-base": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@intlify/core-base"
+        ],
+        "via": [
+          "@intlify/message-compiler",
+          "@intlify/message-resolver",
+          "@intlify/runtime",
+          "@intlify/vue-devtools"
+        ]
+      },
+      "@intlify/message-compiler": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@intlify/message-compiler"
+        ],
+        "via": [
+          "@intlify/message-resolver"
+        ]
+      },
+      "@intlify/message-resolver": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@intlify/message-resolver"
+        ],
+        "via": []
+      },
+      "@intlify/runtime": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@intlify/runtime"
+        ],
+        "via": [
+          "@intlify/message-compiler",
+          "@intlify/message-resolver"
+        ]
+      },
+      "@intlify/vue-devtools": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@intlify/vue-devtools"
+        ],
+        "via": [
+          "@intlify/message-resolver",
+          "@intlify/runtime"
+        ]
+      },
+      "@vue/server-renderer": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@vue/server-renderer"
+        ],
+        "via": [
+          "vue"
+        ]
+      },
+      "adm-zip": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/adm-zip"
+        ],
+        "via": []
+      },
+      "postcss": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-nvue-styler/node_modules/postcss"
+        ],
+        "via": []
+      },
+      "source-map-js": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-cli-shared/node_modules/source-map-js"
+        ],
+        "via": []
+      },
+      "vite": {
+        "severity": "critical",
+        "nodes": [
+          "node_modules/vite"
+        ],
+        "via": []
+      },
+      "vue": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/vue"
+        ],
+        "via": [
+          "@vue/server-renderer"
+        ]
+      }
+    },
+    "miniprogram": {
+      "@dcloudio/uni-app": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-app"
+        ],
+        "via": [
+          "@dcloudio/uni-components"
+        ]
+      },
+      "@dcloudio/uni-cli-shared": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-cli-shared"
+        ],
+        "via": [
+          "@intlify/core-base",
+          "@intlify/vue-devtools",
+          "@vue/server-renderer",
+          "adm-zip",
+          "source-map-js"
+        ]
+      },
+      "@dcloudio/uni-components": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-components"
+        ],
+        "via": [
+          "@dcloudio/uni-h5"
+        ]
+      },
+      "@dcloudio/uni-h5": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-h5"
+        ],
+        "via": [
+          "@dcloudio/uni-h5-vite",
+          "@dcloudio/uni-h5-vue",
+          "@vue/server-renderer"
+        ]
+      },
+      "@dcloudio/uni-h5-vite": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-h5-vite"
+        ],
+        "via": [
+          "@dcloudio/uni-cli-shared",
+          "@vue/server-renderer"
+        ]
+      },
+      "@dcloudio/uni-h5-vue": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-h5-vue"
+        ],
+        "via": [
+          "@vue/server-renderer"
+        ]
+      },
+      "@intlify/core-base": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@intlify/core-base"
+        ],
+        "via": [
+          "@intlify/message-compiler",
+          "@intlify/message-resolver",
+          "@intlify/runtime",
+          "@intlify/vue-devtools"
+        ]
+      },
+      "@intlify/message-compiler": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@intlify/message-compiler"
+        ],
+        "via": [
+          "@intlify/message-resolver"
+        ]
+      },
+      "@intlify/message-resolver": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@intlify/message-resolver"
+        ],
+        "via": []
+      },
+      "@intlify/runtime": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@intlify/runtime"
+        ],
+        "via": [
+          "@intlify/message-compiler",
+          "@intlify/message-resolver"
+        ]
+      },
+      "@intlify/vue-devtools": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@intlify/vue-devtools"
+        ],
+        "via": [
+          "@intlify/message-resolver",
+          "@intlify/runtime"
+        ]
+      },
+      "@vue/server-renderer": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@vue/server-renderer"
+        ],
+        "via": [
+          "vue"
+        ]
+      },
+      "adm-zip": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/adm-zip"
+        ],
+        "via": []
+      },
+      "postcss": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/@dcloudio/uni-nvue-styler/node_modules/postcss"
+        ],
+        "via": []
+      },
+      "source-map-js": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/source-map-js"
+        ],
+        "via": []
+      },
+      "vite": {
+        "severity": "critical",
+        "nodes": [
+          "node_modules/vite"
+        ],
+        "via": []
+      },
+      "vue": {
+        "severity": "high",
+        "nodes": [
+          "node_modules/vue"
+        ],
+        "via": [
+          "@vue/server-renderer"
+        ]
+      }
+    }
+  },
+  "entries": [
+    {
+      "project": "mobile-admin",
+      "name": "@intlify/core-base",
+      "version": "9.1.9",
+      "id": "GHSA-p2ph-7g93-hw3m",
+      "severity": "high",
+      "impact": "多语言消息解析",
+      "reason": "uni-cli-shared 固定 core-base 9.1.9，需配套更新消息编译器",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "mobile-admin",
+      "name": "@intlify/message-resolver",
+      "version": "9.1.9",
+      "id": "GHSA-p2ph-7g93-hw3m",
+      "severity": "high",
+      "impact": "多语言消息键解析",
+      "reason": "uni-cli-shared 的 core-base 9.1.9 固定整套消息处理依赖",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "mobile-admin",
+      "name": "@vue/server-renderer",
+      "version": "3.4.21",
+      "id": "GHSA-g2v6-rqmx-r4w6",
+      "severity": "high",
+      "impact": "H5 服务端渲染",
+      "reason": "uni-h5 与编译器固定 Vue 渲染器 3.4.21，需同版升级",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "mobile-admin",
+      "name": "adm-zip",
+      "version": "0.5.16",
+      "id": "GHSA-7q85-xj36-vmfc",
+      "severity": "high",
+      "impact": "编译工具处理压缩包",
+      "reason": "uni-cli-shared 固定 0.5.16，需随编译工具更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "mobile-admin",
+      "name": "adm-zip",
+      "version": "0.5.16",
+      "id": "GHSA-rcw4-f5rp-g42v",
+      "severity": "high",
+      "impact": "编译工具处理压缩包",
+      "reason": "uni-cli-shared 固定 0.5.16，需随编译工具更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "mobile-admin",
+      "name": "adm-zip",
+      "version": "0.5.16",
+      "id": "GHSA-j5f4-cc29-5x44",
+      "severity": "high",
+      "impact": "编译工具处理压缩包",
+      "reason": "uni-cli-shared 固定 0.5.16，需随编译工具更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "mobile-admin",
+      "name": "adm-zip",
+      "version": "0.5.16",
+      "id": "GHSA-8238-w5pm-2374",
+      "severity": "high",
+      "impact": "编译工具处理压缩包",
+      "reason": "uni-cli-shared 固定 0.5.16，需随编译工具更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "mobile-admin",
+      "name": "adm-zip",
+      "version": "0.5.16",
+      "id": "GHSA-xcpc-8h2w-3j85",
+      "severity": "high",
+      "impact": "编译工具处理压缩包",
+      "reason": "uni-cli-shared 固定 0.5.16，需随编译工具更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "mobile-admin",
+      "name": "postcss",
+      "version": "8.5.6",
+      "id": "GHSA-6g55-p6wh-862q",
+      "severity": "high",
+      "impact": "原生视图样式解析",
+      "reason": "uni-nvue-styler 固定 8.5.6，外层样式包已独立更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "mobile-admin",
+      "name": "postcss",
+      "version": "8.5.6",
+      "id": "GHSA-r28c-9q8g-f849",
+      "severity": "high",
+      "impact": "原生视图样式解析",
+      "reason": "uni-nvue-styler 固定 8.5.6，外层样式包已独立更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "mobile-admin",
+      "name": "source-map-js",
+      "version": "1.2.1",
+      "id": "GHSA-68fv-2mgg-jv7q",
+      "severity": "high",
+      "impact": "编译源码映射解析",
+      "reason": "uni-cli-shared 固定 1.2.1，需配套升级映射工具",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "mobile-admin",
+      "name": "vite",
+      "version": "5.2.8",
+      "id": "GHSA-c27g-q93r-2cwf",
+      "severity": "high",
+      "impact": "H5 开发服务器与编译器",
+      "reason": "uni-h5-vite 经 plugin-basic-ssl 引入，vite-plugin-uni 对等依赖精确要求 5.2.8，禁止公开开发服务器",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "mobile-admin",
+      "name": "vite",
+      "version": "5.2.8",
+      "id": "GHSA-587h-7wmj-h5pm",
+      "severity": "high",
+      "impact": "H5 开发服务器与编译器",
+      "reason": "uni-h5-vite 经 plugin-basic-ssl 引入，vite-plugin-uni 对等依赖精确要求 5.2.8，禁止公开开发服务器",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "mobile-admin",
+      "name": "vite",
+      "version": "5.2.8",
+      "id": "GHSA-p4f5-76q4-ffq7",
+      "severity": "critical",
+      "impact": "H5 开发服务器与编译器",
+      "reason": "uni-h5-vite 经 plugin-basic-ssl 引入，vite-plugin-uni 对等依赖精确要求 5.2.8，禁止公开开发服务器",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "@intlify/core-base",
+      "version": "9.1.9",
+      "id": "GHSA-p2ph-7g93-hw3m",
+      "severity": "high",
+      "impact": "多语言消息解析",
+      "reason": "uni-cli-shared 固定 core-base 9.1.9，需配套更新消息编译器",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "@intlify/message-resolver",
+      "version": "9.1.9",
+      "id": "GHSA-p2ph-7g93-hw3m",
+      "severity": "high",
+      "impact": "多语言消息键解析",
+      "reason": "uni-cli-shared 的 core-base 9.1.9 固定整套消息处理依赖",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "@vue/server-renderer",
+      "version": "3.4.21",
+      "id": "GHSA-g2v6-rqmx-r4w6",
+      "severity": "high",
+      "impact": "H5 服务端渲染",
+      "reason": "uni-h5 与编译器固定 Vue 渲染器 3.4.21，需同版升级",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "adm-zip",
+      "version": "0.5.16",
+      "id": "GHSA-7q85-xj36-vmfc",
+      "severity": "high",
+      "impact": "编译工具处理压缩包",
+      "reason": "uni-cli-shared 固定 0.5.16，需随编译工具更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "adm-zip",
+      "version": "0.5.16",
+      "id": "GHSA-rcw4-f5rp-g42v",
+      "severity": "high",
+      "impact": "编译工具处理压缩包",
+      "reason": "uni-cli-shared 固定 0.5.16，需随编译工具更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "adm-zip",
+      "version": "0.5.16",
+      "id": "GHSA-j5f4-cc29-5x44",
+      "severity": "high",
+      "impact": "编译工具处理压缩包",
+      "reason": "uni-cli-shared 固定 0.5.16，需随编译工具更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "adm-zip",
+      "version": "0.5.16",
+      "id": "GHSA-8238-w5pm-2374",
+      "severity": "high",
+      "impact": "编译工具处理压缩包",
+      "reason": "uni-cli-shared 固定 0.5.16，需随编译工具更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "adm-zip",
+      "version": "0.5.16",
+      "id": "GHSA-xcpc-8h2w-3j85",
+      "severity": "high",
+      "impact": "编译工具处理压缩包",
+      "reason": "uni-cli-shared 固定 0.5.16，需随编译工具更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "postcss",
+      "version": "8.5.6",
+      "id": "GHSA-6g55-p6wh-862q",
+      "severity": "high",
+      "impact": "原生视图样式解析",
+      "reason": "uni-nvue-styler 固定 8.5.6，外层样式包已独立更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "postcss",
+      "version": "8.5.6",
+      "id": "GHSA-r28c-9q8g-f849",
+      "severity": "high",
+      "impact": "原生视图样式解析",
+      "reason": "uni-nvue-styler 固定 8.5.6，外层样式包已独立更新",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "source-map-js",
+      "version": "1.2.1",
+      "id": "GHSA-68fv-2mgg-jv7q",
+      "severity": "high",
+      "impact": "编译源码映射解析",
+      "reason": "uni-cli-shared 固定 1.2.1，需配套升级映射工具",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "vite",
+      "version": "5.2.8",
+      "id": "GHSA-c27g-q93r-2cwf",
+      "severity": "high",
+      "impact": "H5 开发服务器与编译器",
+      "reason": "uni-h5-vite 经 plugin-basic-ssl 引入，vite-plugin-uni 对等依赖精确要求 5.2.8，禁止公开开发服务器",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "vite",
+      "version": "5.2.8",
+      "id": "GHSA-587h-7wmj-h5pm",
+      "severity": "high",
+      "impact": "H5 开发服务器与编译器",
+      "reason": "uni-h5-vite 经 plugin-basic-ssl 引入，vite-plugin-uni 对等依赖精确要求 5.2.8，禁止公开开发服务器",
+      "reviewBy": "2027-01-15"
+    },
+    {
+      "project": "miniprogram",
+      "name": "vite",
+      "version": "5.2.8",
+      "id": "GHSA-p4f5-76q4-ffq7",
+      "severity": "critical",
+      "impact": "H5 开发服务器与编译器",
+      "reason": "uni-h5-vite 经 plugin-basic-ssl 引入，vite-plugin-uni 对等依赖精确要求 5.2.8，禁止公开开发服务器",
+      "reviewBy": "2027-01-15"
+    }
+  ]
+}

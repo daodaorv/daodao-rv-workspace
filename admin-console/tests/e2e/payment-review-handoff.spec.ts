@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { expect, test, type Page, type Response } from '@playwright/test'
 import { acceptanceContentHash, emptyAcceptanceContent } from '../../../backend/src/services/vehicle-acceptance-content'
 import { prepareRentalFixture, withIsolatedDatabase } from './rental-fixture'
@@ -9,7 +10,6 @@ const ADMIN_PHONE = '13900000000'
 const CUSTOMER_PHONE = '13800000000'
 const MOBILE_ADMIN_PHONE = '13700000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
-const AUTH_STORAGE_KEY = 'daodao-admin-auth'
 const TEST_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 const createdOrdersForCleanup: Array<{ token: string; orderId: string }> = []
 
@@ -43,17 +43,7 @@ async function requestJson<T>(
     headers['content-type'] = 'application/json'
   }
 
-  const send = () => fetch(url, { ...options, headers })
-  let response = await send()
-  // Multiple handoff journeys share the isolated server's login rate limit.
-  if (url === `${API_BASE_URL}/v1/auth/login` && response.status === 429) {
-    const seconds = Number(response.headers.get('retry-after') ?? 60)
-    if (Number.isFinite(seconds) && seconds >= 0 && seconds <= 60) {
-      await response.body?.cancel()
-      await new Promise(resolve => setTimeout(resolve, (seconds + 1) * 1000))
-      response = await send()
-    }
-  }
+  const response = await fetch(url, { ...options, headers })
   const payload = await response.json().catch(() => null)
 
   if (!response.ok || payload?.code !== 0) {
@@ -76,7 +66,7 @@ function formatDate(offsetDays: number, hour: string) {
 async function login(phone: string) {
   return requestJson<LoginPayload>(`${API_BASE_URL}/v1/auth/login`, {
     method: 'POST',
-    headers: { 'x-contract-test': 'pc-e2e-payment-handoff' },
+    headers: { 'x-contract-test': `pc-e2e-payment-handoff-${test.info().testId}` },
     body: JSON.stringify({
       phone,
       password: DEFAULT_PASSWORD
@@ -236,19 +226,7 @@ test.afterEach(async () => {
 })
 
 async function seedAdminSession(page: Page, adminSession: LoginPayload) {
-  await page.addInitScript(
-    ({ session, storageKey }: { session: StoredAdminSession; storageKey: string }) => {
-      localStorage.setItem(storageKey, JSON.stringify(session))
-    },
-    {
-      storageKey: AUTH_STORAGE_KEY,
-      session: {
-        token: adminSession.token,
-        refreshToken: adminSession.refreshToken,
-        profile: adminSession.user
-      }
-    }
-  )
+  await mockSessionRestore(page, adminSession.token)
 }
 
 async function approvePaymentReview(page: Page, orderNo: string) {

@@ -1,3 +1,4 @@
+import { quotedCsvRow } from '../../lib/csv.js'
 import { hasOrderDistributionBasis } from '../../services/rental-distribution-basis.js'
 import { findActiveCooperationPartner, requireActiveCooperationPartner } from '../../services/cooperation-partner-identity-service.js'
 import { readExcludedCommissionFees } from '../../services/commission-fee-snapshot.js'
@@ -203,7 +204,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
 
   app.get('/v1/share/capabilities', async () => success(await shareCapabilities(app.prisma)))
 
-  app.post('/v1/share/view', async (request) => {
+  app.post('/v1/share/view', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
     const { ticket, visitor } = z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{24}$/), visitor: z.string().min(8).max(80) }).parse(request.body)
     const record = await app.prisma.shareRecord.findUnique({ where: { id: ticket } })
     if (!record || Date.now() - record.shareTime.getTime() >= ticketAge) throw createHttpError(410, '分享链接已失效')
@@ -374,10 +375,10 @@ export async function registerShareRoutes(app: FastifyInstance) {
     const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)
     if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
     const where = { partyId: { in: [request.user.sub, partner.id] }, ...(query.partyRole ? { partyRole: query.partyRole } : {}), ...(query.status ? { status: query.status } : {}) }
-    const [items, total] = await Promise.all([
+    const [items, total] = await app.prisma.$transaction([
       app.prisma.commissionSettlementBatch.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize, select: { id: true, statementNo: true, partyRole: true, periodFrom: true, periodTo: true, totalCents: true, status: true, paymentReference: true, paidAt: true, createdAt: true, _count: { select: { allocations: true } } } }),
       app.prisma.commissionSettlementBatch.count({ where })
-    ])
+    ], { isolationLevel: 'RepeatableRead' })
     return success({ items, total, page: query.page, pageSize: query.pageSize })
   })
 
@@ -385,7 +386,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)
     if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
-    const batch = await app.prisma.commissionSettlementBatch.findFirst({ where: { id, partyId: { in: [request.user.sub, partner.id] } }, select: { id: true, statementNo: true, partyRole: true, periodFrom: true, periodTo: true, totalCents: true, status: true, paymentReference: true, paidAt: true, createdAt: true, allocations: { select: { id: true, orderId: true, orderNo: true, partyRole: true, amountCents: true, adjustmentCents: true, status: true, settledAt: true, createdAt: true } } } })
+    const batch = await app.prisma.$transaction(tx => tx.commissionSettlementBatch.findFirst({ where: { id, partyId: { in: [request.user.sub, partner.id] } }, select: { id: true, statementNo: true, partyRole: true, periodFrom: true, periodTo: true, totalCents: true, status: true, paymentReference: true, paidAt: true, createdAt: true, allocations: { select: { id: true, orderId: true, orderNo: true, partyRole: true, amountCents: true, adjustmentCents: true, status: true, settledAt: true, createdAt: true } } } }), { isolationLevel: 'RepeatableRead' })
     if (!batch) throw createHttpError(404, '结算单不存在')
     return success(batch)
   })
@@ -420,9 +421,8 @@ export async function registerShareRoutes(app: FastifyInstance) {
     const items = await app.prisma.commissionAllocation.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 10000 })
     const plans = await app.prisma.commissionPlan.findMany({ where: { id: { in: [...new Set(items.map(item => item.planId))] } }, select: { id: true, businessType: true } })
     const businessTypes = new Map(plans.map(plan => [plan.id, plan.businessType]))
-    const cell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
     const rows = [['订单号', '业务线', '身份', '分润金额（元）', '退款调整（元）', '可结算（元）', '状态', '创建时间', '结算时间'], ...items.map(item => [item.orderNo ?? item.orderId, businessTypes.get(item.planId) ?? '', item.partyRole, (item.amountCents / 100).toFixed(2), (item.adjustmentCents / 100).toFixed(2), (Math.max(0, item.amountCents - item.adjustmentCents) / 100).toFixed(2), item.status, item.createdAt.toISOString(), item.settledAt?.toISOString() ?? ''])]
-    const csv = `\uFEFF${rows.map(row => row.map(cell).join(',')).join('\r\n')}`
+    const csv = `\uFEFF${rows.map(quotedCsvRow).join('\r\n')}`
     return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="commission-earnings-${new Date().toISOString().slice(0, 10)}.csv"`).send(csv)
   })
 
@@ -714,9 +714,9 @@ export async function registerShareRoutes(app: FastifyInstance) {
     }
 
     const now = new Date()
-    await app.prisma.$transaction(async (tx) => {
-      await tx.account.update({
-        where: { id: currentAccount.id },
+    const bound = await app.prisma.$transaction(async (tx) => {
+      const result = await tx.account.updateMany({
+        where: { id: currentAccount.id, referredById: null },
         data: {
           referredById: inviter.id,
           referredAt: now,
@@ -727,12 +727,15 @@ export async function registerShareRoutes(app: FastifyInstance) {
         }
       })
 
+      if (result.count !== 1) return false
       await settleRegistrationInviteReward(tx, {
         inviterAccountId: inviter.id,
         invitedAccountId: currentAccount.id,
         settledAt: now
       })
+      return true
     })
+    if (!bound) return reply.status(400).send({ code: 400, message: '当前账号已绑定邀请人', data: null })
 
     const boundRecord = await findAccessibleShareRecord(app, inviter.id, 'invite', currentAccount.id)
     const shareRecord = boundRecord

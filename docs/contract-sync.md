@@ -1,3 +1,61 @@
+## 2026-12-27 · 事项 186 S5 · PC 登录、配置存储与提现出金
+
+- PC 在同站点部署，前后端可使用不同端口。将前端完整来源加入 `CORS_ALLOWED_ORIGINS`，开发环境未配置时允许 http://127.0.0.1:5183 和 http://localhost:5183。浏览器和 API 应使用同一主机名，避免混用 localhost 与 127.0.0.1。生产使用 HTTPS。
+- PC 对 `POST /api/v1/auth/login`、`POST /api/v1/auth/refresh-token`、`POST /api/v1/auth/pc-logout` 使用 `credentials: include` 和 `X-PC-Session: 1`，后端校验 Origin。登录及刷新响应不含 refreshToken。刷新凭据随 pc_refresh Cookie 轮换，限定 /api/v1/auth、HttpOnly、SameSite=Strict，生产加 Secure。退出撤销 Cookie 对应会话并过期 Cookie。PC 清理旧存储，访问令牌与资料仅存在内存，旧用户需重新登录。
+- 启动恢复额外发送 `X-PC-Restore: 1`，无 Cookie 时返回成功且 data 为 null。已登录请求续期时用 `X-PC-Account` 绑定原账号，换号或已撤销时返回 401。移动端不传 PC 标记，保持原 JSON 登录、刷新和退出契约。
+- SystemConfig 使用独立的 `SYSTEM_CONFIG_KEY`，为 32 字节随机值的标准 Base64 编码。支付收款账号、微信、支付宝、电子合同、OSS 和车联网敏感字段以 AES-256-GCM 分字段保存，版本、类别及字段名参与认证。地图密钥仍属于 MapKey。管理端已有脱敏契约不变。读取拒绝旧明文、错误密钥及损坏密文。一次性转换函数 `migrateSystemConfig` 在事务中校验并转换，重复运行跳过已加密字段，启动时不执行。非隔离环境需另行授权并在切换前完成备份、密钥托管和转换。
+- 提现沿用 `wallet.withdrawals.review` 权限。已通过的微信提现单必须由另一名具备该权限的员工提交，无审核人或本人提交返回 403。重复提交返回 409，渠道结果不确定时按原转账号查询。转账占位和 `wallet.withdrawal.transfer` 审计同事务提交，记录审核人、出金人、金额（分）及转账号。
+
+## 2026-12-26 · v2026.12.26-security.1 · 富文本、企业履约与账户操作安全校验
+
+- 富文本 v1 的段落、标题、列表和引用节点只保留基本排版、受限样式和 HTTP、HTTPS 或安全相对链接。媒体继续使用资产节点。费用说明仍拒绝内嵌媒体。已有记录不批量重写。段落内嵌图片和视频会被清除，不自动转成媒体节点。独立媒体节点可直接展示，但在 PC 重新编辑并保存时，段落包裹的媒体可能丢失。
+- 移动管理端企业履约列表、详情要求当前门店的 `ops.fulfillment.view`，完成子单要求 `ops.fulfillment.update`。仅有取还车权限的门店运营和客服不再能办理企业履约，工作台入口与角色配置不变。
+- 转账凭证上传对非本人订单和无记录统一返回 404。主会话和合作方入口限定 HS256。邀请绑定只允许首次条件写入成功者结算奖励，重复请求仍返回 400。
+- 租车、营地和旅游余额支付统一在账户锁内核对活跃冻结余额及资金批次。支付请求字段和成功响应不变。
+
+## 2026-12-24 · v2026.12.24-mall-progress.2 · 取消后重约与卖车图片回执
+
+- 本人取消看车预约后，进度页核对本人列表和取消回执，仅向详情页传递 `id`、`listingId`、`slotId`、`status=cancelled`。已知预约按编号、车源、时段和会话精确释放成功记录。创建回执丢失时只记录取消证据并刷新余量，不凭同车同时段换键。用户手动重选后按原键核实，只有精确重放已确认取消的预约才可在该次操作内追加一次新键请求。预约接口和服务端幂等规则不变。
+- 卖车图片上传接受可选 `Idempotency-Key`，详见 `miniprogram/docs/小程序端API.md`。新增 `MallSellImageReceipt`，以申请编号和单图键为联合主键，资产编号唯一，记录服务端按文件字节计算的 SHA-256 摘要。删除申请时级联删除回执，禁止删除仍有回执的资产。无历史回填，本人进度列表字段不变。
+- 后端在原申请行锁内核对本人，先核回执再核数量，绑定、私有资产引用和回执在同一事务写入。并发同键只保留一次绑定。事务结果不明时先复核绑定，无法核实则保留资产待查。仅清理本次未绑定的临时资产。未改共享存储清理流程。
+- 启用前须先部署迁移与支持单图键的服务端，再启用新客户端。旧端无键请求仍可用。旧服务端无法保证按键去重。跨重启、换设备或页面销毁后的队列恢复不在本版范围内。
+
+## 2026-12-24 · v2026.12.24-mall-progress · 商城本人进度
+
+- 小程序商城复用 `/api/v1/mall/me/` 下的 `leads`、`viewing-appointments`、`sell-applications`。后端按当前认证账号隔离。仅卖车列表改为逐项选择 `id`、`status`、`createdAt`，不再返回电话、车辆资料、图片标识或内部字段。创建响应未收窄。咨询列表仍含自由留言，进度页面不展示留言。各列表字段见 `miniprogram/docs/小程序端API.md` 同版记录。
+- 小程序 `utils/request.ts` 对以 `/v1/mall/` 开头的相对路径使用固定操作名。请求日志仅记操作名，响应和失败日志附状态码，无可用状态码时为 0。控制台和错误上报不传请求或响应正文、动态路径、查询参数及原始异常。卖车图片走原生 `uni.uploadFile`，调用方只接收 `assetId` 或统一的「图片上传失败」。此范围不涵盖服务端日志、网络调试工具或非商城请求。
+- 咨询和预约需有效回执才提示成功。预约按账号和幂等键校验请求摘要，同键不同内容拒绝。咨询没有新增服务端幂等机制。现有路由与认证方式不变，PC、移动管理端、数据库结构及线下交易规则无改动。依赖卖车列表旧字段的调用方需移除依赖。
+
+## 2026-12-24 · 工单客户银行退款回单
+
+仅电脑管理端，沿用分润开关。平台权限 finance.service_refunds.record 负责录入，finance.service_refunds.verify 负责核验，任一可读。均需显式授予，必须由另一名有核验专权的财务核验，双权也禁止自核（403）。相对路径 /api/admin/v1/finance/service-refund-receipts 下提供下列操作。
+
+- GET ?workOrderNo= 按完整工单号读取已完成工单的已有冲减，返回 workOrderId、workOrderNo、refundId、refundCents 和可空 receipt。回单含 id、bankReference、status、recordedByMe、recordedAt、verifiedAt、pendingRecoveryCents。recordedByMe 由服务端按当前认证账号和录入账号逐笔计算，仅有核验权、待核验且该值为 false 时可核验。空表示未录入，pending 待核验，verified 已核验。
+- POST /:workOrderId 以 multipart 同时提交内部退款号 refundId、客户退款总分 refundCents、银行退款流水 bankReference 和 file。仅 JPEG 或 PNG 原图，最大 5 MiB。回单与私有资产一次绑定。GET /:id/content 鉴权读取，不缓存。
+- POST /:id/verify 提交 workOrderId、refundId、refundCents、bankReference 确认所见快照。两次写入均返回回单。相同核验重放返回原结果。参数不匹配 400，无专权 403，工单或回单不存在 404，重复录入、核验快照冲突或时序不明 409，暂停并刷新核对。禁止自动重试。
+- 分润原批明细 refundId 保留内部号，refundNo 显示银行退款流水，amountCents 是该分录实际冲减分值。按原筛选范围在分页前汇总。人工调整和仅上传均不登记待追偿。
+
+## 2026-12-24 · 销售退款和服务工单冲减
+
+- 销售成功退款有原批银行付款凭证及付款审计时，逐分录、逐退款号仅登记本次正额实际冲减为待追偿。保留已付原批，财务总计按筛选结果在分页前计算，不扣款、不记已追回。
+- 工单按不同退款号累计限额，按各方累计应冲金额扣除已冲金额，向下取整，退完可分润基数时补齐尾差。零分冲减仍占用编号和退款额度。人工登记不证明退款成功，不产生追偿。成功依据须为独立渠道成功记录或经财务核验且匹配工单、退款号及金额的银行回单，本次未新增核验入口。
+- 两类未付批次变额时保留原批及历史审计，正额退回草稿按净额重新复核，零额转为无需付款，不标已付、不追偿。旧金额复核或旧审批付款返回 409，须刷新核对。
+
+## 2026-12-23 · 分润结算单写入校验
+
+- 平台 `POST /api/admin/v1/commission/settlement-batches/:id/review` 的 JSON 必传 `expectedTotalCents`，取操作人看到的正整数分值 `totalCents`。仅原批仍为草稿且金额相同时原子复核。
+- 同路径的 `/pay` 在原流水与凭证字段之外必传 `expectedTotalCents` 和 `expectedReviewedAt`。后者取操作人看到的已审批详情 `reviewedAt` 原始 UTC ISO 字符串，精确到毫秒。锁定分录和批次后核对状态、金额、审批版本，再执行原付款校验。
+- 同路径的 `/payment-proofs` 沿用原上传表单，仅已审批正额批次可上传。写资产前锁批核对同一次审批和净额，失效回收本次上传对象，不删除既有凭证。
+- 上述快照缺失、失效或不匹配均返回 HTTP 409「结算单状态或金额已变化，请刷新后核对」。客户端保留所见快照，冲突后须刷新并由操作人重新确认，不自动重试。旧写请求直接拒绝，读接口、权限、表结构不变。
+
+## 2026-12-23 · 外付分润时间和未付租赁批次重审
+
+- 新销售收齐、服务工单验收后生成的外付分录，计提、审核、建批、复核及付款失败时 `settledAt` 均为空。批次付款成功后，正额分录的 `settledAt` 与批次 `paidAt` 一致。平台内部核算和既有禁付规则不变。
+- 普通及特惠租赁成功退款改变未付批次净额且仍有余额时，原单号和分录关联保留，`totalCents` 按全批净额更新，状态回到 `draft`。当前 `reviewedAt`、`reviewedById` 清空，原复核记录、退款引用及变更前后金额留在审计中。原批须重新复核，复核前付款及成功后重复付款均返回 409。已全退的同批分录不记付款时间或钱包流水。
+- 整批净额降至 0 时原批自动关闭为 `no_payment_required`（无需付款），不再属于草稿或待付款。保留原单号、复核审计和退款明细，当前复核人、复核时间、付款时间及付款流水号为空。复核和付款均返回 409，不记已付、不生成追偿。
+- 平台 `GET /api/admin/v1/commission/settlement-batches` 和本人 `GET /api/v1/commission/my-settlement-batches` 均按 `status` 精确筛选 `draft`、`approved`、`paid` 或 `no_payment_required`，不传则含全部状态。原路径追加 `/:id` 查询详情。本人仍仅能查已启用绑定范围，列表和详情不返回平台追偿、账户及审计字段。原开关、权限和分页规则不变。
+- 重复通知、净额未变化、已付及历史回放均不触发重审。已付银行追偿和钱包冲回规则不变，无历史回填。
+
 ## 2026-12-23 · 租赁合作方银行分润待追偿
 
 - 普通、特惠租赁退款成功时，已结分录须匹配原已付批次的主体和身份，并有付款时间、流水、凭证及银行转账付款审计。按分录与退款 ID 去重，取本次正数净冲减额，与退款同事务登记。零额、未付、钱包、计提回放均不登记。无追溯、扣款、核销或已追回入账。
@@ -86,6 +144,7 @@
 
 ## 2026-11-29 · W1 资金鉴权
 
+- 同号所有用途共用 60 秒冷却，按北京时间自然日最多预留 10 次，跨日不免冷却。短信渠道失败也占额度。新码替换旧码，5 分钟有效，最多尝试 5 次，成功即失效。退出撤销当前会话及随附的同账号刷新会话，密码重置撤销全账号会话。限流返回 429，匿名错误日志 data 序列化后最多 8192 字节，超限返回 400。
 - 账号验证码通过已配置的短信渠道发送，渠道失败返回 503，未成功发送的验证码不能消费。支付密码修改与付款共用失败计数及锁定，短信重置或修改遇到过期写入返回 409。
 - PC 和移动管理端通过 `PUT /v1/vehicle-price-strategy/markers/:id` 编辑标记时，传入读取该标记时返回的 `updatedAt` 作为 `expectedUpdatedAt`。标记已变更时返回 409，请重新读取列表后再编辑。
 - 人工冲正只接受成功的人工充值及其原资金批次。钱包提现提示以实际到账为准。
@@ -103,9 +162,18 @@
 
 `GET /api/ops/v1/rental-orders` 接受可选的 `rentalSource`，与 PC 租赁订单查询共用条件。`ordinary` 为普通租赁，`special-offer` 包含全部特惠订单，`special-offer-return-exception` 从特惠订单中筛出已有错店还车记录、已按逾期结算或使用中已超过约定还车时间的订单。省略参数时查询所有来源。查询结果和分页总数均受当前门店、职责、日期、状态和关键词限制。
 
+### 社区评论与回复点赞（2026-12-25）
+
+- 登录后调用 `POST /api/v1/community/posts/{id}/comments/{commentId}/like` 或 `POST /api/v1/community/posts/{id}/comments/{commentId}/unlike`。顶层评论与二级回复均用自身 ID，无需请求体。返回 `data.isLiked` 和 `data.likeCount`，重复相同动作不重复计数。
+- 帖子、顶层评论、目标回复必须同帖且全部为 `PUBLISHED`。未登录写入返回 401，不存在、不可见、串帖或超出两层的点赞目标返回 404。创建回复只接受本帖已发布顶层评论的 `replyToId`，非法目标返回 400，回复对象由服务端推导。
+- 评论列表按顶层分页，在同一快照内批量读取本页两层的本人点赞关系。游客 `isLiked` 恒为 `false`。媒体、审核、管理权限、帖子点赞接口保持原契约。
+- 先部署 MySQL 迁移 `20261225000100_community_comment_like`，再发布后端与小程序。旧计数保留，不推断历史点赞人。回滚先撤入口再撤后端，保留新表和已有关系，禁止直接删表或重算旧计数。
+
 ### 微信社区运营
 
-`/api/ops/v1/community/topics` 支持 GET 筛选、POST 创建以及 PATCH `/:id` 更新；`/api/ops/v1/community/recommendations` 支持 GET 分页与筛选、POST 创建、PATCH `/:id` 编辑和 DELETE `/:id` 删除。推荐起止时间以 ISO UTC 传输。两端操作同一组话题、推荐、帖子精选标记和审计记录。服务端对微信各请求读取在职平台员工的当前 `community.operations.manage` 权限。
+管理端 `/community/topics` 和 `/community/recommendations` 沿用 `community.operations.manage`，推荐起止时间按 ISO UTC 传输。仅 `community.posts.review` 可 PATCH 管理端 `/community/posts/{id}/featured`，以布尔 `isFeatured` 切换已公开、全检通过且媒体就绪帖的社区排序。运营推荐独立维护，首页 `featured=true` 只选取 `community_featured` 生效排期内的公开帖，双方不互写。
+- 社区正文仍支持 5000 字。服务端按标题、正文纯文本、地点、各标签和关联商品的顺序用换行拼接非空内容，每段最多 2500 个 UTF-16 代码单元，保留分隔符且不拆分代理对。当前版本所有文本段与每张图片均通过且媒体就绪后才能公开。任一段拒绝、复核、异常或超时均停止放行。
+- 精选响应 `data.post` 不含未查询的 `comments`，客户端保留同一帖已加载的详情评论。评论列表、帖子详情评论和举报 `target.comment` 返回 `status`、`checkStatus` 和 `checkVersion`。隐藏须有 `community.reports.handle`，评论为 `PUBLISHED`、`PASSED` 且版本为正整数。举报隐藏另须举报待处理、目标为评论且编号一致。其他举报处置不受检测版本限制。
 
 ### 托管成本事先授权
 
@@ -419,7 +487,7 @@ PC 和微信平台财务分别使用 `/api/admin` 与 `/api/ops` 下的 `/v1/hos
 
 - 托管旧车申请和社区草稿发帖在创建业务记录的同一数据库事务中写入 `MediaPromotionJob`，上传会话进入 `promoting`；OSS move 在事务外由请求首次尝试和后台 worker 执行，短事务 finalize 同时写入稳定 `objectKey/path/url`、全部 `FileAssetReference`、上传会话 `bound` 和业务媒体状态。
 - `MediaPromotionJob` 保存 `operationKey`、`requestHash`、计划、尝试次数、`nextAttemptAt`、租约和错误；租约到期可接管，旧租约不能覆盖新租约。相同操作键且参数一致返回原业务记录，参数、操作人、实体或资产计划漂移返回 409。
-- 托管申请和社区帖子响应增加 `mediaStatus`。OSS 暂时失败时保留申请/帖子和 job，状态为 `pending`；达到重试上限变为 `failed`。社区 `pending/failed` 媒体不能审核为 `PUBLISHED`，返回 409；社区 finalize 后才把 `images` 替换为稳定公共 URL。
+- 媒体晋升重试期间 `mediaStatus=pending`，失败为 `failed`，归档完成为 `ready`。社区归档始终私有，仅存资产标识。
 - 过期媒体清理会跳过仍由 `pending/processing` promotion job 持有的 `promoting` 会话，避免清理正在重试的草稿或稳定对象。此机制已在隔离 `_test` 数据库契约和单元测试中验证，不代表 CDN 私有访问控制已经修复。
 
 ## 2026-10-09 OSS 浏览器媒体验收与事务补偿
@@ -506,7 +574,7 @@ PC销售交易页已接入过户凭证上传/登记和交付登记：二手车�
 
 ## 微信原生客服文本回调
 
-- 微信公众平台使用已配置渠道账号生成的 `GET/POST /api/integrations/wechat/customer-message/:channelAccountId`，消息格式为 JSON 明文。GET 验签并回显 `echostr`；POST 要求渠道启用，只接收文本消息，按渠道账号和平台 `MsgId` 去重，复用开放的原生会话。
+- 微信 `GET/POST /api/integrations/wechat/customer-message/:channelAccountId` 沿用渠道 Token 和 GET 验证。`WECHAT_SECURE_APP_IDS` 中的应用由服务端注入 `WECHAT_ENCODING_AES_KEY_<AppID>`，POST 仅接受 JSON 安全模式，验签、解密、核对应用和五分钟时效后按 MsgId 分派客服文本或按 trace_id 分派图片检测结果。其他账号保持明文客服模式。
 - 管理端通过 `POST /api/admin/v1/conversations/{id}/replies` 使用该会话绑定渠道的凭据发送原生微信回复。`sendStatus` 可为 `pending / sent / failed`，其中 `sent` 表示微信 API 受理。缺少渠道配置时，小程序公开入口返回 `available: false`。
 
 ## 2026-09-25 统一接待 V0.2 PC 消费契约
@@ -818,7 +886,7 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 - PC系统设置→电子合同新增“检查君子签沙箱”；凭证仅取后端环境，不由浏览器发送。`enabled/autoSign`旧配置不代表接入闭环，不触发真实签署。
 - `backend/src/services/junziqian-client.ts`只允许沙箱；SHA256请求鉴权、SHA1原文回调验签。旧`lib/junziqian.ts`的15分钟窗口不用于实际回调。
 - 管理员`/api/admin/v1/electronic-contracts`：GET列表、POST冻结创建；`/templates` GET模板元数据；`/:id` GET模板参数与实例信息；`/:id/send`和`/:id/sync` POST发起及同步；`/:id/signing-link` POST本人链接；`/:id/file` GET鉴权PDF。须`system.settings.manage`和门店范围。创建仅允许已发布的`rental-pdf-v1`、`hosting-pdf-v1`及其他已登记 PDF 模板，验证真实业务及签署角色；相同业务/模板/版本不可改写。
-- 客户`/api/v1/electronic-contracts`及`/:id` GET仅本人；`/:id/signing-link` POST只返回本人链接；`/:id/file` GET仅本人归档PDF。列表不返回证件、链接或私有路径。小程序个人中心新增“我的电子合同”。
+- 客户 GET `/api/v1/electronic-contracts` 按本人及实际业务类型过滤后取最新 100 条，支持 rental、rental_incident、hosting。订单筛选仍限本单租赁及关联事故协议。本人详情和归档文件读取不变，非本人返回 404。POST `/:id/signing-link` 对本人新车销售、二手车销售、寄售交易及未开放类型返回 403，不调用签署渠道。管理端权限和寄售车辆入场双签不变。商城首页隐藏房车配件及维修保养，保留配置和操作。
 - 现场`GET /api/ops/v1/tasks/:id/electronic-contracts`仅指派员工读取所关联租赁订单的合同摘要，不返回正文、证件及代签链接。
 - `POST /api/integrations/junziqian/callback`接收原始六字段表单，验签后持久化去重才返回`{"success":true}`；不按单方回调直接标记整单完成。后台每30秒查询整单状态；PDF与证据ZIP归档到非公开目录并计算哈希；下载重新校验哈希。归档失败可同步重试。
 - 发起通过数据库条件更新防重；结果不确定进入`uncertain`，禁止自动重发。签约不自动推进付款、交车、过户或结算。状态`draft/sending/uncertain/pending/signed/preserved/refused/voided`；归档状态`pending/archived/failed`独立。
@@ -928,8 +996,8 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 ### 2.5 历史快照边界
 
 - 用户主页现行路径是 `GET /api/v1/community/users/{id}/profile`，不是旧文档中的 `GET /api/v1/community/users/{id}`。
-- 社区图片上传现行路径是 `POST /api/v1/community/upload/image`，不是旧文档中的 `POST /api/v1/community/upload-image`。
-- 社区图片上传现行请求体是 `multipart/form-data` + `file`，不再接受 JSON `{ filePath }` 假上传。
+- 社区图片先 POST `/api/v1/media-upload-sessions`，传 `domain=community`、`purpose=gallery`、`visibility=private`，再 POST `/api/v1/media-upload-sessions/{sessionId}/assets` 上传 `file`。
+- 帖子、评论、回复创建要求绑定同一微信小程序 AppID 的 openid，缺失返回 403 并提示绑定。内容与本版检测任务在同一事务入库，初始状态为 PENDING。只有当前版本文本与逐图检测全部通过、媒体 ready 且上级可见才自动公开。受理、配置缺失、关闭、异常、复核、超时、撤下及历史未检内容均不公开。
 - 首页社区精选直接复用 `GET /api/v1/community/posts?featured=true&page=1&pageSize=4`，不再单造首页精选接口。
 - 众筹业务已于 2026-12-04 整体下线：`/api/v1/crowdfunding/*` 及 `GET /api/v1/users/crowdfunding/assets` 一律返回 404，不得按旧草案补入口。历史路径（`statistics`、`shares`、`share-market`、`income-records`、`withdraw` 等）仅作演进留档，不作为现行契约。`p2-crowdfunding-contract.test.mjs` 保留作为 404 回归证据。
 
@@ -2060,14 +2128,14 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 - 驾驶资质固定为 C1、C2、C6、A1、A2、B1、B2，监控统一为“监控”，选装包字段已删除。
 # 2026-10-07 OSS 媒体引用补充
 
-- 社区发帖创建必须同时提交 `images` 展示地址和 `imageAssetIds`，服务端校验资产由当前用户上传、来自 OSS 公共目录，并在帖子事务中创建 `FileAssetReference`；缺少对应资产 ID 返回 400。
+- 带图发帖提交 `uploadSessionId` 和有序的 `imageAssetIds`，禁止提交 `images` 或外部地址。服务端校验归属并派生私有对象，响应 `images` 为 `/v1/community/images/{postId}/{version}/{assetId}` 路径。客户端拼接 API 基址，私有预览携带登录凭据，公开读取仍逐次校验状态，禁止缓存。
 - 卖车申请创建不再接受 `imageUrls`。卖车图片上传返回 `assetId`，服务端将其写入 `imageAssetIds` 并通过 `/api/v1/mall/sell-applications/:applicationId/images/:assetId/content` 做私有鉴权读取。
 - 帮助文章、租车须知正文媒体使用业务实体上传接口，富文本节点保存 `assetId`，私有商城附件不返回永久 URL。
 
 # 2026-10-07 OSS 媒体全域收口续接
 
 - 正式新媒体上传统一先写 OSS，再写 `FileAsset` 和业务 `FileAssetReference`；OSS 不可用时返回 503，不落本地正式文件，不把外部 URL 或临时路径写入新业务字段。
-- 社区草稿会话在帖子事务中将 `draft/{sessionId}` 对象迁移到 `public/community/{postId}` 并创建引用；评价创建和更新都要求 `images` 与 `imageAssetIds` 成对提交，按评价 ID 维护引用。
+- 社区新对象只允许私有会话，历史对象及缓存另案处理。评价仍按评价 ID 维护成对的 `images` 与 `imageAssetIds`。
 - 媒体中心支持业务域、实体 ID、用途、可见性、引用归属筛选和单资产引用查询；存在有效引用的资产删除会被拒绝。过期未绑定草稿由后台清理 worker 重试，当前只做数据库/OSS 补偿，不迁移历史对象。
 - PC 售后、移动端静态停放和履约附件统一以 `assetId` 保存；私有媒体通过带登录态的后端读取并校验业务权限，响应使用 `private, no-store` 和 `nosniff`。特惠媒体上传按特惠活动 ID 绑定，众筹管理字段改为 `thumbnailAssetId/imageAssetIds`。
 - 兼容边界：只覆盖本版本新上传，历史本地文件、旧 URL、旧 OSS key 和已有附件不迁移、不双写；售后费用凭证 PDF 专用上传、合同媒体和真实 OSS 测试桶验收仍需独立阶段完成。
@@ -2304,3 +2372,9 @@ PC 通过 `POST /deletions/preview` 提交 `assetIds` 或 `folderId`，返回各
 
 - 平台租赁订单在交车前或用车中换车后，服务单同步显示新车牌，后续停车入场采用该车牌。
 - 移动员工调整独立查验时间时，以服务明细 ID 为键提交 `inspectionTimes`，保留空的 `plannedPickupAt`。设置约定交车时间后，服务端按交车时间计算查验档期。
+
+## 2026-12-26 · 事项 186 S2 · 配置、凭证和文件响应
+
+- PC 与移动管理端的系统配置列表、详情和保存响应均使用 private, no-store。以 /api/admin/v1/system/settings 为例，GET 列表、GET /:category 及 PUT /:category 的非空敏感字段统一返回 [REDACTED]，未配置的字符串返回空串。payment.bankAccountNo、alipay.merchantPrivateKey、contract.appSecret、oss.accessKeySecret 和 telematics 的 apiAccessKey、apiAccessSecret、eventCallbackSecret 回传占位保留旧值，空串或缺字段清空。变更车联网接入地址时不得沿用密钥占位。地图按 keys[].id 保留已有密钥，新行必须填写新值。微信 appSecret、apiV3Key 通过专用 POST /wechat/connection 保存，占位保留，缺失或空值拒绝。员工邀请和密码重置响应禁止缓存。
+- notification.smsApiEndpoint 默认使用阿里云短信根地址。仅接受 HTTPS 的 dysmsapi.aliyuncs.com 或 dysmsapi.[a-z0-9-]+.aliyuncs.com，允许单个尾斜杠，拒绝凭据、端口、路径、查询、片段和重定向。维持 RPC V2 GET 签名。POST 需另行验证真实通道。
+- 已移除无业务调用的车辆通用上传入口。车辆和车型在保存实体后按实体上传。商城委托授权、销售过户和移动交付附件只接受 JPEG、PNG、WebP、PDF，最大 15 MiB。售后供应商结算凭证沿用图片和 PDF，处置附件沿用图片和视频。后端按 MIME 与文件头校验，主动内容返回 400。静态 /uploads/ 文件响应设置 nosniff 和 CSP sandbox，私有非图片文件按附件下载。

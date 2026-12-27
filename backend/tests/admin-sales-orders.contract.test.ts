@@ -29,7 +29,28 @@ beforeAll(async () => {
     telematicsDeviceId: null, businessForms: ['used_vehicle_sale'], images: [], features: [], parameters: {}, dimensions: {}, tags: [] } })
   await app.prisma.vehicleCostRecord.create({ data: { vehicleId: saleVehicleId, costType: 'used_vehicle_sale', amountCents: 9000000, effectiveFrom: new Date('2020-01-01T00:00:00Z'), source: '测试成本凭据', remark: '验证销售成本快照' } })
 })
-afterAll(async () => { if (orderId) { const settlements = await app.prisma.supplierSettlement.findMany({ where: { sourceId: { startsWith: orderId } }, select: { id: true } }); await app.prisma.supplierSettlementCredit.deleteMany({ where: { settlementId: { in: settlements.map(item => item.id) } } }); await app.prisma.commissionAdjustment.deleteMany({ where: { orderId } }); await app.prisma.commissionAllocation.deleteMany({ where: { orderId } }); await app.prisma.supplierSettlement.deleteMany({ where: { sourceId: { startsWith: orderId } } }); await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId } }); await app.prisma.salesTransactionOrder.delete({ where: { id: orderId } }).catch(() => undefined) }; if (commissionPlanId) await app.prisma.commissionPlan.delete({ where: { id: commissionPlanId } }).catch(() => undefined); if (saleVehicleId) await app.prisma.vehicle.deleteMany({ where: { id: saleVehicleId } }); await app?.close() })
+afterAll(async () => {
+  try {
+    if (orderId) {
+      const settlements = await app.prisma.supplierSettlement.findMany({ where: { sourceId: { startsWith: orderId } }, select: { id: true } })
+      await app.prisma.supplierSettlementCredit.deleteMany({ where: { settlementId: { in: settlements.map(item => item.id) } } })
+      await app.prisma.commissionAdjustment.deleteMany({ where: { orderId } })
+      await app.prisma.commissionAllocation.deleteMany({ where: { orderId } })
+      await app.prisma.supplierSettlement.deleteMany({ where: { sourceId: { startsWith: orderId } } })
+      await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId } })
+      await app.prisma.salesTransactionOrder.delete({ where: { id: orderId } })
+    }
+    if (commissionPlanId) {
+      await app.prisma.$transaction([
+        app.prisma.commissionPlanScope.deleteMany({ where: { planId: commissionPlanId } }),
+        app.prisma.commissionPlan.delete({ where: { id: commissionPlanId } })
+      ])
+    }
+    if (saleVehicleId) await app.prisma.vehicle.deleteMany({ where: { id: saleVehicleId } })
+  } finally {
+    await app?.close()
+  }
+})
 
 describe('sales transaction orders', () => {
   it('uploads and registers mobile transfer proof, then completes delivery with one cross-client write', async () => {

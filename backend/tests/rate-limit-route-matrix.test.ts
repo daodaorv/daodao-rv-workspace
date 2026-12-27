@@ -16,12 +16,12 @@ describe('高风险接口限流矩阵', () => {
       ['v1/upload.ts', "'/v1/payments/transfer-proof/upload'", 'max: 20'],
       ['v1/campsites.ts', "'/v1/campsites/bookings'", 'max: 60'],
       ['v1/tours.ts', "'/v1/tours/bookings'", 'max: 60'],
-      ['v1/community.ts', "'/v1/community/upload/image'", 'max: 20'],
+      ['v1/community.ts', "app.post('/v1/community/posts'", 'max: 20'],
       ['v1/ratings.ts', "'/v1/ratings/upload-image'", 'max: 20'],
       ['admin-brand-models.ts', "'/v1/brand-models/import-csv'", 'max: 10']
     ]
     for (const [file, path, limit] of checks) {
-      const source = route(file)
+      const source = route(file).replace(/app\.post\(\s+/g, 'app.post(')
       const index = source.indexOf(path)
       expect(index, `${file} ${path}`).toBeGreaterThanOrEqual(0)
       expect(source.slice(index, index + 260), `${file} ${path}`).toContain(`config: { rateLimit: { ${limit}`)

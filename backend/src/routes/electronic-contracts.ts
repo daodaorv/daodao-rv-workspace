@@ -17,7 +17,7 @@ const signerSchema = z.object({ accountId: z.string().min(1), fullName: z.string
   mobile: z.string().regex(/^1\d{10}$/).optional(), email: z.string().email().optional(), searchKey: z.string().trim().min(1).max(60) }).strict()
 const createSchema = z.object({ businessType: z.enum(['rental', 'hosting', 'new_vehicle_sale', 'used_vehicle_sale', 'consignment']), businessId: z.string().min(1),
   templateId: z.string().trim().min(1).max(120), version: z.number().int().min(1).max(1000), templateVersion: z.number().int().min(1).max(10000),
-  fields: z.record(z.string().max(8000)), signers: z.array(signerSchema).min(2).max(6) }).strict()
+  fields: z.record(z.string(), z.string().max(8000)), signers: z.array(signerSchema).min(2).max(6) }).strict()
 
 const rentalLessor = { fullName: '深圳市叨叨网络科技有限公司', creditCode: '91440300MA5GU5657U' }
 
@@ -174,6 +174,8 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
   registerContractViews(app, true, mobile)
 }
 
+const customerContractTypes = ['rental', 'rental_incident', 'hosting']
+
 function registerContractViews(app: FastifyInstance, admin: boolean, mobile = false) {
   app.get('/v1/electronic-contracts/:id', { preHandler: [app.authenticate] }, async (req, reply) => {
     reply.header('Cache-Control', 'no-store')
@@ -185,6 +187,7 @@ function registerContractViews(app: FastifyInstance, admin: boolean, mobile = fa
   app.post('/v1/electronic-contracts/:id/signing-link', { preHandler: [app.authenticate] }, async (req, reply) => {
     reply.header('Cache-Control', 'no-store')
     const record = await authorized(app, req, admin, mobile)
+    if (!admin && !customerContractTypes.includes(record.businessType)) throw createHttpError(403, '该业务暂不支持小程序签署')
     if (!record.applyNo || !['pending', 'signed'].includes(record.status)) throw createHttpError(409, '合同当前不可签署')
     const signer = (record.signers as unknown as Array<JunziqianSigner & { accountId: string }>).find(s => s.accountId === req.user.sub)
     if (!signer) throw createHttpError(403, '当前账号不是合同签署角色')
@@ -214,7 +217,7 @@ export async function registerElectronicContractUserRoutes(app: FastifyInstance)
     const { orderId } = z.object({ orderId: z.string().trim().min(1).optional() }).parse(req.query)
     const accountId = req.user.sub
     const resolutions = orderId ? await app.prisma.orderIncidentResolutionLedger.findMany({ where: { orderId, accountId }, select: { id: true } }) : []
-    const where: Prisma.ElectronicContractWhereInput = { accountId, ...(orderId ? { OR: [
+    const where: Prisma.ElectronicContractWhereInput = { accountId, businessType: { in: customerContractTypes }, ...(orderId ? { OR: [
       { businessType: 'rental', businessId: orderId },
       { businessType: 'rental_incident', businessId: { in: resolutions.map(row => row.id) } }
     ] } : {}) }

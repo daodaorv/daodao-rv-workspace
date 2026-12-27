@@ -1,3 +1,4 @@
+import { sealSystemConfig } from '../src/services/system-settings-service.js'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -9,7 +10,7 @@ import { env } from '../src/config/env.js'
 
 it('signs a ticket link and composes the returned platform code with the stored vehicle cover', async () => {
   const id = randomUUID()
-  const db = { systemConfig: { findUnique: async () => ({ value: { appId: id, appSecret: 'test' }, updatedAt: new Date(), updatedById: null }) } } as unknown as PrismaClient
+  const db = { systemConfig: { findUnique: async () => ({ value: sealSystemConfig('wechat', { appId: id, appSecret: 'test' }), updatedAt: new Date(), updatedById: null }) } } as unknown as PrismaClient
   const cover = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#994422' } }).png().toBuffer()
   const platformImage = await sharp({ create: { width: 300, height: 300, channels: 3, background: '#223344' } }).png().toBuffer()
   const dir = path.resolve(env.UPLOAD_BASE_DIR)

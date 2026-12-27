@@ -27,7 +27,7 @@ const listSpecialOffersQuerySchema = z.object({
 const returnStoreIdsSchema = z.array(z.string().trim().min(1)).min(1).max(50)
   .refine(ids => new Set(ids).size === ids.length, '还车门店不能重复')
 
-const updateSpecialOfferSchema = z
+const specialOfferBaseSchema = z
   .object({
     vehicleId: z.string().trim().min(1).optional(),
     pickupStoreId: z.string().trim().min(1).optional(),
@@ -49,11 +49,12 @@ const updateSpecialOfferSchema = z
     sort: z.coerce.number().int().min(0).optional(),
     expectedUpdatedAt: z.string().datetime().optional()
   }).strict()
-  .refine((data) => Object.keys(data).some(key => key !== 'expectedUpdatedAt'), {
+
+const updateSpecialOfferSchema = specialOfferBaseSchema.refine((data) => Object.keys(data).some(key => key !== 'expectedUpdatedAt'), {
     message: '至少填写一项套餐配置'
   })
 
-const createSpecialOfferSchema = updateSpecialOfferSchema.innerType().omit({ expectedUpdatedAt: true }).extend({
+const createSpecialOfferSchema = specialOfferBaseSchema.omit({ expectedUpdatedAt: true }).extend({
   vehicleId: z.string().trim().min(1), pickupStoreId: z.string().trim().min(1), returnStoreIds: returnStoreIdsSchema,
   packagePrice: z.coerce.number().int().min(1), rentalDays: z.coerce.number().int().min(1).max(30),
   totalQuota: z.coerce.number().int().min(0), availableStartDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/), availableEndDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/),

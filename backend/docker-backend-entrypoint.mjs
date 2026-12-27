@@ -1,3 +1,4 @@
+import { access, constants } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 
 function run(command, args) {
@@ -9,8 +10,11 @@ function run(command, args) {
 }
 
 try {
+  for (const dir of ['uploads', 'private-contracts', 'private-vehicle-acceptance', 'private-cooperation-finance']) {
+    await access('/app/storage/' + dir, constants.R_OK | constants.W_OK | constants.X_OK)
+  }
   console.log('[backend] applying database migrations before startup')
-  await run('npx', ['prisma', 'migrate', 'deploy'])
+  await run('./node_modules/.bin/prisma', ['migrate', 'deploy'])
   console.log('[backend] migrations applied; starting current image build')
   await run('node', ['dist/src/index.js'])
 } catch (error) {

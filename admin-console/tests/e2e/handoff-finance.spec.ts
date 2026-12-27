@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { createHandoffProject } from './handoff-fixture'
 import { expect } from '@playwright/test'
 import { test, loginSession } from './admin-session'
@@ -26,7 +27,7 @@ test('handoff finance registers independent receipts and store payments and expo
   await post(`handoff-services/lines/${interval.parkingLineId}/finance-movements`,{
     kind:'receipt',amountCents:1,requestKey:crypto.randomUUID(),reference:'首笔-'+stamp
   })
-  await page.addInitScript(s=>localStorage.setItem('daodao-admin-auth',JSON.stringify(s)),{token:admin.token,refreshToken:admin.refreshToken,profile:admin.user})
+  await mockSessionRestore(page, admin.token)
   await page.goto('/value-fees/handoff-services')
   await page.getByRole('tab',{name:'服务单'}).click()
   await page.getByRole('row').filter({hasText:orderNo}).locator('.el-table__expand-icon').click()

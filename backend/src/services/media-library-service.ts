@@ -5,12 +5,12 @@ import { MEDIA_DOMAINS } from '../lib/media-contract.js'
 import { createOssClient, type OssRuntimeConfig, ossObjectKey, resolveOssConfig } from './oss-config-service.js'
 
 const MEDIA_LIBRARY_PUBLIC_DOMAINS = new Set([
-  'media-library', 'vehicle-models', 'vehicles', 'campsites', 'tours', 'community', 'ratings',
+  'media-library', 'vehicle-models', 'vehicles', 'campsites', 'tours', 'ratings',
   'content-pages', 'help', 'rental-rules', 'value-fees', 'stores', 'special-offers', 'mall'
 ])
 
 const PUBLIC_SYNC_KINDS = new Set([
-  'media-library', 'vehicle-models', 'vehicles', 'campsites', 'tours', 'community', 'ratings',
+  'media-library', 'vehicle-models', 'vehicles', 'campsites', 'tours', 'ratings',
   'content-pages', 'help', 'rental-rules', 'value-fees', 'stores', 'special-offers'
 ])
 

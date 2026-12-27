@@ -85,7 +85,7 @@ export async function settleServiceWorkOrderCommission(
         feeSnapshot: result as unknown as Prisma.InputJsonValue,
         planSnapshot: (plan.snapshot ?? {}) as Prisma.InputJsonValue,
         attributionSnapshot: attributionSnapshot as Prisma.InputJsonValue,
-        settledAt
+        settledAt: allocation.role === 'platform' ? settledAt : null
       },
       update: {}
     })
@@ -138,7 +138,7 @@ export async function settleOrderCommission(tx: Prisma.TransactionClient, order:
         orderId: order.id, orderNo: order.orderNo, planId: plan.id, planVersion: plan.version, partyId: allocation.partyId,
         partyRole: allocation.role, basisCents: result.distributableCents, basisPoints: allocation.basisPoints, amountCents: allocation.amountCents,
         status: 'pending_review', feeSnapshot: result as unknown as Prisma.InputJsonValue, planSnapshot: asJsonObject(plan.snapshot) as Prisma.InputJsonValue, attributionSnapshot: asJsonObject(order.attributionSnapshot) as Prisma.InputJsonValue,
-        settledAt: rentalResult ? null : settledAt
+        settledAt: !rentalResult && allocation.role === 'platform' ? settledAt : null
       },
       update: {}
     })
@@ -146,13 +146,32 @@ export async function settleOrderCommission(tx: Prisma.TransactionClient, order:
   return { created: true, distributableCents: result.distributableCents, allocationCount: result.allocations.length }
 }
 
-export async function applyCommissionRefundAdjustment(tx: Prisma.TransactionClient, orderId: string, refundId: string, refundCents: number, actorId: string, commissionableRefundCents = refundCents, context?: { remainingBasisCents: number } | { rentalRefundNo: string }) {
+async function refreshUnpaidBatch(tx: Prisma.TransactionClient, id: string, refundId: string, actorId: string) {
+  // 退款与付款均先锁分录，再锁批次。同批其他订单的退款在批次锁内串行重算。
+  await tx.$queryRaw`SELECT \`id\` FROM \`CommissionSettlementBatch\` WHERE \`id\` = ${id} FOR UPDATE`
+  const batch = await tx.commissionSettlementBatch.findUniqueOrThrow({ where: { id } })
+  if (batch.paidAt || !['draft', 'approved'].includes(batch.status)) return
+  const sums = await tx.commissionAllocation.aggregate({ where: { settlementBatchId: id }, _sum: { amountCents: true, adjustmentCents: true } })
+  const totalCents = (sums._sum.amountCents ?? 0) - (sums._sum.adjustmentCents ?? 0)
+  if (totalCents < 0) throw new Error('分润结算单净额不能为负数')
+  if (totalCents === batch.totalCents) return
+  const status = totalCents === 0 ? 'no_payment_required' : 'draft'
+  await tx.commissionSettlementBatch.update({ where: { id }, data: { totalCents, status, reviewedById: null, reviewedAt: null } })
+  await tx.adminAuditLog.create({ data: {
+    module: 'commission', action: 'commission.settlement_batch.refund', actorId, targetType: 'commission_settlement_batch', targetId: id,
+    before: { status: batch.status, totalCents: batch.totalCents, reviewedById: batch.reviewedById, reviewedAt: batch.reviewedAt?.toISOString() ?? null },
+    after: { status, totalCents, refundId }
+  } })
+}
+
+export async function applyCommissionRefundAdjustment(tx: Prisma.TransactionClient, orderId: string, refundId: string, refundCents: number, actorId: string, commissionableRefundCents = refundCents, context?: { source: 'sale' | 'service'; remainingBasisCents: number } | { rentalRefundNo: string }) {
   if (!Number.isSafeInteger(refundCents) || refundCents <= 0) return { created: 0 }
   if (!Number.isSafeInteger(commissionableRefundCents) || commissionableRefundCents < 0 || commissionableRefundCents > refundCents) throw new Error('退款可分润金额无效')
   // Serialize refund adjustments before reading remaining balances or idempotency records.
   await tx.$queryRaw`SELECT \`id\` FROM \`CommissionAllocation\` WHERE \`orderId\` = ${orderId} ORDER BY \`id\` FOR UPDATE`
   const allocations = await tx.commissionAllocation.findMany({ where: { orderId, status: { in: ['pending_review', 'estimated', 'approved', 'settled', 'adjusted'] } } })
   let created = 0
+  const affectedBatches = new Set<string>()
   for (const allocation of allocations) {
     const existing = await tx.commissionAdjustment.findFirst({ where: { allocationId: allocation.id, sourceReference: refundId } })
     if (existing) continue
@@ -177,11 +196,18 @@ export async function applyCommissionRefundAdjustment(tx: Prisma.TransactionClie
       proportionalCents = Math.max(0, target - (previous._sum.amountCents ?? 0))
     }
     const amountCents = Math.min(refundableAllocationCents, proportionalCents)
-    if (!usesOrderBasis && amountCents <= 0) continue
+    if ((!usesOrderBasis || (context && 'source' in context)) && amountCents <= 0) continue
     const rental = asJsonObject(allocation.attributionSnapshot).rentalSource
-    // 只有本次租赁退款成功入口传入退款号，计提回放不登记追偿。付款与退款共用分录锁。
+    const businessRefund = context && 'source' in context
+    const rentalRefund = rental && context && 'rentalRefundNo' in context ? context.rentalRefundNo : undefined
+    const bankRefundNo = businessRefund && context.source === 'sale' ? refundId : rentalRefund
+    const managedBatch = allocation.settlementBatchId && (businessRefund || rentalRefund)
+    if (managedBatch && amountCents > 0 && allocation.status === 'approved' && allocation.settlementBatchId) {
+      affectedBatches.add(allocation.settlementBatchId)
+    }
+    // 只有销售退款登记和租赁成功通知提供银行追偿依据，工单人工冲减和计提回放均不登记。
     let recovery: { recoveryBatchId: string; pendingRecoveryCents: number; recoveryRefundNo: string } | undefined
-    if (rental && context && 'rentalRefundNo' in context && amountCents > 0 && allocation.status === 'settled' && allocation.settlementBatchId) {
+    if (bankRefundNo && amountCents > 0 && allocation.status === 'settled' && allocation.settlementBatchId) {
       const batch = await tx.commissionSettlementBatch.findUnique({
         where: { id: allocation.settlementBatchId },
         select: { id: true, status: true, paidAt: true, partyId: true, partyRole: true, paymentReference: true, paymentProofAssetIds: true }
@@ -193,7 +219,7 @@ export async function applyCommissionRefundAdjustment(tx: Prisma.TransactionClie
           module: 'commission', action: 'commission.settlement_batch.pay', targetType: 'commission_settlement_batch', targetId: batch.id,
           after: { path: '$.settlementMethod', equals: 'bank_transfer' }
         }, select: { id: true } })
-        if (bankPayment) recovery = { recoveryBatchId: batch.id, pendingRecoveryCents: amountCents, recoveryRefundNo: context.rentalRefundNo }
+        if (bankPayment) recovery = { recoveryBatchId: batch.id, pendingRecoveryCents: amountCents, recoveryRefundNo: bankRefundNo }
       }
     }
     const adjustment = await tx.commissionAdjustment.create({ data: { ...recovery, allocationId: allocation.id, orderId, kind: 'refund', amountCents, ...(usesOrderBasis ? { refundBasisCents: commissionableRefundCents } : {}), reason: '订单退款自动冲减分润', sourceReference: refundId, status: 'approved', submittedById: actorId, reviewedById: actorId, reviewedAt: new Date() } })
@@ -220,9 +246,10 @@ export async function applyCommissionRefundAdjustment(tx: Prisma.TransactionClie
     await tx.commissionAllocation.update({ where: { id: allocation.id }, data: {
       adjustmentCents: { increment: amountCents },
       // A completed payment remains paid. Its reversal is represented by the adjustment, so it cannot be paid again.
-      status: rental ? allocation.status : 'adjusted'
+      status: rental || managedBatch ? allocation.status : 'adjusted'
     } })
     created++
   }
+  for (const id of [...affectedBatches].sort()) await refreshUnpaidBatch(tx, id, refundId, actorId)
   return { created }
 }

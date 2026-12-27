@@ -42,7 +42,7 @@ try {
   const errors:string[]=[]
   page.on('pageerror',(error:Error)=>errors.push(error.message))
   await page.goto('http://127.0.0.1:5180/login')
-  await page.getByPlaceholder('13900000000').fill('13900000000')
+  await page.getByPlaceholder('请输入手机号').fill('13900000000')
   await page.getByPlaceholder('请输入密码').fill(process.env.COOPERATION_TEST_PASSWORD || 'Passw0rd!')
   await page.getByRole('button',{name:'进入工作台'}).click()
   await page.locator('.sidebar').waitFor()

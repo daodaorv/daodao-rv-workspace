@@ -41,8 +41,9 @@ export async function registerMediaUploadSessionRoutes(app: FastifyInstance) {
   }
   app.post('/v1/media-upload-sessions', { preHandler: app.authenticate }, async (request, reply) => {
     const body = createSchema.parse(request.body)
+    if(body.domain==='community' && (body.visibility!=='private'||body.purpose!=='gallery'||body.ownerType||body.entity)) throw createBusinessHttpError(400,'社区图片须使用私有草稿会话')
     const isHostingDraft = body.domain === 'hosting'
-    if (PRIVATE_DIRECT_DOMAINS.has(body.domain) || (body.visibility === 'private' && !isHostingDraft)) {
+    if (PRIVATE_DIRECT_DOMAINS.has(body.domain) || (body.visibility === 'private' && !isHostingDraft && body.domain!=='community')) {
       return reply.status(403).send({ code: 403, message: '该私有业务媒体必须由具体业务接口创建上传会话', data: null })
     }
     if (!isMediaPurposeAllowed(body.domain, body.purpose)) {
@@ -90,6 +91,7 @@ export async function registerMediaUploadSessionRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const session = await app.prisma.mediaUploadSession.findUnique({ where: { id } })
     if (!session || session.createdBy !== request.user.sub) return reply.status(404).send({ code: 404, message: '上传会话不存在', data: null })
+    if(session.domain==='community' && (session.visibility!=='private'||session.purpose!=='gallery')) throw createBusinessHttpError(403,'社区图片须使用私有草稿会话')
     if (session.domain === 'value-fees') await authorizeFeeDraft(request)
     if (session.domain === 'help') await authorizeOpsContent(app, request, 'content.help_articles.manage')
     if (session.domain === 'vehicles' && request.user.userType === 'staff') await vehicleStaffScope(app, request)
@@ -127,6 +129,7 @@ export async function registerMediaUploadSessionRoutes(app: FastifyInstance) {
       await uploaded.cleanup?.()
       return reply.status(400).send({ code: 400, message: '视频用途仅支持 MP4 或 MOV 视频', data: null })
     }
+    if (session.domain === 'community') return ok({ assetId: uploaded.id, sessionId: session.id })
     return ok({ assetId: uploaded.id, url: uploaded.url, sessionId: session.id })
   })
 

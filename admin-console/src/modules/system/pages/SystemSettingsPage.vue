@@ -111,7 +111,7 @@
         </section>
         <el-dialog v-model="mapKeyDialogVisible" :title="mapEditingId ? '编辑腾讯地图 Key' : '添加腾讯地图 Key'" width="500px">
           <el-form-item label="名称"><el-input v-model="mapKeyDraft.name" maxlength="60" placeholder="例如：备用 Key 1" /></el-form-item>
-          <el-form-item label="Key"><el-input v-model="mapKeyDraft.key" type="password" show-password :placeholder="mapEditingId ? '留空表示不修改 Key' : '请输入腾讯地图 Key'" /></el-form-item>
+          <el-form-item label="Key"><el-input v-model="mapKeyDraft.key" type="password" show-password :placeholder="mapEditingId ? '已配置，留空保留原密钥，输入新值可更换' : '请输入腾讯地图 Key'" /></el-form-item>
           <el-form-item label="启用"><el-switch v-model="mapKeyDraft.enabled" /></el-form-item>
           <el-form-item label="变更原因"><el-input v-model="mapDialogReason" type="textarea" :rows="3" maxlength="200" placeholder="请填写本次地图 Key 变更原因" /></el-form-item>
           <p v-if="mapDialogError" class="form-error">{{ mapDialogError }}</p>
@@ -164,6 +164,7 @@
             </el-form-item>
             <el-form-item label="收款账号">
               <el-input v-model="paymentConfig.bankAccountNo" type="password" show-password placeholder="请输入收款账号" />
+              <span class="muted" v-if="paymentSetting.config.bankAccountNo === REDACTED_SETTING">{{ configuredSecretHint(paymentSetting.config.bankAccountNo) }}</span>
             </el-form-item>
             <el-form-item label="开户行" class="form-grid__full">
               <el-input v-model="paymentConfig.bankName" placeholder="请输入开户银行名称" />
@@ -197,9 +198,12 @@
             <el-form-item label="启用微信支付"><el-switch v-model="wechatConfig.enabled" /></el-form-item>
             <el-form-item label="商户号"><el-input v-model="wechatConfig.mchId" placeholder="微信支付商户号" /></el-form-item>
             <el-form-item label="小程序 AppID"><el-input v-model="wechatConfig.appId" placeholder="用户端小程序 AppID" /></el-form-item>
-            <el-form-item label="小程序 AppSecret"><el-input v-model="wechatConfig.appSecret" type="password" show-password placeholder="用于换取付款人 OpenID" /></el-form-item>
+            <el-form-item label="小程序 AppSecret"><el-input v-model="wechatConfig.appSecret" type="password" show-password placeholder="用于换取付款人 OpenID" />
+              <span class="muted" v-if="wechatSetting.config.appSecret === REDACTED_SETTING">{{ configuredSecretHint(wechatSetting.config.appSecret, false) }}</span>
+            </el-form-item>
             <el-form-item label="APIv3 密钥" class="form-grid__full">
               <el-input v-model="wechatConfig.apiV3Key" type="password" show-password placeholder="商户平台设置的 32 位 APIv3 密钥" />
+              <span class="muted" v-if="wechatSetting.config.apiV3Key === REDACTED_SETTING">{{ configuredSecretHint(wechatSetting.config.apiV3Key, false) }}</span>
               <small class="muted">用于解密支付和退款通知；旧版 APIv2 支付密钥不能代填。</small>
             </el-form-item>
             <el-form-item label="公网回调域名" class="form-grid__full">
@@ -264,6 +268,7 @@
             </el-form-item>
             <el-form-item label="商户私钥" class="form-grid__full">
               <el-input v-model="alipayConfig.merchantPrivateKey" type="password" show-password placeholder="请输入支付宝商户私钥" />
+              <span class="muted" v-if="alipaySetting.config.merchantPrivateKey === REDACTED_SETTING">{{ configuredSecretHint(alipaySetting.config.merchantPrivateKey) }}</span>
             </el-form-item>
             <el-form-item label="支付宝公钥" class="form-grid__full">
               <el-input v-model="alipayConfig.alipayPublicKey" type="password" show-password placeholder="请输入支付宝开放平台为当前应用提供的支付宝公钥" />
@@ -304,7 +309,9 @@
             <el-form-item label="Endpoint" class="form-grid__full"><el-input v-model="ossConfig.endpoint" placeholder="如：https://oss-cn-shenzhen.aliyuncs.com" /></el-form-item>
             <el-form-item label="Bucket"><el-input v-model="ossConfig.bucket" placeholder="请输入 Bucket 名称" /></el-form-item>
             <el-form-item label="访问 Key ID"><el-input v-model="ossConfig.accessKeyId" placeholder="请输入 AccessKey ID" /></el-form-item>
-            <el-form-item label="访问密钥"><el-input v-model="ossConfig.accessKeySecret" type="password" show-password placeholder="已配置时留空即可保留原密钥" /></el-form-item>
+            <el-form-item label="访问密钥"><el-input v-model="ossConfig.accessKeySecret" type="password" show-password placeholder="请输入访问密钥" />
+              <span class="muted" v-if="ossSetting.config.accessKeySecret === REDACTED_SETTING">{{ configuredSecretHint(ossSetting.config.accessKeySecret) }}</span>
+            </el-form-item>
             <el-form-item label="媒体访问基址" class="form-grid__full"><el-input v-model="ossConfig.mediaBaseUrl" placeholder="如：https://media.example.com" /></el-form-item>
             <el-form-item label="对象路径前缀"><el-input v-model="ossConfig.pathPrefix" placeholder="如：media" /></el-form-item>
           </div>
@@ -340,7 +347,7 @@
                 <el-input v-model="notificationConfig.smsSignName" placeholder="请输入已审核短信签名" />
               </el-form-item>
               <el-form-item label="发送接口" class="form-grid__full">
-                <el-input v-model="notificationConfig.smsApiEndpoint" placeholder="请输入短信发送 HTTPS 地址" />
+                <el-input v-model="notificationConfig.smsApiEndpoint" placeholder="如：https://dysmsapi.aliyuncs.com" />
               </el-form-item>
               <el-form-item label="回调地址" class="form-grid__full">
                 <el-input v-model="notificationConfig.smsCallbackUrl" placeholder="请输入短信状态回调 HTTPS 地址" />
@@ -440,15 +447,18 @@
             </el-form-item>
             <el-form-item label="访问 Key">
               <el-input v-model="telematicsConfig.apiAccessKey" type="password" show-password placeholder="请输入访问 Key" />
+              <span class="muted" v-if="telematicsSetting.config.apiAccessKey === REDACTED_SETTING">{{ configuredSecretHint(telematicsSetting.config.apiAccessKey) }}</span>
             </el-form-item>
             <el-form-item label="访问密钥">
               <el-input v-model="telematicsConfig.apiAccessSecret" type="password" show-password placeholder="请输入访问密钥" />
+              <span class="muted" v-if="telematicsSetting.config.apiAccessSecret === REDACTED_SETTING">{{ configuredSecretHint(telematicsSetting.config.apiAccessSecret) }}</span>
             </el-form-item>
             <el-form-item label="事件回调地址" class="form-grid__full">
               <el-input v-model="telematicsConfig.eventCallbackUrl" placeholder="请输入设备事件 HTTPS 回调地址" />
             </el-form-item>
             <el-form-item label="回调签名密钥" class="form-grid__full">
               <el-input v-model="telematicsConfig.eventCallbackSecret" type="password" show-password placeholder="请输入回调签名密钥" />
+              <span class="muted" v-if="telematicsSetting.config.eventCallbackSecret === REDACTED_SETTING">{{ configuredSecretHint(telematicsSetting.config.eventCallbackSecret) }}</span>
             </el-form-item>
           </div>
 
@@ -516,6 +526,9 @@ import type { MapKeyHealthPayload, SystemAlipaySettings, SystemMapSettings, Syst
 import {
   buildSystemSettingsSavePlan,
   buildSystemTestDataActionPlan,
+  configuredSecretHint,
+  REDACTED_SETTING,
+  validateWechatSecrets,
   normalizeSystemSettingsPayload,
   normalizeSystemTestDataActionResult,
   type SystemTestDataDomainReadiness,
@@ -603,11 +616,8 @@ async function saveWechat() {
   if (!hasMerchantPair) { wechatError.value = '商户 API 证书与私钥必须一起上传'; return }
   if (!wechatConfig.merchantCert && !wechatFiles.merchantCert) { wechatError.value = '请选择商户 API 证书和私钥'; return }
   if (!wechatConfig.wechatPublicKey && !wechatFiles.wechatPublicKey) { wechatError.value = '请选择微信支付公钥'; return }
-  if (apiV3Key !== '[REDACTED]' && !/^[A-Za-z0-9]{32}$/.test(apiV3Key)) {
-    wechatError.value = 'APIv3 密钥须为 32 位字母或数字'
-    return
-  }
-  if (!appSecret) { wechatError.value = '请填写小程序 AppSecret'; return }
+  const secretError = validateWechatSecrets(appSecret, apiV3Key)
+  if (secretError) { wechatError.value = secretError; return }
   if (!/^PUB_KEY_ID_[A-Za-z0-9]+$/.test(wechatConfig.publicKeyId.trim())) {
     wechatError.value = '请填写正确的微信支付公钥 ID'
     return
@@ -748,15 +758,22 @@ function openMapKeyEditor(id?: string) {
 }
 
 async function persistMapKeys(keys: SystemMapSettings['keys']) {
-  const reason = mapDialogReason.value.trim()
-  if (!reason) {
-    mapDialogError.value = '请填写本次地图 Key 变更原因'
+  const plan = buildSystemSettingsSavePlan({
+    savingCategory: savingCategory.value,
+    category: 'map',
+    config: { keys },
+    reason: mapDialogReason.value
+  })
+  if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') {
+      mapDialogError.value = plan.reason === 'invalid_config' ? plan.message : '请填写本次地图 Key 变更原因'
+    }
     return false
   }
   savingCategory.value = 'map'
   errorMessage.value = ''
   try {
-    await updateSystemSetting({ category: 'map', config: { keys }, reason })
+    await updateSystemSetting(plan.payload)
     mapDialogReason.value = ''
     mapDialogError.value = ''
     await loadSettings()
@@ -813,11 +830,14 @@ async function saveCategory(category: SystemSettingsCategory, config: unknown) {
     savingCategory: savingCategory.value,
     category,
     config,
-    reason: reasonByCategory[category]
+    reason: reasonByCategory[category],
+    savedTelematicsApiBaseUrl: telematicsSetting.value.config.apiBaseUrl
   })
 
   if (plan.status !== 'ready') {
-    errorMessage.value = '请先补充本次系统配置变更原因'
+    if (plan.status === 'invalid') {
+      errorMessage.value = plan.reason === 'invalid_config' ? plan.message : '请先补充本次系统配置变更原因'
+    }
     return
   }
 

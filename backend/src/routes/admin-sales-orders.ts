@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { success } from '../lib/response.js'
 import { createHttpError, ensurePlatformStaffPermission, getAdminDataScope } from './admin-helpers.js'
-import { persistMultipartUpload } from '../lib/upload-asset.js'
+import { persistMultipartUpload, proofMimeTypes } from '../lib/upload-asset.js'
 import { resolveActiveCommissionPlan } from '../services/commission-plan-service.js'
 import { calculateExcludedFeeSummary, type CommissionFeeItem } from '../services/commission-calculation.js'
 import { applyCommissionRefundAdjustment, settleOrderCommission } from '../services/commission-settlement-service.js'
@@ -17,7 +17,7 @@ import { assertVinFreeJson } from '../services/fulfillment-service.js'
 const businessTypes = ['new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale'] as const
 const statuses = ['draft', 'pending_payment', 'paid', 'delivered', 'completed', 'cancelled', 'refunded'] as const
 const stockVehicleSelect = { id: true, name: true, licensePlate: true, store: { select: { name: true } } } as const
-const salesReceiptSchema = z.object({ reference: z.string().trim().min(3).max(120), amountCents: z.number().int().positive().max(2147483647), evidence: z.record(z.unknown()).default({}) }).strict()
+const salesReceiptSchema = z.object({ reference: z.string().trim().min(3).max(120), amountCents: z.number().int().positive().max(2147483647), evidence: z.record(z.string(), z.unknown()).default({}) }).strict()
 const salesReceipts = ['payment', 'refund'] as const
 
 // 退款只抵可分润收入，不改写订单冻结的收费项和排除项。
@@ -39,7 +39,7 @@ const mobileSalesOrderSelect = {
 const createSchema = z.object({
   saleMode: z.enum(['stock', 'preorder']).default('stock'), brandModelProfileId: z.string().trim().min(1).optional(), listingId: z.string().trim().min(1).optional(), quoteId: z.string().trim().min(1).optional(), consignmentMandateId: z.string().trim().min(1).optional(),
   businessType: z.enum(businessTypes), buyerAccountId: z.string().trim().optional(), ownerPartyId: z.string().trim().optional(), salesPartyId: z.string().trim().optional(), resourceId: z.string().trim().optional(),
-  resourceSnapshot: z.record(z.unknown()).default({}), feeSnapshot: z.array(z.object({ id: z.string().min(1), feeType: z.string().min(1), name: z.string().min(1), amountCents: z.number().int().nonnegative(), excludeFromCommission: z.boolean().default(false) }).strict()).min(1).max(100), attributionSnapshot: z.record(z.unknown()).optional(), supplierSettlementSnapshot: z.union([z.record(z.unknown()), z.array(z.object({ supplierId: z.string().min(1), feeType: z.string().min(1).optional(), quotedCents: z.number().int().positive(), ruleVersion: z.number().int().positive().optional() }).strict())]).optional(), totalAmountCents: z.number().int().nonnegative().max(2147483647)
+  resourceSnapshot: z.record(z.string(), z.unknown()).default({}), feeSnapshot: z.array(z.object({ id: z.string().min(1), feeType: z.string().min(1), name: z.string().min(1), amountCents: z.number().int().nonnegative(), excludeFromCommission: z.boolean().default(false) }).strict()).min(1).max(100), attributionSnapshot: z.record(z.string(), z.unknown()).optional(), supplierSettlementSnapshot: z.union([z.record(z.string(), z.unknown()), z.array(z.object({ supplierId: z.string().min(1), feeType: z.string().min(1).optional(), quotedCents: z.number().int().positive(), ruleVersion: z.number().int().positive().optional() }).strict())]).optional(), totalAmountCents: z.number().int().nonnegative().max(2147483647)
 }).strict()
 function parseCreate(value: unknown) {
   const parsed = createSchema.safeParse(value)
@@ -358,7 +358,7 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
         const remainingBasisCents = refunded === order.paidAmountCents ? 0
           : calculateExcludedFeeSummary(salesCommissionFees(order.feeSnapshot, refunded)).distributableCents
         await applyCommissionRefundAdjustment(tx, order.id, body.reference, body.amountCents, request.user.sub,
-          body.amountCents, { remainingBasisCents })
+          body.amountCents, { source: 'sale', remainingBasisCents })
       }
       await recoverInviteRewardForRefund(tx, {
         orderType: 'sales',
@@ -381,7 +381,7 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
       }
       await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.refund.record', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, reason: body.reference, after: { amountCents: body.amountCents, refundedAmountCents: refunded } } })
       return updated
-    })
+    }, { isolationLevel: 'ReadCommitted' })
     return success(result)
   })
   app.post('/v1/sales-orders/:id/transfer-evidence', { preHandler: [app.authenticate] }, async request => {
@@ -408,14 +408,14 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
     const order = await app.prisma.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] }, select: { id: true, status: true, businessType: true } })
     if (!order) throw createHttpError(404, '销售交易订单不存在')
     if (!['used_vehicle_sale', 'consignment_sale'].includes(order.businessType) || !['paid', 'delivered'].includes(order.status)) throw createHttpError(409, '销售订单当前不允许上传过户凭证')
-    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${order.id}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: order.id, purpose: 'transfer-proof', visibility: 'private' } })
+    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${order.id}`, { mediaOnly: false, allowedMimeTypes: proofMimeTypes, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: order.id, purpose: 'transfer-proof', visibility: 'private' } })
     await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'sales_transaction_order', ownerId: order.id, field: 'transferEvidence', purpose: 'transfer-proof', visibility: 'private' } })
     return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })
   app.post('/v1/sales-orders/:id/delivery', { preHandler: [app.authenticate] }, async request => {
     await authorize(request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = z.object({ reference: z.string().trim().min(3).max(120), evidence: z.record(z.unknown()).default({}) }).strict().parse(request.body)
+    const body = z.object({ reference: z.string().trim().min(3).max(120), evidence: z.record(z.string(), z.unknown()).default({}) }).strict().parse(request.body)
     assertVinFreeJson(body.evidence)
     const linkedOrder = await app.prisma.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] }, select: { id: true, consignmentMandateId: true } })
     if (!linkedOrder) throw createHttpError(404, '销售交易订单不存在')
@@ -451,7 +451,7 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
   app.post('/v1/sales-orders/:id/complete', { preHandler: [app.authenticate] }, async request => {
     await authorize(request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = z.object({ reference: z.string().trim().min(3).max(120), evidence: z.record(z.unknown()).default({}) }).strict().parse(request.body)
+    const body = z.object({ reference: z.string().trim().min(3).max(120), evidence: z.record(z.string(), z.unknown()).default({}) }).strict().parse(request.body)
     assertVinFreeJson(body.evidence)
     const result = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT \`id\` FROM \`SalesTransactionOrder\` WHERE \`id\` = ${id} OR \`orderNo\` = ${id} ORDER BY \`id\` FOR UPDATE`

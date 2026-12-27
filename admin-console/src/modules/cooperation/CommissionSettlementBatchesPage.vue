@@ -2,8 +2,8 @@
   <section class="settlement-page">
     <header class="page-header"><div><h2>分润结算单</h2><p>按主体和收益身份锁定已审核分润，复核后登记结算。</p></div><el-button :loading="loading" @click="load">刷新</el-button></header>
     <el-alert title="合作方分润直接通过银行转账结算，不进入登录账号钱包。请先在线下完成银行转账，再登记银行流水和付款凭证；此操作不会发起实际转账。" :closable="false" />
-    <el-form inline><el-form-item label="主体编号"><el-input v-model="query.partyId" clearable aria-label="主体编号" @keyup.enter="search" /></el-form-item><el-form-item label="身份"><el-select v-model="query.partyRole" clearable placeholder="全部身份"><el-option label="分销商" value="distributor"/><el-option label="合作门店" value="store"/><el-option label="车辆来源方" value="vehicle_source"/><el-option :label="roleLabels.vehicle_source_floor" value="vehicle_source_floor"/><el-option label="合作商" value="partner"/></el-select></el-form-item><el-form-item label="状态"><el-select v-model="query.status" clearable placeholder="全部状态"><el-option label="草稿" value="draft"/><el-option label="待付款" value="approved"/><el-option label="已付款" value="paid"/></el-select></el-form-item><el-form-item label="创建日期（UTC，含首尾）"><el-date-picker v-model="query.from" type="date" value-format="YYYY-MM-DD" placeholder="开始日期"/><el-date-picker v-model="query.to" type="date" value-format="YYYY-MM-DD" placeholder="结束日期"/></el-form-item><el-button type="primary" @click="search">查询</el-button></el-form>
-    <el-alert v-if="error" type="error" :title="error" :closable="false"/>
+    <el-form inline><el-form-item label="主体编号"><el-input v-model="query.partyId" clearable aria-label="主体编号" @keyup.enter="search" /></el-form-item><el-form-item label="身份"><el-select v-model="query.partyRole" clearable placeholder="全部身份"><el-option label="分销商" value="distributor"/><el-option label="合作门店" value="store"/><el-option label="车辆来源方" value="vehicle_source"/><el-option :label="roleLabels.vehicle_source_floor" value="vehicle_source_floor"/><el-option label="合作商" value="partner"/></el-select></el-form-item><el-form-item label="状态"><el-select v-model="query.status" clearable placeholder="全部状态"><el-option v-for="(display, status) in batchStatuses" :key="status" :label="display.label" :value="status"/></el-select></el-form-item><el-form-item label="创建日期（UTC，含首尾）"><el-date-picker v-model="query.from" type="date" value-format="YYYY-MM-DD" placeholder="开始日期"/><el-date-picker v-model="query.to" type="date" value-format="YYYY-MM-DD" placeholder="结束日期"/></el-form-item><el-button type="primary" @click="search">查询</el-button></el-form>
+    <el-alert v-if="error" type="error" :title="errorTitle" :closable="false"/>
     <el-alert v-if="listError" type="error" :title="listError" :closable="false" />
     <div class="recovery-summary">
       <span>筛选结果待追偿合计</span>
@@ -11,16 +11,23 @@
       <span v-else role="status">{{ loading ? '正在加载' : '暂无可用金额' }}</span>
       <small>仅展示普通及特惠租赁银行已付分润的待追偿信息</small>
     </div>
-    <el-table v-loading="loading" :data="rows" :empty-text="loading ? '正在加载结算单' : listError ? '结算单暂不可用' : '暂无结算单'" @row-click="openDetail"><el-table-column prop="statementNo" label="结算单号" min-width="240"/><el-table-column label="收益身份" width="120"><template #default="{row}">{{ roleLabels[row.partyRole] || "其他收益主体" }}</template></el-table-column><el-table-column label="金额" width="140"><template #default="{row}">¥{{ (row.totalCents/100).toFixed(2) }}</template></el-table-column><el-table-column label="待追偿金额" min-width="150" align="right"><template #default="{ row }">{{ formatCents(row.pendingRecoveryCents) }}</template></el-table-column><el-table-column label="预计结算日" width="130"><template #default="{row}">{{ row.settlementDueAt ? new Date(row.settlementDueAt).toLocaleDateString('zh-CN') : '-' }}</template></el-table-column><el-table-column label="结算账户" min-width="180"><template #default="{row}">{{ row.settlementAccount ? `${row.settlementAccount.accountName}（${row.settlementAccount.accountType}）` : '历史兼容/待补录' }}</template></el-table-column><el-table-column label="状态" width="100"><template #default="{row}">{{ statusLabels[row.status] || "待核对" }}</template></el-table-column><el-table-column label="分录数" width="90"><template #default="{row}">{{ row._count?.allocations ?? '-' }}</template></el-table-column><el-table-column label="操作" width="220"><template #default="{row}"><el-button v-if="row.status==='draft'" link type="primary" @click.stop="review(row)">复核</el-button><el-button v-if="row.status==='approved'" link type="primary" @click.stop="openDetail(row)">登记付款</el-button><el-button link @click.stop="openDetail(row)">明细</el-button></template></el-table-column></el-table>
+    <el-table v-loading="loading" :data="rows" :empty-text="loading ? '正在加载结算单' : listError ? '结算单暂不可用' : '暂无结算单'" @row-click="openDetail"><el-table-column prop="statementNo" label="结算单号" min-width="240"/><el-table-column label="收益身份" width="120"><template #default="{row}">{{ roleLabels[row.partyRole] || "其他收益主体" }}</template></el-table-column><el-table-column label="金额" width="140"><template #default="{row}">¥{{ (row.totalCents/100).toFixed(2) }}</template></el-table-column><el-table-column label="待追偿金额" min-width="150" align="right"><template #default="{ row }">{{ formatCents(row.pendingRecoveryCents) }}</template></el-table-column><el-table-column label="预计结算日" width="130"><template #default="{row}">{{ row.settlementDueAt ? new Date(row.settlementDueAt).toLocaleDateString('zh-CN') : '-' }}</template></el-table-column><el-table-column label="结算账户" min-width="180"><template #default="{row}">{{ row.settlementAccount ? `${row.settlementAccount.accountName}（${row.settlementAccount.accountType}）` : '历史兼容/待补录' }}</template></el-table-column><el-table-column label="状态" width="100"><template #default="{row}"><el-tag :type="statusTagType(row.status)">{{ statusLabel(row.status) }}</el-tag></template></el-table-column><el-table-column label="分录数" width="90"><template #default="{row}">{{ row._count?.allocations ?? '-' }}</template></el-table-column><el-table-column label="操作" width="220"><template #default="{row}"><el-button v-if="row.status==='draft'" link type="primary" @click.stop="review(row)">复核</el-button><el-button v-if="row.status==='approved'" link type="primary" @click.stop="openPayment(row)">登记付款</el-button><el-button link @click.stop="openDetail(row)">明细</el-button></template></el-table-column></el-table>
     <el-pagination v-if="!listError" :current-page="page" :page-size="pageSize" :total="total" :disabled="loading" layout="prev,pager,next,total" @update:current-page="changePage" />
     <el-drawer v-model="visible" title="分润结算单明细" size="70%" :before-close="closeDetail" :close-on-click-modal="!busy" :close-on-press-escape="!busy" :show-close="!busy">
       <p v-if="detailBusy" role="status">正在加载结算单明细</p>
       <el-alert v-if="detailError" type="error" :title="detailError" :closable="false" />
-      <el-alert v-if="error" type="error" :title="error" :closable="false"/>
+      <el-alert v-if="error" type="error" :title="errorTitle" :closable="false"/>
       <template v-if="selected">
         <p><b>{{ selected.statementNo }}</b> {{ roleLabels[selected.partyRole] || '其他收益主体' }} ¥{{ (selected.totalCents/100).toFixed(2) }} · 预计结算日：{{ selected.settlementDueAt ? new Date(selected.settlementDueAt).toLocaleDateString('zh-CN') : '待计算' }}</p>
         <p>银行收款账户：{{ selected.settlementAccount ? `${selected.settlementAccount.accountName} / ${selected.settlementAccount.bankName || '待核对开户行'} / ${selected.settlementAccount.accountNumber}` : '待补录收款账户，请核对合作方银行账户后再登记' }}</p>
-        <p v-if="selected.paymentReference">已登记流水：{{ selected.paymentReference }}</p>
+        <div class="batch-metadata">
+          <span>状态：<el-tag :type="statusTagType(selected.status)">{{ statusLabel(selected.status) }}</el-tag></span>
+          <span>批次编号：{{ selected.id }}</span>
+          <span>复核时间：{{ formatDateTime(selected.reviewedAt) }}</span>
+          <span>复核人：{{ selected.reviewedById || '-' }}</span>
+          <span>付款时间：{{ formatDateTime(selected.paidAt) }}</span>
+          <span>已登记流水：{{ selected.paymentReference || '-' }}</span>
+        </div>
         <div v-if="selected.status==='approved'" class="payment-form">
           <el-input v-model="paymentReference" :disabled="busy" maxlength="120" aria-label="银行流水号" placeholder="银行流水号（3至120个字符）"/>
           <input type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" aria-label="上传付款凭证" @change="uploadProof"/>
@@ -50,7 +57,10 @@
           </el-table>
           <p v-else>{{ selected.pendingRecoveries ? '暂无待追偿明细' : '待追偿明细暂不可用' }}</p>
         </section>
-        <div v-if="selected.status==='approved'" class="drawer-actions"><el-button type="primary" :loading="paymentBusy" :disabled="busy || selectedSettlementMethod !== 'bank_transfer'" @click="paySelected">登记银行付款</el-button></div>
+        <div v-if="selected.status === 'draft' || selected.status === 'approved'" class="drawer-actions">
+          <el-button v-if="selected.status === 'draft'" type="primary" :loading="reviewBusy" :disabled="busy" @click="review(selected)">复核</el-button>
+          <el-button v-else type="primary" :loading="paymentBusy" :disabled="busy || selectedSettlementMethod !== 'bank_transfer'" @click="paySelected">登记银行付款</el-button>
+        </div>
       </template>
     </el-drawer>
   </section>
@@ -60,8 +70,34 @@ import { computed, ref, reactive } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listCommissionAllocations, listCommissionSettlementBatches, getCommissionSettlementBatch, reviewCommissionSettlementBatch, payCommissionSettlementBatch, uploadCommissionSettlementPaymentProof, type CommissionSettlementBatch, type CommissionSettlementMethod } from '../../api/commission'
 const props = defineProps<{ initialBatchId?: string }>()
+const submitBatchReview: (id: string, expectedTotalCents: number) => Promise<CommissionSettlementBatch> = reviewCommissionSettlementBatch
+const submitBatchPayment: (
+  id: string,
+  paymentReference: string,
+  paymentProofAssetIds: string[],
+  expectedTotalCents: number,
+  expectedReviewedAt: string,
+) => Promise<CommissionSettlementBatch> = payCommissionSettlementBatch
 const roleLabels:Record<string,string>={distributor:'分销商',store:'合作门店',vehicle_source:'车辆来源方',vehicle_source_floor:'供车合作商底价',partner:'合作商',supplier:'供应商',user:'用户',service_provider:'服务执行方'}
-const statusLabels:Record<string,string>={draft:'草稿',approved:'待付款',paid:'已付款'}
+const batchStatuses = {
+  draft: { label: '草稿', type: 'info' },
+  approved: { label: '待付款', type: 'warning' },
+  paid: { label: '已付款', type: 'success' },
+  no_payment_required: { label: '无需付款', type: 'info' },
+} as const
+type BatchStatus = keyof typeof batchStatuses
+
+function batchStatusDisplay(status: string) {
+  return Object.hasOwn(batchStatuses, status) ? batchStatuses[status as BatchStatus] : undefined
+}
+
+function statusLabel(status: string) {
+  return batchStatusDisplay(status)?.label ?? '待核对'
+}
+
+function statusTagType(status: string) {
+  return batchStatusDisplay(status)?.type ?? 'info'
+}
 // 冻结基线的 API 类型尚未声明待追偿字段。
 interface PendingRecovery {
   id: string
@@ -94,8 +130,13 @@ const visible = ref(false)
 const loading = ref(false)
 const listError = ref('')
 const detailError = ref('')
-const error = ref('')
-const query = reactive({ partyId: '', partyRole: '', status: '', from: '', to: '' })
+const errorState = ref({ message: '', needsRefresh: false })
+const error = computed({
+  get: () => errorState.value.message,
+  set: (message: string) => { errorState.value = { message, needsRefresh: false } },
+})
+const errorTitle = computed(() => errorState.value.needsRefresh ? withRefreshGuidance(error.value) : error.value)
+const query = reactive({ partyId: '', partyRole: '', status: '' as BatchStatus | '', from: '', to: '' })
 let appliedQuery = { ...query }
 let listRequest = 0
 const paymentReference = ref('')
@@ -106,6 +147,33 @@ function formatCents(cents?: number) {
   const amount = BigInt(cents)
   const absolute = amount < 0n ? -amount : amount
   return `${amount < 0n ? '-' : ''}¥${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`
+}
+
+function formatDateTime(value?: string | null) {
+  return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '-'
+}
+
+function isPositiveTotal(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
+}
+
+function hasPaymentSnapshot(batch: DetailView | null): batch is DetailView & { reviewedAt: string } {
+  return batch?.status === 'approved' && isPositiveTotal(batch.totalCents)
+    && typeof batch.reviewedAt === 'string' && batch.reviewedAt.trim().length > 0
+}
+
+function withRefreshGuidance(message: string) {
+  return message.includes('刷新后核对') ? message : `${message}，请刷新后核对`
+}
+
+function writeError(cause: unknown, action: string) {
+  const message = cause instanceof Error ? cause.message : ''
+  const status = cause && typeof cause === 'object' && 'status' in cause ? Number(cause.status) : undefined
+  if (/[\u4e00-\u9fff]/.test(message)) return withRefreshGuidance(message)
+  if (status === 409 || /^(?:request failed:\s*)?409$/i.test(message)) {
+    return `${action}失败：结算单状态或资料已变化，请刷新后核对`
+  }
+  return `${action}失败，请刷新后核对`
 }
 
 function loadError(cause: unknown, context: string) {
@@ -135,7 +203,7 @@ async function load() {
     const result: BatchListView = await listCommissionSettlementBatches({
       partyId: partyId.trim() || undefined,
       partyRole: partyRole || undefined,
-      status: status || undefined,
+      ...(status ? { status } : {}),
       from: from || undefined,
       to: to || undefined,
       page: String(page.value),
@@ -170,6 +238,11 @@ const paymentBusy=ref(false), uploadingProof=ref(false), reviewBusy=ref(false), 
 const selectedSettlementMethod=ref<CommissionSettlementMethod|null>(null)
 const busy=computed(()=>paymentBusy.value || uploadingProof.value || reviewBusy.value || detailBusy.value)
 function closeDetail(done:()=>void){if(!busy.value)done()}
+function openPayment(row: CommissionSettlementBatch) {
+  if (row.status !== 'approved') return
+  return openDetail(row)
+}
+
 async function openDetail(row:Pick<CommissionSettlementBatch, 'id'>){
   if(busy.value)return
   detailBusy.value = true
@@ -198,38 +271,77 @@ async function openDetail(row:Pick<CommissionSettlementBatch, 'id'>){
 }
 async function review(row:CommissionSettlementBatch){
   if(busy.value || row.status!=='draft')return
-  reviewBusy.value=true;error.value=''
-  try{await ElMessageBox.confirm('复核后可登记结算；合作方须先完成线下银行转账，再登记流水及凭证，是否继续？','复核分润结算单');await reviewCommissionSettlementBatch(row.id);ElMessage.success('已复核');await load()}
-  catch(e){if(e!=='cancel'&&e!=='close')error.value=e instanceof Error?e.message:'复核失败'}
-  finally{reviewBusy.value=false}
+  const { id, totalCents } = row
+  if (!isPositiveTotal(totalCents)) {
+    error.value = '结算单金额无效，请刷新后核对'
+    return
+  }
+  reviewBusy.value = true
+  error.value = ''
+  let refreshDetail = false
+  try {
+    await ElMessageBox.confirm('复核后可登记结算；合作方须先完成线下银行转账，再登记流水及凭证，是否继续？', '复核分润结算单')
+    await submitBatchReview(id, totalCents)
+    refreshDetail = visible.value && selected.value?.id === id
+    ElMessage.success('已复核')
+    await load()
+  } catch (cause) {
+    if (cause !== 'cancel' && cause !== 'close') error.value = writeError(cause, '复核')
+  } finally {
+    reviewBusy.value = false
+  }
+  if (refreshDetail) await openDetail({ id })
 }
 async function uploadProof(event:Event){
   const input=event.target as HTMLInputElement
   const file=input.files?.[0]
-  if(!file || !selected.value || selected.value.status!=='approved' || busy.value)return
-  const batchId=selected.value.id
+  if (!file) return
+  const batch = selected.value
+  if (!hasPaymentSnapshot(batch)) {
+    error.value = '结算单当前无法上传付款凭证，请刷新后核对'
+    input.value = ''
+    return
+  }
+  if (busy.value) {
+    input.value = ''
+    return
+  }
+  const { id, totalCents, reviewedAt } = batch
   uploadingProof.value=true;error.value=''
   try{
     if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw new Error('付款凭证仅支持PNG、JPEG或WebP图片')
     if(file.size>10*1024*1024)throw new Error('凭证不能超过10MB')
     if(proofIds.value.length>=10)throw new Error('最多上传10张付款凭证')
-    const proof=await uploadCommissionSettlementPaymentProof(batchId,file)
-    if(selected.value?.id===batchId)proofIds.value.push(proof.id)
+    const proof = await uploadCommissionSettlementPaymentProof(id, file)
+    const current = selected.value
+    if (!hasPaymentSnapshot(current) || current.id !== id || current.totalCents !== totalCents || current.reviewedAt !== reviewedAt) {
+      error.value = '结算单状态或金额已变化，请刷新后核对'
+      return
+    }
+    proofIds.value.push(proof.id)
     ElMessage.success('银行付款凭证已上传')
-  }catch(e){error.value=e instanceof Error?e.message:'凭证上传失败'}
+  }catch(e){error.value=writeError(e,'凭证上传')}
   finally{uploadingProof.value=false;input.value=''}
 }
 async function paySelected(){
-  if(!selected.value || busy.value)return
+  if (busy.value) return
+  const batch = selected.value
   error.value=''
-  if(selected.value.status!=='approved'){error.value='仅已复核的结算单可以登记付款';return}
+  if (!hasPaymentSnapshot(batch)) {
+    error.value = '结算单当前无法登记付款，请刷新后核对'
+    return
+  }
   if(selectedSettlementMethod.value !== 'bank_transfer'){error.value='合作方结算必须使用银行转账';return}
   const reference=paymentReference.value.trim()
   if(reference.length<3 || reference.length>120){error.value='请填写3至120个字符的银行流水号';return}
   if(!proofIds.value.length){error.value='请至少上传1张银行付款凭证';return}
   paymentBusy.value=true
-  try{await payCommissionSettlementBatch(selected.value.id,reference,[...proofIds.value]);ElMessage.success('已登记付款');visible.value=false;await load()}
-  catch(e){error.value=e instanceof Error?e.message:'付款登记失败'}
+  try{await submitBatchPayment(batch.id,reference,[...proofIds.value],batch.totalCents,batch.reviewedAt);ElMessage.success('已登记付款');visible.value=false;await load()}
+  catch (cause) {
+    const message = cause instanceof Error ? cause.message : ''
+    if (/[\u4e00-\u9fff]/.test(message)) errorState.value = { message, needsRefresh: true }
+    else error.value = writeError(cause, '付款登记')
+  }
   finally{paymentBusy.value=false}
 }
 
@@ -252,6 +364,7 @@ if (props.initialBatchId) void openDetail({ id: props.initialBatchId })
 .recovery-detail { margin-top: 24px; border-top: 1px solid var(--dd-line); }
 .recovery-detail h3 { font-size: var(--dd-pc-section); }
 .recovery-detail strong { color: var(--dd-teal-800); }
+.batch-metadata { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 </style>
 
 

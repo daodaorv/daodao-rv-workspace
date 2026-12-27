@@ -1,3 +1,4 @@
+import { sealSystemConfig } from '../../../backend/src/services/system-settings-service.js'
 import { PrismaClient, type Prisma } from '../../../backend/node_modules/@prisma/client/index.js'
 import { resolveAdminE2ETarget } from '../../../scripts/admin-e2e-target.mjs'
 
@@ -50,7 +51,7 @@ export async function prepareRentalFixture(returnTime: string, customerPhone: st
       const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: 'vehicle_001' } })
       const notice = await tx.rentalRuleDocument.findUniqueOrThrow({ where: { productType: 'vehicle' } })
       if (!vehicle.brandModelProfileId) throw new Error('missing rental fixture brand model')
-      const payment = { enabled: true, bankAccountName: '测试收款户名', bankAccountNo: 'TEST-ACCOUNT', bankName: '测试银行' }
+      const payment = sealSystemConfig('payment', { enabled: true, bankAccountName: '测试收款户名', bankAccountNo: 'TEST-ACCOUNT', bankName: '测试银行' })
       await tx.systemConfig.upsert({
         where: { category: 'payment' },
         create: { category: 'payment', value: payment },

@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { expect, test } from '@playwright/test'
 
 test('rental fee settings keeps header, form and save controls within four viewport widths', async ({ page, request }) => {
@@ -7,9 +8,7 @@ test('rental fee settings keeps header, form and save controls within four viewp
   })
   expect(login.ok()).toBeTruthy()
   const { data } = await login.json()
-  await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), {
-    token: data.token, refreshToken: data.refreshToken, profile: data.user
-  })
+  await mockSessionRestore(page, data.token)
   const category = 'store_fee'
   let fee = { perKmFeeCents: 100, vehicleDepositCents: 1000000, violationDepositCents: 500000 }
   const writes: unknown[] = []
@@ -76,9 +75,7 @@ test('rental contract template publishing dialog fits all four viewport widths',
   })
   expect(login.ok()).toBeTruthy()
   const { data } = await login.json()
-  await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), {
-    token: data.token, refreshToken: data.refreshToken, profile: data.user
-  })
+  await mockSessionRestore(page, data.token)
   // Display a draft without uploading or publishing any contract.
   await page.route('**/api/admin/v1/system/contract-templates', route => route.fulfill({ json: {
     code: 0,
@@ -132,9 +129,7 @@ test('rental contract signing records support four viewport widths and keyboard 
   })
   expect(login.ok()).toBeTruthy()
   const { data } = await login.json()
-  await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), {
-    token: data.token, refreshToken: data.refreshToken, profile: data.user
-  })
+  await mockSessionRestore(page, data.token)
   const base = '**/api/admin/v1/electronic-contracts'
   await page.route(base, route => route.fulfill({ json: { code: 0, data: [
     { id: 'viewport-rental', title: '房车租赁主合同', businessId: 'RV-ACCEPTANCE', version: 1, status: 'draft', archiveStatus: 'pending' }

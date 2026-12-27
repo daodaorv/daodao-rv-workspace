@@ -388,6 +388,7 @@ import { getStatusConfig, canPayOrder, canCancelOrder, isOrderInProgress, normal
 import { buildTransferProofRetryUrl, getTransferProofReviewSummary } from './payment-review';
 import { buildAftersaleSummaryCard, buildAftersaleTimelineCard, canStartGuaranteePayment, canStartIncidentPayment, getAdditionalChargeStatusText, getGuaranteeStatusText, getGuaranteeTypeText, getIncidentPaymentStatusText } from './aftersale-summary';
 import { getRentalFeeGroup, rentalFeeGroupsForDisplay } from './rental-fee-display';
+import { isCustomerContract } from '@/utils/customer-contract';
 import { describeElectronicContract } from './electronic-contract-display';
 import { getNativePaymentProvider, getPaymentAuthCode } from '@/utils/native-payment';
 import { getCampsiteOrderCacheKey } from '@/utils/campsite';
@@ -414,7 +415,7 @@ const vehiclePlaceholder = '/static/default-vehicle.png';
 const guarantees = ref<OrderGuarantee[] | null>(null);
 const electronicContracts = ref<OrderElectronicContract[] | null>(null);
 const contractLoadFailed = ref(false);
-const contractCards = computed(() => (electronicContracts.value ?? []).map(contract => ({ ...contract, display: describeElectronicContract(contract) })));
+const contractCards = computed(() => (electronicContracts.value ?? []).filter(isCustomerContract).map(contract => ({ ...contract, display: describeElectronicContract(contract) })));
 const guaranteePaymentBusy = ref(false);
 let guaranteeRefreshVersion = 0;
 const guaranteeProvider = getNativePaymentProvider();
@@ -669,7 +670,7 @@ const refreshGuarantees = async (orderId: string) => {
 };
 
 const openContractList = () => uni.navigateTo({ url: '/pages/contracts/index' });
-const openContract = (contract: OrderElectronicContract) => uni.navigateTo({ url: `/pages/contracts/sign?id=${encodeURIComponent(contract.id)}` });
+const openContract = (contract: OrderElectronicContract) => isCustomerContract(contract) && uni.navigateTo({ url: `/pages/contracts/sign?id=${encodeURIComponent(contract.id)}` });
 
 const confirmGuaranteePayment = async (orderId: string, paymentNo: string) => {
 	const { status } = await getOrderGuaranteePaymentStatus(orderId, paymentNo)

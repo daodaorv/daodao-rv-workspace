@@ -717,19 +717,20 @@ describe('admin users contract', () => {
         sourceId: walletAccountId, originalAmount: 500000, remainingAmount: 500000,
         refundableAmount: 0, withdrawableAmount: 500000, status: 'active'
       } })
-      const createResponse = await app.inject({
+      const createFreeze = (amount: number) => app.inject({
         method: 'POST',
         url: `/api/admin/v1/users/${encodeURIComponent(walletAccountId)}/wallet-freezes`,
         headers: {
           authorization: `Bearer ${adminToken}`
         },
         payload: {
-          amount: 120,
+          amount,
           freezeType: 'risk_review',
           reason: 'deposit dispute hold'
         }
       })
 
+      const createResponse = await createFreeze(120)
       expect(createResponse.statusCode).toBe(200)
       const createdFreeze = createResponse.json().data
       expect(createdFreeze).toMatchObject({
@@ -818,7 +819,7 @@ describe('admin users contract', () => {
       expect(createDeductFreezeResponse.statusCode).toBe(200)
       const deductFreeze = createDeductFreezeResponse.json().data
 
-      const deductResponse = await app.inject({
+      const deduct = () => app.inject({
         method: 'POST',
         url: `/api/admin/v1/users/${encodeURIComponent(walletAccountId)}/wallet-freezes/${encodeURIComponent(deductFreeze.id)}/deduct`,
         headers: {
@@ -829,6 +830,28 @@ describe('admin users contract', () => {
         }
       })
 
+      const reserve = await prisma.walletFreezeLedger.create({ data: {
+        accountId: walletAccountId, freezeNo: crypto.randomUUID(), freezeType: 'manual',
+        amount: 492001, remainingAmount: 492001, reason: '模拟其余冻结超过余额'
+      } })
+      const where = { accountId: walletAccountId }
+      expect((await deduct()).statusCode).toBe(409)
+      expect(await prisma.walletFreezeLedger.findUniqueOrThrow({ where: { id: deductFreeze.id } })).toMatchObject({ status: 'active', remainingAmount: 8000, deductedAmount: 0 })
+      expect(await prisma.walletFundingMovement.count({ where })).toBe(0)
+      expect(await prisma.walletTransaction.count({ where })).toBe(0)
+      expect((await prisma.account.findUniqueOrThrow({ where: { id: walletAccountId } })).balance).toBe(500000)
+      await prisma.walletFreezeLedger.update({ where: { id: reserve.id }, data: { amount: 492000, remainingAmount: 492000 } })
+      const attempts = await Promise.all([deduct(), deduct()])
+      expect(attempts.map(response => response.statusCode).sort()).toEqual([200, 409])
+      const deductResponse = attempts.find(response => response.statusCode === 200)!
+      expect(await prisma.walletFundingLot.findFirstOrThrow({ where })).toMatchObject({ remainingAmount: 492000, consumedAmount: 8000 })
+      expect(await prisma.walletFundingMovement.count({ where })).toBe(1)
+      expect(await prisma.walletTransaction.count({ where })).toBe(1)
+      const active = await prisma.walletFreezeLedger.aggregate({ where: { ...where, status: 'active' }, _sum: { remainingAmount: true } })
+      expect(active._sum.remainingAmount).toBe(492000)
+      await prisma.walletFreezeLedger.update({ where: { id: reserve.id }, data: { status: 'released', remainingAmount: 0, releasedAmount: 492000 } })
+      const holds = await Promise.all([createFreeze(3000), createFreeze(3000)])
+      expect(holds.map(response => response.statusCode).sort()).toEqual([200, 409])
       expect(deductResponse.statusCode).toBe(200)
       expect(deductResponse.json()).toMatchObject({
         code: 0,
