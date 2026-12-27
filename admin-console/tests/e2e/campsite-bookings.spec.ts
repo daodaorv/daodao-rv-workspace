@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { expect, test, type Page } from '@playwright/test'
 import { fundWalletFixture } from './rental-fixture'
 
@@ -5,7 +6,6 @@ const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0
 const ADMIN_PHONE = '13900000000'
 const CUSTOMER_PHONE = '13800000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
-const AUTH_STORAGE_KEY = 'daodao-admin-auth'
 const CAMPSITE_CONTACT_PREFIX = 'pw-camp'
 
 interface LoginPayload {
@@ -249,19 +249,7 @@ test('campsite bookings page keeps paid booking visible after reload', async ({ 
   )
   const payment = await payCampsiteBooking(customerSession.token, booking.orderNo, booking.totalPrice)
 
-  await page.addInitScript(
-    ({ session, storageKey }) => {
-      localStorage.setItem(storageKey, JSON.stringify(session))
-    },
-    {
-      storageKey: AUTH_STORAGE_KEY,
-      session: {
-        token: adminSession.token,
-        refreshToken: adminSession.refreshToken,
-        profile: adminSession.user
-      }
-    }
-  )
+  await mockSessionRestore(page, adminSession.token)
 
   try {
     await page.goto('/campsite/bookings')
@@ -310,19 +298,7 @@ test('campsite bookings page keeps cancelled booking visible after reload', asyn
   )
   const cancelled = await cancelCampsiteBooking(customerSession.token, booking.orderNo)
 
-  await page.addInitScript(
-    ({ session, storageKey }) => {
-      localStorage.setItem(storageKey, JSON.stringify(session))
-    },
-    {
-      storageKey: AUTH_STORAGE_KEY,
-      session: {
-        token: adminSession.token,
-        refreshToken: adminSession.refreshToken,
-        profile: adminSession.user
-      }
-    }
-  )
+  await mockSessionRestore(page, adminSession.token)
 
   try {
     await page.goto('/campsite/bookings')

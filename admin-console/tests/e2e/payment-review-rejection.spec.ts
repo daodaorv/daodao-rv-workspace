@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { prepareRentalFixture } from './rental-fixture'
 import { expect, test } from '@playwright/test'
 
@@ -5,7 +6,6 @@ const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0
 const ADMIN_PHONE = '13900000000'
 const CUSTOMER_PHONE = '13800000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
-const AUTH_STORAGE_KEY = 'daodao-admin-auth'
 const TEST_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 
 interface LoginPayload {
@@ -198,19 +198,7 @@ test('rejection keeps the order pending and records the review remark', async ({
   const customerSession = await login(CUSTOMER_PHONE)
   const order = await createTransferProofOrder(customerSession.token)
 
-  await page.addInitScript(
-    ({ session, storageKey }) => {
-      localStorage.setItem(storageKey, JSON.stringify(session))
-    },
-    {
-      storageKey: AUTH_STORAGE_KEY,
-      session: {
-        token: adminSession.token,
-        refreshToken: adminSession.refreshToken,
-        profile: adminSession.user
-      }
-    }
-  )
+  await mockSessionRestore(page, adminSession.token)
 
   try {
     await page.goto('/orders')

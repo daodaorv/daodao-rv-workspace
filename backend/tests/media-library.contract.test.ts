@@ -1,3 +1,4 @@
+import { openSystemConfig } from '../src/services/system-settings-service.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { vi } from 'vitest'
 import { Prisma } from '@prisma/client'
@@ -249,7 +250,9 @@ describe('media library API contract', () => {
       expect((await app.inject(change)).statusCode).toBe(409)
       const second = await app.inject({ ...change, payload: { ...change.payload, config: response.json().data.config, updatedAt: response.json().data.updatedAt } })
       expect(second.statusCode).toBe(200)
-      expect((await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'oss' } })).value).toMatchObject({ accessKeySecret: config.accessKeySecret })
+      const storedOss = (await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'oss' } })).value
+      expect(storedOss).not.toMatchObject({ accessKeySecret: config.accessKeySecret })
+      expect(openSystemConfig('oss', storedOss)).toMatchObject({ accessKeySecret: config.accessKeySecret })
       await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
       expect((await app.inject({ url: path, headers })).statusCode).toBe(403)
     } finally {

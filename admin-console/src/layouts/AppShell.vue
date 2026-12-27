@@ -128,7 +128,7 @@ async function changeStore(event: Event) {
     try {
       await authStore.refreshProfile()
     } catch (error) {
-      authStore.logout()
+      await authStore.logout()
       await router.replace({ name: 'login' })
       throw error
     }
@@ -305,8 +305,13 @@ function navigationSection(groupKey: string) {
   return navigationSectionMap[groupKey] ?? '其他'
 }
 
-function handleLogout() {
-  authStore.logout()
+async function handleLogout() {
+  try {
+    await authStore.logout()
+  } catch {
+    window.alert('退出登录失败，请检查网络后重试')
+    return
+  }
   router.push('/login')
 }
 </script>

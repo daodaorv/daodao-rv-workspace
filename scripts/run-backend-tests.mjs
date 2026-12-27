@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, mkdirSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import dotenv from '../backend/node_modules/dotenv/lib/main.js'
@@ -77,6 +77,7 @@ export function buildTemporaryBackendTestEnvironment(env = process.env, runId, d
       DATABASE_URL: databaseUrl,
       TEST_DATABASE_URL: databaseUrl,
       JWT_SECRET: randomUUID(),
+      SYSTEM_CONFIG_KEY: randomBytes(32).toString('base64'),
       ALLOW_TEST_DATA_MUTATION: 'true',
       ISOLATED_TEST_TOKEN: `isolated-${randomUUID()}`
     }

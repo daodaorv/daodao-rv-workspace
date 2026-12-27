@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { prisma } from '../lib/prisma.js'
-import { createWechatMerchantTransfer, queryWechatMerchantTransfer } from './online-payment-gateway.js'
+import { createWechatMerchantTransfer, prepareWechatMerchantTransfer, queryWechatMerchantTransfer } from './online-payment-gateway.js'
 import { paymentError, wechatConfig } from './online-payment-gateway.js'
 import { createWalletTransaction } from './wallet-service.js'
 import { creditWalletFunding, FUNDING_TYPES } from './wallet-funding-service.js'
@@ -9,27 +9,40 @@ const terminal = new Set(['SUCCESS', 'CLOSED', 'FAILED'])
 const channelStates = new Set(['ACCEPTED', 'PROCESSING', 'WAIT_USER_CONFIRM', 'TRANSFERING', 'SUCCESS', 'CANCELING', 'CANCELLED', 'CLOSED', 'FAIL', 'FAILED', 'ABNORMAL'])
 const transferNo = () => `WT${randomBytes(15).toString('hex')}`
 
-export async function submitWalletWechatTransfer(input: { withdrawalId: string }) {
-  const config = await wechatConfig()
-  const transfer = await prisma.$transaction(async tx => {
+export async function submitWalletWechatTransfer(input: { withdrawalId: string; actorId: string }) {
+  const { transfer, prepared } = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM WalletWithdrawal WHERE id = ${input.withdrawalId} FOR UPDATE`
     const withdrawal = await tx.walletWithdrawal.findUnique({ where: { id: input.withdrawalId } })
     if (!withdrawal || withdrawal.status !== 'approved') throw paymentError('提现尚未审核通过或已处理', 409)
     if (withdrawal.accountType !== 'wechat') throw paymentError('当前提现账户不是微信账户', 409)
+    if (!withdrawal.reviewedById || withdrawal.reviewedById === input.actorId) throw paymentError('审核与出金必须由不同人员操作', 403)
     const existing = await tx.walletTransfer.findUnique({ where: { withdrawalId: withdrawal.id } })
-    if (existing) return existing
+    if (existing) throw paymentError('提现已提交，请查询转账结果', 409)
+    const config = await wechatConfig(tx)
+    const prepared = prepareWechatMerchantTransfer(config)
     const identity = await tx.customerIdentity.findFirst({
       where: { accountId: withdrawal.accountId, channel: 'wechat', metadata: { path: "$.appId", equals: config.appId } },
       orderBy: { updatedAt: 'desc' }
     })
     if (!identity?.externalId) throw paymentError('未绑定当前支付小程序的微信身份，请重新授权后申请提现', 409)
-    return tx.walletTransfer.create({ data: { transferNo: transferNo(), withdrawalId: withdrawal.id, accountId: withdrawal.accountId, openId: identity.externalId, amount: withdrawal.amount, status: 'SUBMITTING' } })
+    const created = await tx.walletTransfer.create({ data: { transferNo: transferNo(), withdrawalId: withdrawal.id, accountId: withdrawal.accountId, openId: identity.externalId, amount: withdrawal.amount, status: 'SUBMITTING' } })
+    await tx.adminAuditLog.create({ data: {
+      module: 'wallet', action: 'wallet.withdrawal.transfer', actorId: input.actorId,
+      targetType: 'wallet_withdrawal', targetId: withdrawal.id,
+      metadata: { transferNo: created.transferNo, reviewerId: withdrawal.reviewedById, amountCents: withdrawal.amount }
+    } })
+    return { transfer: created, prepared }
   })
-  if (terminal.has(transfer.status)) return transfer
   try {
-    const result = await createWechatMerchantTransfer({ transferNo: transfer.transferNo, openId: transfer.openId, amount: transfer.amount, remark: '钱包提现' })
-    return prisma.walletTransfer.update({ where: { id: transfer.id }, data: { status: result.state, channelBillNo: result.channelBillNo, packageInfo: result.packageInfo } })
+    const result = await createWechatMerchantTransfer(prepared, { transferNo: transfer.transferNo, openId: transfer.openId, amount: transfer.amount, remark: '钱包提现' })
+    if (!channelStates.has(result.state)) throw paymentError('微信转账返回未知状态，需核查渠道结果', 502)
+    if (terminal.has(result.state) || ['FAIL', 'CANCELLED'].includes(result.state)) {
+      return settleWalletWechatTransfer({ transferNo: transfer.transferNo, state: result.state, channelBillNo: result.channelBillNo })
+    }
+    await prisma.walletTransfer.updateMany({ where: { id: transfer.id, status: 'SUBMITTING' }, data: { status: result.state, channelBillNo: result.channelBillNo, packageInfo: result.packageInfo } })
+    return prisma.walletTransfer.findUniqueOrThrow({ where: { id: transfer.id } })
   } catch (error) {
-    await prisma.walletTransfer.update({ where: { id: transfer.id }, data: { status: 'PROCESSING', failureMessage: '渠道受理结果待查询' } })
+    await prisma.walletTransfer.updateMany({ where: { id: transfer.id, status: 'SUBMITTING' }, data: { status: 'PROCESSING', failureMessage: '渠道受理结果待查询' } })
     throw error
   }
 }

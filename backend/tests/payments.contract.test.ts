@@ -1,3 +1,4 @@
+import { sealSystemConfig } from '../src/services/system-settings-service.js'
 import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
@@ -248,7 +249,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  await prisma.systemConfig.upsert({ where: { category: 'payment' }, create: { category: 'payment', value: { enabled: true, bankAccountName: '测试收款户名', bankAccountNo: 'TEST-ACCOUNT', bankName: '测试银行' } }, update: { value: { enabled: true, bankAccountName: '测试收款户名', bankAccountNo: 'TEST-ACCOUNT', bankName: '测试银行' } } })
+  await prisma.systemConfig.upsert({ where: { category: 'payment' }, create: { category: 'payment', value: sealSystemConfig('payment', { enabled: true, bankAccountName: '测试收款户名', bankAccountNo: 'TEST-ACCOUNT', bankName: '测试银行' }) }, update: { value: sealSystemConfig('payment', { enabled: true, bankAccountName: '测试收款户名', bankAccountNo: 'TEST-ACCOUNT', bankName: '测试银行' }) } })
   await cleanupOrdersForAccount(customerAccountId)
   await cleanupWalletArtifacts(customerAccountId)
   await resetWalletBalance(customerAccountId)

@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -20,7 +21,7 @@ describe('admin membership api', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
-    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'token-membership' }))
+    setAccessToken('token-membership')
   })
 
   it('requests membership packages, benefits and updates with sanitized payloads', async () => {

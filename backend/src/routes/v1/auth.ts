@@ -1,8 +1,8 @@
 import { hasMainlandMobile, mainlandMobilePattern } from '../../lib/business-phone.js'
 import { customAlphabet } from 'nanoid'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { z } from 'zod'
-import { hashPassword, verifyPassword } from '../../lib/auth.js'
+import { hashPassword, hashRefreshToken, verifyPassword } from '../../lib/auth.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 import { success } from '../../lib/response.js'
 import {
@@ -180,7 +180,27 @@ async function updateBoundPhone(app: FastifyInstance, accountId: string, phone: 
   }
 }
 
-export async function registerAuthRoutes(app: FastifyInstance, options: { refreshTokenTtlDays: number; jwtSecret: string }) {
+export async function registerAuthRoutes(app: FastifyInstance, options: { refreshTokenTtlDays: number; jwtSecret: string; pcOrigins: string[]; secure: boolean }) {
+  function pcRequest(request: FastifyRequest) {
+    if (request.headers['x-pc-session'] !== '1') return false
+    if (!options.pcOrigins.includes(request.headers.origin ?? '')) throw createBusinessHttpError(403, '管理端请求来源不受信任')
+    return true
+  }
+  function readCookie(request: FastifyRequest) {
+    return request.headers.cookie?.split(';').map(item => item.trim()).find(item => item.startsWith('pc_refresh='))?.slice('pc_refresh='.length)
+  }
+  function setCookie(reply: FastifyReply, token: string) {
+    const age = token ? options.refreshTokenTtlDays * 86400 : 0
+    reply.header('Cache-Control', 'no-store')
+    reply.header('Set-Cookie', 'pc_refresh=' + token + '; Path=/api/v1/auth; HttpOnly; SameSite=Strict; Max-Age=' + age + (options.secure ? '; Secure' : ''))
+  }
+  app.post('/v1/auth/pc-logout', async (request, reply) => {
+    if (!pcRequest(request)) throw createBusinessHttpError(403, '请从管理端退出登录')
+    const token = readCookie(request)
+    if (token) await app.prisma.session.updateMany({ where: { refreshTokenHash: hashRefreshToken(token), revokedAt: null }, data: { revokedAt: new Date() } })
+    setCookie(reply, '')
+    return success({ success: true })
+  })
   const { issue, consumeVerificationCode } = smsChallenges(app.prisma, options.jwtSecret)
   app.get('/v1/auth/workspace', { preHandler: [app.authenticate] }, async (request, reply) => {
     const { sub, sessionId, userType } = request.user
@@ -264,6 +284,7 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
   })
 
   app.post('/v1/auth/login', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const pc = pcRequest(request)
     const parsed = loginSchema.safeParse(request.body)
     if (!parsed.success) {
       return reply.status(400).send({ code: 400, message: '请填写有效的手机号和密码', data: null })
@@ -278,7 +299,11 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
       return reply.status(403).send({ code: 403, message: '账号尚未通过审核或已停用', data: null })
     }
 
-    return issueSession(app, account, options.refreshTokenTtlDays)
+    const result = await issueSession(app, account, options.refreshTokenTtlDays)
+    if (!pc) return result
+    const { refreshToken, ...data } = result.data
+    setCookie(reply, refreshToken)
+    return success(data)
   })
 
   app.post('/v1/auth/login-with-code', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
@@ -437,14 +462,19 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
   })
 
   app.post('/v1/auth/refresh-token', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
-    const body = refreshTokenSchema.parse(request.body)
-    const session = await rotateSession(app, body.refreshToken, options.refreshTokenTtlDays)
+    const pc = pcRequest(request)
+    const token = pc ? readCookie(request) : refreshTokenSchema.parse(request.body).refreshToken
+    if (pc && !token && request.headers['x-pc-restore'] === '1') return success(null)
+    const expected = request.headers['x-pc-account']
+    const session = token && await rotateSession(app, token, options.refreshTokenTtlDays, pc && typeof expected === 'string' ? expected : undefined)
 
     if (!session) {
       return reply.status(401).send({ code: 401, message: '会话已失效，请重新登录', data: null })
     }
 
-    return success(session)
+    if (!pc) return success(session)
+    setCookie(reply, session.refreshToken)
+    return success({ token: session.token })
   })
 
   app.post('/v1/auth/bind-phone', { preHandler: [app.authenticate] }, async (request, reply) => {

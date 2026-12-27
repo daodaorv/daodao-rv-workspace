@@ -135,6 +135,7 @@ import { safeLoggerOptions } from './lib/safe-logger.js'
 
 export async function buildApp(config: AppConfig, options: { consentDraftDatabase?: string } = {}) {
   const allowedOrigins = validateSecurityConfig(config.nodeEnv, config.jwtSecret, config.corsAllowedOrigins.join(','))
+  const pcOrigins = allowedOrigins.length ? allowedOrigins : ['http://127.0.0.1:5183', 'http://localhost:5183']
   const app = Fastify({
     trustProxy: buildProxyTrust(process.env.TRUST_PROXY_CIDRS),
     logger: {
@@ -144,9 +145,7 @@ export async function buildApp(config: AppConfig, options: { consentDraftDatabas
   })
 
   await app.register(cors, {
-    origin: allowedOrigins.length > 0
-      ? allowedOrigins
-      : config.nodeEnv !== 'production',
+    origin: pcOrigins,
     credentials: true,
     exposedHeaders: ['X-Request-Id'],
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
@@ -224,7 +223,7 @@ export async function buildApp(config: AppConfig, options: { consentDraftDatabas
     await registerCooperationPartnerPortalLogin(instance)
     if (process.env.HANDOFF_SERVICES_ENABLED === 'true') await registerPartnerHandoffRoutes(instance)
     await registerCooperationPartnerServiceRoutes(instance)
-    await registerAuthRoutes(instance, { jwtSecret: config.jwtSecret, refreshTokenTtlDays: config.refreshTokenTtlDays })
+    await registerAuthRoutes(instance, { jwtSecret: config.jwtSecret, refreshTokenTtlDays: config.refreshTokenTtlDays, pcOrigins, secure: config.nodeEnv === 'production' })
     await registerPublishedAgreementRoutes(instance, enableConsents)
     registerAgreementConsents(instance, 'miniprogram', enableConsents)
     await registerElectronicContractUserRoutes(instance)

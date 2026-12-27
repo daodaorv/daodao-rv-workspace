@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 // @ts-ignore shared workspace test helper is authored in plain ESM .mjs
@@ -8,7 +9,6 @@ const ADMIN_PHONE = '13900000000'
 const CUSTOMER_PHONE = '13800000000'
 const MOBILE_ADMIN_PHONE = '13700000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
-const AUTH_STORAGE_KEY = 'daodao-admin-auth'
 const VALID_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
   'base64'
@@ -336,19 +336,7 @@ async function cleanupOwnerCarE2eArtifacts(adminToken: string, vehicleId?: strin
 }
 
 async function seedAdminSession(page: Page, adminSession: LoginPayload) {
-  await page.addInitScript(
-    ({ session, storageKey }) => {
-      localStorage.setItem(storageKey, JSON.stringify(session))
-    },
-    {
-      storageKey: AUTH_STORAGE_KEY,
-      session: {
-        token: adminSession.token,
-        refreshToken: adminSession.refreshToken,
-        profile: adminSession.user
-      }
-    }
-  )
+  await mockSessionRestore(page, adminSession.token)
 }
 
 async function switchStatusFilter(page: Page, label: string) {

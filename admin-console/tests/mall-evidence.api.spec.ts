@@ -1,8 +1,9 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const fetchMock=vi.fn<typeof fetch>()
 vi.stubGlobal('fetch',fetchMock)
 describe('商城受控凭证上传',()=>{
- beforeEach(()=>{fetchMock.mockReset();localStorage.clear();localStorage.setItem('daodao-admin-auth',JSON.stringify({token:'mall-token'}));fetchMock.mockResolvedValue({ok:true,status:200,json:async()=>({code:0,data:{assetId:'asset-1',mimeType:'image/png'}})} as Response)})
+ beforeEach(()=>{fetchMock.mockReset();localStorage.clear();setAccessToken('mall-token');fetchMock.mockResolvedValue({ok:true,status:200,json:async()=>({code:0,data:{assetId:'asset-1',mimeType:'image/png'}})} as Response)})
  it.each(['authorization','payment'] as const)('上传%s凭证发送文件且不把其设为JSON',async kind=>{
   const {uploadConsignmentEvidence}=await import('@/api/sales-orders')
   const file=new File(['proof'],'凭证.png',{type:'image/png'})

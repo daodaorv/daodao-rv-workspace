@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { expect, test } from '@playwright/test'
 
 test('rental coupon drawers fit four viewport widths and cancel with keyboard', async ({ page, request }) => {
@@ -7,9 +8,7 @@ test('rental coupon drawers fit four viewport widths and cancel with keyboard', 
   })
   expect(login.ok()).toBeTruthy()
   const { data } = await login.json()
-  await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), {
-    token: data.token, refreshToken: data.refreshToken, profile: data.user
-  })
+  await mockSessionRestore(page, data.token)
   let previewRequests = 0
   let writes = 0
   await page.route(/\/admin\/v1\/coupons(?:[/?]|$)/, async route => {

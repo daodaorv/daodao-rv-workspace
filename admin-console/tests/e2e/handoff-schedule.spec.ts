@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { createHandoffProject } from './handoff-fixture'
 import { expect } from '@playwright/test'
 import { test } from './admin-session'
@@ -11,7 +12,7 @@ test('handoff schedule moves inventory only after a successful edit', async ({pa
   function create(slot:string,no:string){return request.post(base+'/orders',{headers,data:{requestKey:crypto.randomUUID(),externalOrderNo:no,vehiclePlate:plate,payer:{type:'temporary',name:'测试',contact:'验收'},inventoryStartAt:slot+'T01:00:00Z',plannedReturnAt:slot+'T10:00:00Z',lines:[{code,version:1,storeId:'store_hz_001'}]}})}
   const old='2094-07-10', next='2094-07-15', initial=await create(old,code)
   expect(initial.ok(),await initial.text()).toBeTruthy()
-  await page.addInitScript(s=>localStorage.setItem('daodao-admin-auth',JSON.stringify(s)),{token:session.token,refreshToken:session.refreshToken,profile:session.user})
+  await mockSessionRestore(page, session.token)
   await page.goto('/value-fees/handoff-services'); await page.getByRole('tab',{name:'服务单'}).click()
   await page.getByRole('row').filter({hasText:code}).getByRole('button',{name:'改期／换车'}).click()
   const dialog=page.getByRole('dialog')
@@ -38,7 +39,7 @@ test('handoff standalone inspection keeps pickup empty through creation and resc
   const api=process.env.ADMIN_CONSOLE_E2E_API_BASE_URL, stamp=String(Date.now()), code='inspect_'+stamp, name='专项'+stamp
   const headers={authorization:'Bearer '+session.token}, base=api+'/admin/v1/handoff-services'
   await createHandoffProject(code, name, 'before_pickup_48h')
-  await page.addInitScript(s=>localStorage.setItem('daodao-admin-auth',JSON.stringify(s)),{token:session.token,refreshToken:session.refreshToken,profile:session.user})
+  await mockSessionRestore(page, session.token)
   await page.goto('/value-fees/handoff-services'); await page.getByRole('tab',{name:'服务单',exact:true}).click()
   await page.getByRole('button',{name:'新建外部服务单'}).click()
   const dialog=page.getByRole('dialog'), no='独立-'+stamp

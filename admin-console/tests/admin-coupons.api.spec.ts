@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -16,7 +17,7 @@ describe('admin coupons api', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
-    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'token-coupons' }))
+    setAccessToken('token-coupons')
   })
 
   it('requests admin coupons with sanitized query params', async () => {

@@ -470,7 +470,7 @@ export async function approveWalletWithdrawal(
   const reviewedAt = new Date()
 
   const updatedWithdrawal = await tx.walletWithdrawal.update({
-    where: { id: input.withdrawalId },
+    where: { id: input.withdrawalId, status: 'pending' },
     data: {
       status: 'approved',
       reviewRemark: input.reviewRemark ?? null,
@@ -530,7 +530,7 @@ export async function rejectWalletWithdrawal(
   const balanceAfter = (await tx.account.findUniqueOrThrow({ where: { id: withdrawal.accountId }, select: { balance: true } })).balance
 
   const updatedWithdrawal = await tx.walletWithdrawal.update({
-    where: { id: input.withdrawalId },
+    where: { id: input.withdrawalId, status: 'pending' },
     data: {
       status: 'rejected',
       reviewRemark: input.reviewRemark ?? null,

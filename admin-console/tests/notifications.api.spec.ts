@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -20,7 +21,7 @@ describe('admin notifications api', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
-    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'token-notifications' }))
+    setAccessToken('token-notifications')
   })
 
   it('requests templates, messages, and manual sends with sanitized payloads', async () => {

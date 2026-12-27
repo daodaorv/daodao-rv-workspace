@@ -95,10 +95,10 @@ export async function createPartnerPortalSession(tx: Prisma.TransactionClient, a
   return session.id
 }
 
-export async function rotateSession(app: FastifyInstance, refreshToken: string, refreshTokenTtlDays: number) {
+export async function rotateSession(app: FastifyInstance, refreshToken: string, refreshTokenTtlDays: number, expectedAccountId?: string) {
   const refreshTokenHash = hashRefreshToken(refreshToken)
   const match = await app.prisma.session.findUnique({ where: { refreshTokenHash }, select: { id: true, accountId: true } })
-  if (!match) return null
+  if (!match || (expectedAccountId && match.accountId !== expectedAccountId)) return null
 
   return app.prisma.$transaction(async tx => {
     // Read the current account under the same lock used by suspension and login.

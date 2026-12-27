@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { expect, test } from '@playwright/test'
 
 test('rental finance guarantee refund review fits four viewport widths and cancels by keyboard', async ({ page, request }) => {
@@ -7,9 +8,7 @@ test('rental finance guarantee refund review fits four viewport widths and cance
   })
   expect(login.ok()).toBeTruthy()
   const { data } = await login.json()
-  await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), {
-    token: data.token, refreshToken: data.refreshToken, profile: data.user
-  })
+  await mockSessionRestore(page, data.token)
   const fee = { id: 'store_service_fee', feeType: 'basic_service', name: '门店服务费', amountCents: 50000, excludeFromCommission: true }
   const payment = { id: 'viewport-payment', paymentNo: 'P-VIEWPORT', orderNo: 'O-VIEWPORT', paymentMethod: 'wechat', status: 'success', amount: 500, order: { commissionFeeSnapshot: [fee] } }
   const refundRecord = { id: 'viewport-refund-list', refundNo: 'R-LIST-VIEWPORT', paymentNo: payment.paymentNo, orderNo: payment.orderNo, provider: 'wechat', status: 'processing', amount: 50, reason: 'inventory_refusal', feeItems: [{ ...fee, amountCents: 5000 }] }

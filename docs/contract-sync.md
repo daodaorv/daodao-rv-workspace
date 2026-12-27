@@ -1,3 +1,11 @@
+## 2026-12-27 · 事项 186 S5 · PC 登录、配置存储与提现出金
+
+- PC 在同站点部署，前后端可使用不同端口。将前端完整来源加入 `CORS_ALLOWED_ORIGINS`，开发环境未配置时允许 http://127.0.0.1:5183 和 http://localhost:5183。浏览器和 API 应使用同一主机名，避免混用 localhost 与 127.0.0.1。生产使用 HTTPS。
+- PC 对 `POST /api/v1/auth/login`、`POST /api/v1/auth/refresh-token`、`POST /api/v1/auth/pc-logout` 使用 `credentials: include` 和 `X-PC-Session: 1`，后端校验 Origin。登录及刷新响应不含 refreshToken。刷新凭据随 pc_refresh Cookie 轮换，限定 /api/v1/auth、HttpOnly、SameSite=Strict，生产加 Secure。退出撤销 Cookie 对应会话并过期 Cookie。PC 清理旧存储，访问令牌与资料仅存在内存，旧用户需重新登录。
+- 启动恢复额外发送 `X-PC-Restore: 1`，无 Cookie 时返回成功且 data 为 null。已登录请求续期时用 `X-PC-Account` 绑定原账号，换号或已撤销时返回 401。移动端不传 PC 标记，保持原 JSON 登录、刷新和退出契约。
+- SystemConfig 使用独立的 `SYSTEM_CONFIG_KEY`，为 32 字节随机值的标准 Base64 编码。支付收款账号、微信、支付宝、电子合同、OSS 和车联网敏感字段以 AES-256-GCM 分字段保存，版本、类别及字段名参与认证。地图密钥仍属于 MapKey。管理端已有脱敏契约不变。读取拒绝旧明文、错误密钥及损坏密文。一次性转换函数 `migrateSystemConfig` 在事务中校验并转换，重复运行跳过已加密字段，启动时不执行。非隔离环境需另行授权并在切换前完成备份、密钥托管和转换。
+- 提现沿用 `wallet.withdrawals.review` 权限。已通过的微信提现单必须由另一名具备该权限的员工提交，无审核人或本人提交返回 403。重复提交返回 409，渠道结果不确定时按原转账号查询。转账占位和 `wallet.withdrawal.transfer` 审计同事务提交，记录审核人、出金人、金额（分）及转账号。
+
 ## 2026-12-26 · v2026.12.26-security.1 · 富文本、企业履约与账户操作安全校验
 
 - 富文本 v1 的段落、标题、列表和引用节点只保留基本排版、受限样式和 HTTP、HTTPS 或安全相对链接。媒体继续使用资产节点。费用说明仍拒绝内嵌媒体。已有记录不批量重写。段落内嵌图片和视频会被清除，不自动转成媒体节点。独立媒体节点可直接展示，但在 PC 重新编辑并保存时，段落包裹的媒体可能丢失。

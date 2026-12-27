@@ -1,3 +1,4 @@
+import { sealSystemConfig } from '../src/services/system-settings-service.js'
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildTestApp } from './helpers/test-app.js'
@@ -9,8 +10,8 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 async function setWechatLoginConfig() {
   const previous = await prisma.systemConfig.findUnique({ where: { category: 'wechat' } })
   await prisma.systemConfig.upsert({ where: { category: 'wechat' },
-    create: { category: 'wechat', value: { appId: 'wx-contract-login', appSecret: 'contract-only-secret' } },
-    update: { value: { appId: 'wx-contract-login', appSecret: 'contract-only-secret' } } })
+    create: { category: 'wechat', value: sealSystemConfig('wechat', { appId: 'wx-contract-login', appSecret: 'contract-only-secret' }) },
+    update: { value: sealSystemConfig('wechat', { appId: 'wx-contract-login', appSecret: 'contract-only-secret' }) } })
   return async () => {
     if (previous) await prisma.systemConfig.update({ where: { category: 'wechat' }, data: { value: previous.value as Prisma.InputJsonValue, updatedById: previous.updatedById } })
     else await prisma.systemConfig.delete({ where: { category: 'wechat' } })
