@@ -518,7 +518,8 @@ const handleSkip = async () => {
 			box-shadow: none;
 		}
 	}
-	.save-btn:not([disabled]):is(:hover, :active) {
+	.save-btn:not([disabled]):hover,
+	.save-btn:not([disabled]):active {
 	  color: var(--dd-action-primary-interactive-text);
 	  background: var(--dd-orange-700);
 	}

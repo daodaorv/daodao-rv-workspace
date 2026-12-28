@@ -1,11 +1,11 @@
 <template>
-  <view class="pay-page">
-    <view class="pay-nav" :style="{ paddingTop: statusBarHeight + 'px' }">
+  <view class="pay-page" :style="navigationStyle">
+    <view class="pay-nav" :class="{ 'native-actions': nativeNavigation }">
       <button class="pay-exit" aria-label="返回我的订单" @tap="exitPayment">
         <u-icon name="arrow-left" size="20" color="var(--dd-ink)" />
         <text>退出</text>
       </button>
-      <text class="pay-nav-title">收银台</text>
+      <text v-if="!nativeNavigation" class="pay-nav-title">收银台</text>
     </view>
     <view class="hero-card">
       <text class="hero-label">支付剩余时间</text>
@@ -151,8 +151,11 @@
 </template>
 
 <script setup lang="ts">
+import { useNavigationBar } from '@/utils/use-navigation-bar'
 import { computed, onUnmounted, ref } from 'vue'
 import PaymentPasswordPrompt from '../../components/PaymentPasswordPrompt.vue'
+const { style: navigationStyle, native: nativeNavigation } = useNavigationBar()
+
 const paymentPasswordPrompt = ref<InstanceType<typeof PaymentPasswordPrompt> | null>(null)
 import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app'
 import { getNativePaymentProvider, getPaymentAuthCode } from '@/utils/native-payment'
@@ -199,7 +202,6 @@ const userBalance = ref(0)
 const pageReady = ref(false)
 const redirectUrl = ref('/pages/order/pay')
 const submitting = ref(false)
-const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
 let pageDisposed = false
 let completionNavigationPending = false
 
@@ -781,12 +783,14 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  min-height: 44px;
-  box-sizing: content-box;
+  min-height: var(--navigation-row);
+  padding: var(--navigation-top) max(16rpx, var(--navigation-right)) 0 max(16rpx, var(--navigation-left));
   margin: -24rpx -24rpx 24rpx;
   background: $dd-surface;
   color: $dd-ink;
 }
+
+.native-actions { display: flex; }
 
 .pay-exit {
   color: $dd-teal-700;
@@ -985,7 +989,8 @@ onUnmounted(() => {
   font-weight: 600;
   border: none;
 }
-.pay-btn:not([disabled]):is(:hover, :active) {
+.pay-btn:not([disabled]):hover,
+.pay-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

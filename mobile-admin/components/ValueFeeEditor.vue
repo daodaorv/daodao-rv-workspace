@@ -125,7 +125,8 @@ switch { margin-left: 18rpx; }
   color: var(--dd-action-primary-text);
   font-size: var(--dd-mobile-button);
 }
-.fee-action--primary:not([disabled]):is(:hover, :active),
+.fee-action--primary:not([disabled]):hover,
+.fee-action--primary:not([disabled]):active,
 .fee-action--primary.button-hover:not([disabled]) {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);

@@ -1,12 +1,12 @@
 ﻿<template>
-  <view class="index-page">
-    <view class="navbar" :style="{ paddingTop: `${statusBarHeight}px` }">
+  <view class="index-page" :style="navigationStyle">
+    <view class="navbar">
       <view class="navbar-content">
         <view class="navbar-brand">
           <image class="navbar-logo" src="/static/brand/ddrv-1c-horizontal-color.png" mode="aspectFit" aria-label="叨叨房车标识" />
           <image class="navbar-wordmark" src="/static/brand/wordmark-official-transparent.png" mode="aspectFit" aria-label="叨叨房车" />
         </view>
-        <view class="navbar-actions" :style="{ marginRight: `${menuSpace}px` }">
+        <view class="navbar-actions">
           <view class="navbar-bell-btn" aria-label="站内通知" @tap="openNotifications">
             <image class="navbar-bell-icon" src="/static/icons/bell.png" mode="aspectFit" />
             <view v-if="unreadCount > 0" class="navbar-bell-dot"></view>
@@ -62,7 +62,7 @@
             <text class="promo-desc">限时套餐和优惠券</text>
           </view>
           <view class="promo-icon-box">
-            <u-icon name="gift-fill" size="28" color="var(--dd-nav)"></u-icon>
+            <image class="vi-icon" src="/static/icons/coupon.png" mode="aspectFit" />
           </view>
         </view>
         <view class="promo-card" @tap="navigateTo('/pages/business/membership/index')">
@@ -71,7 +71,7 @@
             <text class="promo-desc">房车出行专属权益</text>
           </view>
           <view class="promo-icon-box">
-            <u-icon name="level" size="28" color="var(--dd-nav)"></u-icon>
+            <image class="vi-icon" src="/static/icons/crown.png" mode="aspectFit" />
           </view>
         </view>
       </view>
@@ -121,7 +121,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { useNavigationBar } from '@/utils/use-navigation-bar'
+import { ref } from 'vue'
 import { onHide, onShow, onUnload } from '@dcloudio/uni-app'
 import NoticeBanner from '@/components/base/NoticeBanner.vue'
 import BookingForm from '@/components/business/BookingForm.vue'
@@ -134,6 +135,8 @@ import { getCurrentUser, getToken, NOTIFICATIONS_URL, requireLogin } from '@/uti
 import { AUTH_SESSION_CLEARED_EVENT } from '@/utils/auth-session'
 import { logger } from '@/utils/logger'
 import { richContentPlainText } from '@/utils/rich-content'
+
+const { style: navigationStyle } = useNavigationBar(true)
 
 interface CommunityItem {
   id: string
@@ -179,8 +182,6 @@ const fallbackNotices: NoticeItem[] = [
   }
 ]
 
-const statusBarHeight = ref(0)
-const menuSpace = ref(0)
 const unreadCount = ref(0)
 let unreadRequestId = 0
 let unreadToken: string | null = null
@@ -365,16 +366,6 @@ async function refreshUnreadCount() {
   unreadCount.value = token === getToken() && userId === getCurrentUser()?.id ? count : 0
 }
 
-onMounted(() => {
-  const systemInfo = uni.getSystemInfoSync()
-  statusBarHeight.value = systemInfo.statusBarHeight || 0
-  // #ifdef MP-WEIXIN
-  const menu = uni.getMenuButtonBoundingClientRect()
-  if (menu.width && menu.right) {
-    menuSpace.value = menu.width + Math.max(0, systemInfo.windowWidth - menu.right)
-  }
-  // #endif
-})
 
 uni.$on(AUTH_SESSION_CLEARED_EVENT, clearUnreadCount)
 onHide(() => { communityRevision++ })
@@ -427,47 +418,50 @@ onShow(() => {
   width: 100%;
   z-index: 100;
   background-color: var(--dd-bg);
+  padding-top: var(--navigation-top);
 }
 
 .navbar-content {
-  height: 88rpx;
+  min-height: var(--navigation-row);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 32rpx;
+  padding-inline: max(16rpx, var(--navigation-left)) max(16rpx, var(--navigation-right));
 }
 
 .navbar-brand {
   display: flex;
   align-items: flex-end;
-  gap: 16rpx;
-  flex-shrink: 0;
+  gap: 8rpx;
+  flex: 1;
+  min-width: 0;
 }
 
 .navbar-logo {
   width: 165rpx;
   height: 56rpx;
   display: block;
-  flex-shrink: 0;
+  min-width: 0;
 }
 
 .navbar-wordmark {
   width: 156rpx;
   height: 40rpx;
   display: block;
-  flex-shrink: 0;
+  min-width: 0;
 }
 
 .navbar-actions {
   display: flex;
   align-items: center;
+  height: var(--navigation-row);
   flex-shrink: 0;
 }
 
 .navbar-bell-btn {
   position: relative;
-  width: 68rpx;
-  height: 68rpx;
+  width: max(88rpx, 44px);
+  height: max(88rpx, 44px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -664,4 +658,6 @@ onShow(() => {
   color: $uni-text-color-secondary;
   font-size: var(--dd-mini-body);
 }
+
+.vi-icon { width: 44rpx; height: 44rpx; flex-shrink: 0; }
 </style>

@@ -354,7 +354,8 @@ const handleClose = () => {
     background: #E07010;
   }
 }
-.invite-action--primary:not([disabled]):is(:hover, :active) {
+.invite-action--primary:not([disabled]):hover,
+.invite-action--primary:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

@@ -1621,7 +1621,8 @@ const submitBooking = async () => {
       color: $uni-text-color-placeholder;
     }
   }
-  .submit-btn:not([disabled]):is(:hover, :active) {
+  .submit-btn:not([disabled]):hover,
+  .submit-btn:not([disabled]):active {
     color: var(--dd-action-primary-interactive-text);
     background: var(--dd-orange-700);
   }

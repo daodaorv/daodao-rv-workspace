@@ -403,7 +403,8 @@ onLoad((options = {}) => {
     border: none;
   }
 }
-.book-btn:not([disabled]):is(:hover, :active) {
+.book-btn:not([disabled]):hover,
+.book-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

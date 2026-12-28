@@ -46,7 +46,7 @@
     <view class="quick-links">
       <view class="link-item" @tap="goToCoupons">
         <view class="link-icon coupons">
-          <u-icon name="gift-fill" size="24" color="var(--dd-teal-700)"></u-icon>
+          <image class="vi-icon" src="/static/icons/coupon.png" mode="aspectFit" />
         </view>
         <view class="link-info">
           <text class="link-title">我的优惠券</text>
@@ -621,7 +621,8 @@ onPullDownRefresh(() => {
         border-color: $dd-orange-600;
         background: $dd-orange-600;
         color: var(--dd-action-primary-text);
-		&:not([disabled]):is(:hover, :active) {
+		&:not([disabled]):hover,
+		&:not([disabled]):active {
 			color: var(--dd-action-primary-interactive-text);
 			background: var(--dd-orange-700);
 		}
@@ -924,7 +925,8 @@ onPullDownRefresh(() => {
     background: $dd-orange-600;
     color: var(--dd-action-primary-text);
   }
-  .confirm-btn:not([disabled]):is(:hover, :active) {
+  .confirm-btn:not([disabled]):hover,
+  .confirm-btn:not([disabled]):active {
     color: var(--dd-action-primary-interactive-text);
     background: var(--dd-orange-700);
   }
@@ -955,4 +957,6 @@ onPullDownRefresh(() => {
   border: 0;
 }
 
+
+.vi-icon { width: 44rpx; height: 44rpx; flex-shrink: 0; }
 </style>

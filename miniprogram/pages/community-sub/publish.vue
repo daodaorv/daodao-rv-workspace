@@ -1,16 +1,16 @@
 <template>
-  <view class="publish-page">
-    <view class="custom-navbar" :style="{ paddingTop: `${statusBarHeight}px` }">
+  <view class="publish-page" :style="navigationStyle">
+    <view class="custom-navbar" :class="{ 'native-actions': nativeNavigation }">
       <view class="navbar-content">
-        <view class="navbar-left" @click="handleCancel">
-          <u-icon name="close" size="24" color="#333333" />
+        <view class="navbar-left" aria-label="取消发布" @click="handleCancel">
+          <text v-if="nativeNavigation">取消</text>
+          <u-icon v-else name="close" size="24" color="#333333" />
         </view>
-        <view class="navbar-title">发布内容</view>
-        <view class="navbar-right"></view>
+        <view v-if="!nativeNavigation" class="navbar-title">发布内容</view>
       </view>
     </view>
 
-    <view v-if="pageReady" class="page-content" :style="{ paddingTop: `${statusBarHeight + 44}px` }">
+    <view v-if="pageReady" class="page-content">
       <view class="type-section">
         <view class="section-title">选择类型</view>
         <view class="type-list">
@@ -122,6 +122,7 @@
 </template>
 
 <script setup lang="ts">
+import { useNavigationBar } from '@/utils/use-navigation-bar'
 import { computed, ref } from 'vue'
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { bindCommunityWechat, createCommunityUploadSession, createPost, isCommunityBindingRequired, PostType, uploadImage, type CreatePostParams } from '@/api/community'
@@ -130,7 +131,8 @@ import { readCommunityViewerKey } from '@/utils/community-comment-likes'
 import { logger } from '@/utils/logger'
 import { richContentFromPlainText } from '@/utils/rich-content'
 
-const statusBarHeight = ref(0)
+const { style: navigationStyle, native: nativeNavigation } = useNavigationBar()
+
 const pageReady = ref(false)
 const isPublishing = ref(false)
 const tagInput = ref('')
@@ -431,7 +433,6 @@ async function handlePublish() {
 }
 
 onLoad((options) => {
-  statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 0
   routeParams = (options || {}) as Record<string, string | undefined>
   ensureAuth()
 })
@@ -453,7 +454,7 @@ onUnload(() => {
 }
 
 .custom-navbar {
-  position: fixed;
+  position: sticky;
   top: 0;
   left: 0;
   right: 0;
@@ -466,14 +467,19 @@ onUnload(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 88rpx;
-  padding: 0 $uni-spacing-lg;
+  min-height: var(--navigation-row);
+  padding: var(--navigation-top) max(16rpx, var(--navigation-right)) 0 max(16rpx, var(--navigation-left));
 }
 
-.navbar-left,
-.navbar-right {
-  width: 80rpx;
+.navbar-left {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
 }
+
+.native-actions .navbar-left { color: $dd-teal-700; }
 
 .navbar-title {
   flex: 1;
@@ -793,7 +799,8 @@ onUnload(() => {
   align-items: center;
   justify-content: center;
 }
-.publish-button:not([disabled]):is(:hover, :active) {
+.publish-button:not([disabled]):hover,
+.publish-button:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

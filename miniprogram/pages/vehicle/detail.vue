@@ -1,5 +1,5 @@
 <template>
-	<view class="vehicle-detail-page">
+	<view class="vehicle-detail-page" :style="navigationStyle">
 		<!-- 图片轮播 (沉浸式) -->
 		<swiper class="image-swiper" 
 			:indicator-dots="true" 
@@ -15,7 +15,7 @@
 		</swiper>
 
 		<!-- 返回按钮 (悬浮) -->
-		<view class="back-btn" :style="{ top: statusBarHeight + 8 + 'px' }" @tap="goBack">
+		<view class="back-btn" v-if="!nativeNavigation" aria-label="返回" @tap="goBack">
 			<u-icon name="arrow-left" size="20" color="#FFFFFF"></u-icon>
 		</view>
 
@@ -159,11 +159,11 @@
 		<view class="bottom-bar">
 			<view class="bottom-left">
 				<view class="action-item" @tap="handleShare">
-					<u-icon name="share-fill" size="22" color="#333"></u-icon>
+					<image class="vi-icon" src="/static/icons/share.png" mode="aspectFit" />
 					<text>分享</text>
 				</view>
 				<CustomerServiceEntry class="action-item" :vehicle-id="vehicle.id">
-					<u-icon name="kefu-ermai" size="22" color="#333"></u-icon>
+					<image class="vi-icon" src="/static/icons/customer-service.png" mode="aspectFit" />
 					<text>客服</text>
 				</CustomerServiceEntry>
 				<view class="action-item" @tap="changeFavorite">
@@ -192,6 +192,7 @@
 </template>
 
 <script setup lang="ts">
+import { useNavigationBar } from '@/utils/use-navigation-bar'
 import CustomerServiceEntry from '@/components/CustomerServiceEntry.vue'
 import { getVehicleTypeLabel } from '@/types/vehicle-types';
 import { formatVehicleSpecification } from '@/types/vehicle-spec';
@@ -210,7 +211,8 @@ import ShareSheet from '@/components/share/ShareSheet.vue';
 import PosterPreview from '@/components/share/PosterPreview.vue';
 import AnnouncementBar from '@/components/common/AnnouncementBar.vue';
 
-const statusBarHeight = ref(0);
+const { style: navigationStyle, native: nativeNavigation } = useNavigationBar()
+
 const pageLoadError = ref('');
 const storeDetailUrl = computed(() => vehicle.value.storeId
 	? `/pages/business/store/detail?id=${encodeURIComponent(vehicle.value.storeId)}`
@@ -460,8 +462,6 @@ const loadVehicleDetailFlow = async (options: Record<string, any>) => {
 };
 
 onLoad(async (options: any) => {
-	const sys = uni.getSystemInfoSync();
-	statusBarHeight.value = sys.statusBarHeight || 0;
 	const routeOptions = await resolveShareLanding(options, '/pages/vehicle/detail');
 	if (!routeOptions) return;
 	shareTicket.value = routeOptions.shareTicket || '';
@@ -585,6 +585,7 @@ const handleBook = () => {
 
 <style scoped lang="scss">
 .vehicle-detail-page {
+	position: relative;
 	min-height: 100vh;
 	background-color: $uni-bg-color;
 	display: flex;
@@ -608,12 +609,18 @@ const handleBook = () => {
 }
 
 .back-btn {
-	position: fixed;
-	left: $uni-spacing-lg;
+	position: absolute;
+	top: calc(var(--navigation-top) + var(--navigation-row) / 2);
+	left: max(16rpx, var(--navigation-left));
+	translate: 0 -50%;
+	/* #ifdef H5 */
+	top: calc(var(--navigation-top) + 8px);
+	translate: none;
+	/* #endif */
 	z-index: 100;
-	width: 72rpx;
-	height: 72rpx;
-	background-color: rgba(0, 0, 0, 0.35);
+	width: max(88rpx, 44px);
+	height: max(88rpx, 44px);
+	background-color: rgba(0, 0, 0, 0.65);
 	backdrop-filter: blur(8px);
 	border-radius: $uni-radius-circle;
 	display: flex;
@@ -1053,6 +1060,8 @@ const handleBook = () => {
 }
 
 .action-item {
+	min-width: 44px;
+	min-height: 44px;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -1090,10 +1099,13 @@ const handleBook = () => {
 		border: none;
 	}
 }
-.book-btn:not([disabled]):is(:hover, :active) {
+.book-btn:not([disabled]):hover,
+.book-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }
+
+.vi-icon { width: 44rpx; height: 44rpx; flex-shrink: 0; }
 </style>
 
 

@@ -12,11 +12,11 @@
 		<!-- 快捷入口 -->
 		<view class="quick-entry">
 			<view class="entry-item" @tap="goToNewUserZone">
-				<u-icon name="gift" size="24" color="var(--dd-danger)"></u-icon>
+				<image class="vi-icon" src="/static/icons/coupon.png" mode="aspectFit" />
 				<text class="entry-text">新人专区</text>
 			</view>
 			<view class="entry-item" @tap="goToMemberZone">
-				<u-icon name="level" size="24" color="var(--dd-warning)"></u-icon>
+				<image class="vi-icon" src="/static/icons/crown.png" mode="aspectFit" />
 				<text class="entry-text">会员专属</text>
 			</view>
 			<view class="entry-item" @tap="goToExpiringSoon">
@@ -648,7 +648,8 @@ onReachBottom(() => {
 		opacity: 0.8;
 	}
 }
-.coupon-action:not([disabled]):is(:hover, :active) {
+.coupon-action:not([disabled]):hover,
+.coupon-action:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }
@@ -839,10 +840,13 @@ onReachBottom(() => {
 		background-color: var(--dd-action-primary);
 		color: var(--dd-action-primary-text);
 		font-weight: 500;
-		&:not([disabled]):is(:hover, :active) {
+		&:not([disabled]):hover,
+		&:not([disabled]):active {
 			color: var(--dd-action-primary-interactive-text);
 			background: var(--dd-orange-700);
 		}
 	}
 }
+
+.vi-icon { width: 44rpx; height: 44rpx; flex-shrink: 0; }
 </style>

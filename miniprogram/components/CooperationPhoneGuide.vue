@@ -23,6 +23,7 @@ defineProps<{ description: string }>()
 .actions { display: flex; flex-wrap: wrap; gap: 16rpx; margin-top: 24rpx; }
 .actions button { flex: 1; min-width: 220rpx; margin: 0; font-size: var(--dd-mini-button); color: var(--dd-nav); background: var(--dd-surface); }
 .actions .primary { background: var(--dd-action-primary); color: var(--dd-action-primary-text); }
-.actions .primary:is(:hover, :active) { background: var(--dd-orange-700); color: var(--dd-action-primary-interactive-text); }
+.actions .primary:hover,
+.actions .primary:active { background: var(--dd-orange-700); color: var(--dd-action-primary-interactive-text); }
 @media (max-width: 350px) { .actions { flex-direction: column; } }
 </style>

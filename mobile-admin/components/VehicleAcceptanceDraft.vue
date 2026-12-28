@@ -267,7 +267,8 @@ async function save() {
   color: var(--dd-action-primary-text);
   font-size: var(--dd-mobile-button);
 }
-.direction-b-handoff .handoff-primary:not([disabled]):is(:hover, :active),
+.direction-b-handoff .handoff-primary:not([disabled]):hover,
+.direction-b-handoff .handoff-primary:not([disabled]):active,
 .direction-b-handoff .handoff-primary.button-hover:not([disabled]) {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);

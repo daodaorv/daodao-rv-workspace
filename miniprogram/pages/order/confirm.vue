@@ -2577,7 +2577,8 @@ const handleSubmit = async () => {
 		border: none;
 	}
 }
-.notice-popup-btn:not([disabled]):is(:hover, :active) {
+.notice-popup-btn:not([disabled]):hover,
+.notice-popup-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }
@@ -2755,7 +2756,8 @@ const handleSubmit = async () => {
 		color: #B3B3B3;
 	}
 }
-.submit-btn:not([disabled]):is(:hover, :active) {
+.submit-btn:not([disabled]):hover,
+.submit-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

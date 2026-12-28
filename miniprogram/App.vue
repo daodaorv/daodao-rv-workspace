@@ -87,9 +87,11 @@ import { logger } from '@/utils/logger';
 		border-color: var(--dd-action-primary);
 	}
 
-	button[type='primary']:not([plain]):not([disabled]):is(:hover, :active),
+	button[type='primary']:not([plain]):not([disabled]):hover,
+	button[type='primary']:not([plain]):not([disabled]):active,
 	button[type='primary'].button-hover:not([plain]):not([disabled]),
-	.u-button.u-button--primary:not(.u-button--plain):not(.u-button--disabled):is(:hover, :active),
+	.u-button.u-button--primary:not(.u-button--plain):not(.u-button--disabled):hover,
+	.u-button.u-button--primary:not(.u-button--plain):not(.u-button--disabled):active,
 	.u-button.u-button--primary.u-button--active:not(.u-button--plain):not(.u-button--disabled) {
 		color: var(--dd-action-primary-interactive-text);
 		background-color: var(--dd-orange-700);

@@ -42,7 +42,7 @@
 		<scroll-view class="coupons-list" scroll-y="true">
 			<!-- 空状态 -->
 			<view v-if="filteredCoupons.length === 0" class="empty-state">
-				<u-icon name="gift" size="80" color="var(--dd-line)"></u-icon>
+				<image class="coupon-empty-icon" src="/static/icons/coupon.png" mode="aspectFit" />
 				<text class="empty-text">暂无{{ tabs[currentTab].name }}优惠券</text>
 			</view>
 
@@ -549,7 +549,8 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 						transform: scale(0.98);
 					}
 				}
-				.use-btn:not([disabled]):is(:hover, :active) {
+				.use-btn:not([disabled]):hover,
+				.use-btn:not([disabled]):active {
 				  color: var(--dd-action-primary-interactive-text);
 				  background: var(--dd-orange-700);
 				}
@@ -655,10 +656,13 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 			background: var(--dd-action-primary);
 			color: var(--dd-action-primary-text);
 		}
-		.confirm-btn:not([disabled]):is(:hover, :active) {
+		.confirm-btn:not([disabled]):hover,
+		.confirm-btn:not([disabled]):active {
 		  color: var(--dd-action-primary-interactive-text);
 		  background: var(--dd-orange-700);
 		}
 	}
 }
+
+.coupon-empty-icon { width: 112rpx; height: 112rpx; }
 </style>

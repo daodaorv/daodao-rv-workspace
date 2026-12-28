@@ -1,7 +1,7 @@
 <template>
-	<view class="community-page">
+	<view class="community-page" :style="navigationStyle">
 		<!-- 顶部占位 / 标题栏 -->
-		<view class="custom-header" :style="{ paddingTop: statusBarHeight + 'px' }">
+		<view class="custom-header" v-if="!nativeNavigation">
 			<text class="page-title">社区</text>
 		</view>
 
@@ -105,6 +105,7 @@
 </template>
 
 <script setup lang="ts">
+import { useNavigationBar } from '@/utils/use-navigation-bar'
 import { ref, computed } from 'vue'
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { getCommunityFeatureCards, type FeatureCardItem } from '@/api/content'
@@ -113,8 +114,9 @@ import { readCommunityViewerKey } from '@/utils/community-comment-likes'
 import { logger } from '@/utils/logger'
 import { getPosts, PostType } from '@/api/community'
 
+const { style: navigationStyle, native: nativeNavigation } = useNavigationBar()
+
 // 状态栏高度
-const statusBarHeight = ref(0)
 
 // 分类数据
 const categories = ref([
@@ -220,7 +222,6 @@ const rightPosts = computed(() => {
 })
 
 onLoad(() => {
-	statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 0
 })
 
 // 切换分类
@@ -321,8 +322,12 @@ onUnload(() => {
 .custom-header {
 	position: relative;
 	z-index: 10;
-	padding: 20rpx $uni-spacing-lg;
-	text-align: center;
+	padding: var(--navigation-top) var(--navigation-right) 0 var(--navigation-left);
+	min-height: calc(var(--navigation-top) + var(--navigation-row));
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 }
 
 .page-title {
@@ -548,7 +553,8 @@ onUnload(() => {
 		font-weight: bold;
 	}
 }
-.fab-btn:not([disabled]):is(:hover, :active) {
+.fab-btn:not([disabled]):hover,
+.fab-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

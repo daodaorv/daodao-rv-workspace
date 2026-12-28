@@ -935,7 +935,8 @@ const bookOffer = () => {
       background: var(--dd-action-primary);
       color: var(--dd-action-primary-text);
 
-      &:not([disabled]):is(:hover, :active) {
+      &:not([disabled]):hover,
+      &:not([disabled]):active {
         background: var(--dd-orange-700);
         color: var(--dd-action-primary-interactive-text);
       }

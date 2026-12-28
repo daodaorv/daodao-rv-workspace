@@ -262,7 +262,8 @@ const maskIdCard = (idCard: string) => {
     border: none;
   }
 }
-.add-btn:not([disabled]):is(:hover, :active) {
+.add-btn:not([disabled]):hover,
+.add-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

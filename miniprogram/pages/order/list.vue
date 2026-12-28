@@ -1,7 +1,7 @@
 <template>
-	<view class="order-list-page">
+	<view class="order-list-page" :style="navigationStyle">
 		<!-- 自定义导航栏 -->
-		<view class="custom-navbar" :style="{ paddingTop: statusBarHeight + 'px' }">
+		<view class="custom-navbar" v-if="!nativeNavigation">
 			<view class="navbar-content">
 				<view class="nav-back" @tap="goBack">
 					<u-icon name="arrow-left" size="20" color="#333"></u-icon>
@@ -12,7 +12,7 @@
 		</view>
 
 		<!-- 头部导航 (Sticky) -->
-		<view class="header-sticky" :style="{ top: (statusBarHeight + 44) + 'px' }">
+		<view class="header-sticky">
 			<!-- 状态标签栏 -->
 			<view class="status-tabs">
 				<scroll-view scroll-x class="tabs-scroll" :show-scrollbar="false">
@@ -36,7 +36,6 @@
 		<scroll-view 
 			scroll-y 
 			class="list-scroll"
-			:style="{ paddingTop: (statusBarHeight + 44 + 44) + 'px' }"
 			@scrolltolower="loadMore"
 			refresher-enabled
 			:refresher-triggered="refreshing"
@@ -125,8 +124,9 @@
 </template>
 
 <script setup lang="ts">
+import { useNavigationBar } from '@/utils/use-navigation-bar'
 import { logger } from '@/utils/logger';
-import { ref, onMounted } from 'vue';
+import { ref } from 'vue';
 import dayjs from 'dayjs';
 import { onLoad, onReady, onShow } from '@dcloudio/uni-app';
 import { specialOrderIdentity } from '@/utils/special-offer';
@@ -137,6 +137,8 @@ import { getUserOrders, cancelOrder, hideOrder, unhideOrder } from '@/api/order'
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
 import { getStatusName, normalizeStatus, canPayOrder, canCancelOrder, isOrderInProgress } from '@/utils/orderStatus';
 import { buildTransferProofRetryUrl, getTransferProofReviewSummary } from './payment-review';
+
+const { style: navigationStyle, native: nativeNavigation } = useNavigationBar()
 
 const statusList = [
 	{ label: '全部', value: 'all' },
@@ -155,16 +157,11 @@ const currentStatus = ref('all');
 const refreshing = ref(false);
 const loading = ref(false);
 const orders = ref<any[]>([]);
-const statusBarHeight = ref(0);
 const page = ref(1);
 const pageSize = 20;
 const hasMore = ref(true);
 let firstShowSeen = false;
 
-onMounted(() => {
-	const sys = uni.getSystemInfoSync();
-	statusBarHeight.value = sys.statusBarHeight || 0;
-});
 
 const goBack = () => {
 	uni.navigateBack();
@@ -501,7 +498,7 @@ onShow(() => {
 
 <style scoped lang="scss">
 .order-list-page {
-	min-height: 100vh;
+	height: calc(100vh - var(--window-top, 0px));
 	background-color: $uni-bg-color;
 	display: flex;
 	flex-direction: column;
@@ -509,25 +506,24 @@ onShow(() => {
 
 .custom-navbar {
 	background-color: #FFFFFF;
-	position: fixed;
-	top: 0;
-	left: 0;
+	flex-shrink: 0;
+	padding-top: var(--navigation-top);
 	width: 100%;
 	z-index: 100;
 	border-bottom: 1rpx solid $uni-border-color-light;
 }
 
 .navbar-content {
-	height: 44px;
+	min-height: var(--navigation-row);
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 0 $uni-spacing-lg;
+	padding-inline: max(16rpx, var(--navigation-left)) max(16rpx, var(--navigation-right));
 }
 
 .nav-back {
-	width: 40rpx;
-	height: 40rpx;
+	min-width: 44px;
+	min-height: 44px;
 	display: flex;
 	align-items: center;
 }
@@ -543,8 +539,7 @@ onShow(() => {
 }
 
 .header-sticky {
-	position: fixed;
-	left: 0;
+	flex-shrink: 0;
 	width: 100%;
 	z-index: 99;
 	background-color: #FFFFFF;
@@ -552,21 +547,26 @@ onShow(() => {
 }
 
 .status-tabs {
-	height: 44px;
+	height: max(88rpx, 44px);
 }
 
 .tabs-scroll {
+	white-space: nowrap;
 	width: 100%;
 	height: 100%;
 }
 
 .tabs-wrapper {
-	display: flex;
+	display: inline-flex;
+	width: max-content;
+	white-space: nowrap;
 	height: 100%;
 	padding: 0 24rpx;
 }
 
 .tab-item {
+	flex: 0 0 auto;
+	line-height: 1.35;
 	position: relative;
 	padding: 0 32rpx;
 	height: 100%;
@@ -791,7 +791,8 @@ onShow(() => {
 		background: $uni-color-primary;
 		border-color: $uni-color-primary;
 		font-weight: 600;
-		&:not([disabled]):is(:hover, :active) {
+		&:not([disabled]):hover,
+		&:not([disabled]):active {
 			color: var(--dd-action-primary-interactive-text);
 			background: var(--dd-orange-700);
 		}

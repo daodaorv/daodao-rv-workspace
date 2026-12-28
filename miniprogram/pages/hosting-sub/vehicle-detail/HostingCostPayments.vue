@@ -184,7 +184,8 @@ watch(() => props.vehicleId, () => {
   border-color: transparent;
   color: var(--dd-action-primary-text);
 }
-.cost-panel .confirm-btn:not([disabled]):is(:hover, :active) {
+.cost-panel .confirm-btn:not([disabled]):hover,
+.cost-panel .confirm-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

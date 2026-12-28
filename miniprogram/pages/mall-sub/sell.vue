@@ -187,7 +187,8 @@ button {
   border-color: $uni-color-primary;
   color: var(--dd-action-primary-text);
 }
-.primary:not([disabled]):is(:hover, :active) {
+.primary:not([disabled]):hover,
+.primary:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }
