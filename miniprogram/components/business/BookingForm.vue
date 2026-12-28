@@ -872,7 +872,8 @@ defineExpose({
   font-size: var(--dd-mini-button);
   font-weight: 700;
 }
-.submit-btn:not([disabled]):is(:hover, :active),
+.submit-btn:not([disabled]):hover,
+.submit-btn:not([disabled]):active,
 .submit-btn-hover {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);

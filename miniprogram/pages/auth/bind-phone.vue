@@ -415,7 +415,8 @@ onUnmounted(() => {
 			box-shadow: none;
 		}
 	}
-	.bind-btn:not([disabled]):is(:hover, :active) {
+	.bind-btn:not([disabled]):hover,
+	.bind-btn:not([disabled]):active {
 	  color: var(--dd-action-primary-interactive-text);
 	  background: var(--dd-orange-700);
 	}

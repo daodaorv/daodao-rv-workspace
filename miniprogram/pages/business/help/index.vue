@@ -698,7 +698,8 @@ onMounted(() => {
 			opacity: 0.9;
 		}
 	}
-	.contact-btn:not([disabled]):is(:hover, :active) {
+	.contact-btn:not([disabled]):hover,
+	.contact-btn:not([disabled]):active {
 	  color: var(--dd-action-primary-interactive-text);
 	  background: var(--dd-orange-700);
 	}

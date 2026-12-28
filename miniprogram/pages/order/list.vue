@@ -791,7 +791,8 @@ onShow(() => {
 		background: $uni-color-primary;
 		border-color: $uni-color-primary;
 		font-weight: 600;
-		&:not([disabled]):is(:hover, :active) {
+		&:not([disabled]):hover,
+		&:not([disabled]):active {
 			color: var(--dd-action-primary-interactive-text);
 			background: var(--dd-orange-700);
 		}

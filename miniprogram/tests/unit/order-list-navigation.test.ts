@@ -269,3 +269,36 @@ test('双平台拒绝畸形、越界和超高的胶囊', () => {
     }
   }
 })
+
+test('支付宝 240px 放不下控件时，回退行避开左右较低的按钮边界', () => {
+  const left = { top: 31, bottom: 75, left: 8, right: 100, width: 92, height: 44 }
+  const right = { ...capsule, left: 143, right: 230 }
+  const api = {
+    getWindowInfo: () => ({ statusBarHeight: 24, windowWidth: 240, windowHeight: 540 }),
+    getLeftButtonsBoundingClientRect: () => ({ backButtonInteractive: left }),
+    getMenuButtonBoundingClientRect: () => right
+  }
+  assert.deepEqual(measureNavigation('alipay', api, true),
+    { native: false, top: 75, row: 44, left: 0, right: 0, retry: false })
+  assert.equal(measureNavigation('alipay', { ...api, getMenuButtonBoundingClientRect: () => ({ ...right, top: 50, bottom: 82 }) }, true).top, 82)
+  const retry = measureNavigation('alipay', { ...api, getMenuButtonBoundingClientRect: () => ({ ...right, width: 0 }) }, true)
+  assert.equal(retry.retry, true)
+  assert.equal(retry.top, 75)
+})
+
+test('支付宝 320px 左热区底 67、胶囊底 59，空间足够时仍在同一行避让', () => {
+  const result = measureNavigation('alipay', {
+    getWindowInfo: () => ({ statusBarHeight: 24, windowWidth: 320, windowHeight: 568 }),
+    getLeftButtonsBoundingClientRect: () => ({ backButtonInteractive: { left: 13.5, right: 36, top: 23, bottom: 67, width: 22.5, height: 44 } }),
+    getMenuButtonBoundingClientRect: () => ({ left: 235, right: 312, top: 31, bottom: 59, width: 77, height: 28 })
+  }, true)
+  assert.deepEqual(result, { native: false, top: 24, row: 42, left: 44, right: 93, retry: false })
+})
+
+test('支付宝首页只展示自绘品牌，其他平台保留页面标题', () => {
+  const { pages } = JSON.parse(readFileSync(new URL('../../pages.json', import.meta.url), 'utf8'))
+  const { style } = pages.find((page: { path: string }) => page.path === 'pages/index/index')
+  assert.equal(style.navigationBarTitleText, '叨叨房车')
+  assert.equal(style['mp-alipay'].defaultTitle, '')
+  assert.equal(style['mp-alipay'].transparentTitle, 'always')
+})

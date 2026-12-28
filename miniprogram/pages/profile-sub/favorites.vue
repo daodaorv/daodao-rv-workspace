@@ -314,7 +314,8 @@ $text-sub: var(--dd-text-muted);
       transform: scale(0.98);
     }
   }
-  .browse-btn:not([disabled]):is(:hover, :active) {
+  .browse-btn:not([disabled]):hover,
+  .browse-btn:not([disabled]):active {
     color: var(--dd-action-primary-interactive-text);
     background: var(--dd-orange-700);
   }

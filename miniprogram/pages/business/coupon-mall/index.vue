@@ -648,7 +648,8 @@ onReachBottom(() => {
 		opacity: 0.8;
 	}
 }
-.coupon-action:not([disabled]):is(:hover, :active) {
+.coupon-action:not([disabled]):hover,
+.coupon-action:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }
@@ -839,7 +840,8 @@ onReachBottom(() => {
 		background-color: var(--dd-action-primary);
 		color: var(--dd-action-primary-text);
 		font-weight: 500;
-		&:not([disabled]):is(:hover, :active) {
+		&:not([disabled]):hover,
+		&:not([disabled]):active {
 			color: var(--dd-action-primary-interactive-text);
 			background: var(--dd-orange-700);
 		}

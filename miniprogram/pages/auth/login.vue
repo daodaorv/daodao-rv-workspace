@@ -849,7 +849,8 @@ onUnmounted(() => {
 			height: 40rpx;
 		}
 	}
-	.oneclick-btn:not([disabled]):is(:hover, :active) {
+	.oneclick-btn:not([disabled]):hover,
+	.oneclick-btn:not([disabled]):active {
 	  color: var(--dd-action-primary-interactive-text);
 	  background: var(--dd-orange-700);
 	}
@@ -1006,7 +1007,8 @@ onUnmounted(() => {
 			box-shadow: none;
 		}
 	}
-	.login-btn:not([disabled]):is(:hover, :active) {
+	.login-btn:not([disabled]):hover,
+	.login-btn:not([disabled]):active {
 	  color: var(--dd-action-primary-interactive-text);
 	  background: var(--dd-orange-700);
 	}

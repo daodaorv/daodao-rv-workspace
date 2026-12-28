@@ -667,7 +667,8 @@ const handleConfirm = () => {
 		box-shadow: none;
 	}
 }
-.confirm-btn:not([disabled]):is(:hover, :active) {
+.confirm-btn:not([disabled]):hover,
+.confirm-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

@@ -77,15 +77,16 @@ export function measureNavigation(platform: 'wechat' | 'alipay' | 'web', api?: N
     ? buttonKeys.filter(key => Object.prototype.hasOwnProperty.call(leftButtons, key)).map(key => leftButtons[key]) : []
   const invalidLeft = platform === 'alipay' && (leftRects.length === 0 || leftRects.some(rect => rect !== null && !validRect(rect, width, height)))
   const validCapsule = validRect(capsule, width, height) && capsule.height <= 88 && capsule.top >= status
+  const validLeft = leftRects.filter(rect => validRect(rect, width, height))
+  const controlsBottom = Math.max(validCapsule ? capsule.bottom : 0, ...validLeft.map(rect => rect.bottom))
   if (!validCapsule || invalidLeft || width <= 0) {
-    const nativeBottom = validCapsule ? capsule.bottom : 0
-    return { ...fallback, top: Math.max(status + (title || navigationTouchTarget), nativeBottom), left: safeLeft, right: safeRight, retry: true }
+    return { ...fallback, top: Math.max(status + (title || navigationTouchTarget), controlsBottom), left: safeLeft, right: safeRight, retry: true }
   }
 
-  const left = Math.max(safeLeft, ...leftRects.filter(rect => validRect(rect, width, height)).map(rect => rect.right + systemButtonGap))
+  const left = Math.max(safeLeft, ...validLeft.map(rect => rect.right + systemButtonGap))
   const right = Math.max(safeRight, width - capsule.left + systemButtonGap)
   if (width - left - right < navigationTouchTarget) {
-    return { ...fallback, top: Math.max(status + title, capsule.bottom), left: safeLeft, right: safeRight }
+    return { ...fallback, top: Math.max(status + title, controlsBottom), left: safeLeft, right: safeRight }
   }
   const row = (capsule.top - status) * 2 + capsule.height
   return { ...fallback, top: status, row, left, right }

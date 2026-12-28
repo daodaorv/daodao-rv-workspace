@@ -84,7 +84,8 @@ function openPdf(row: PublishedDocument) {
 .read, a { color: var(--dd-teal-700, #055E6B); }
 .read { display: inline-block; background: transparent; border: 0; padding: .25em 0; font: inherit; text-decoration: underline; }
 .confirm { color: var(--dd-action-primary-text); background: var(--dd-action-primary); border: 0; border-radius: 6px; padding: .45em .8em; font: inherit; }
-.confirm:not([disabled]):is(:hover, :active),
+.confirm:not([disabled]):hover,
+.confirm:not([disabled]):active,
 .confirm.button-hover:not([disabled]) {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);

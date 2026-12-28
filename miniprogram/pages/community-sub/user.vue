@@ -365,7 +365,8 @@ onUnload(() => {
     border: none;
   }
 }
-.follow-btn:not([disabled]):is(:hover, :active) {
+.follow-btn:not([disabled]):hover,
+.follow-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

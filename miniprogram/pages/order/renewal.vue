@@ -406,7 +406,8 @@ const formatDateTime = (value?: string) => {
   background: $dd-orange-600;
   color: var(--dd-action-primary-text);
 }
-.primary-btn:not([disabled]):is(:hover, :active) {
+.primary-btn:not([disabled]):hover,
+.primary-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

@@ -5,7 +5,7 @@
 			"style": {
 				"navigationBarTitleText": "叨叨房车",
 				"navigationStyle": "custom",
-				"mp-alipay": { "transparentTitle": "always", "titlePenetrate": "YES" }
+				"mp-alipay": { "defaultTitle": "", "transparentTitle": "always", "titlePenetrate": "YES" }
 			}
 		},
 		{

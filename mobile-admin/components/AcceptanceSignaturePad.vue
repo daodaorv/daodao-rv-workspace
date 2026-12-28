@@ -59,7 +59,8 @@ async function submit(){if(busy.value||!confirmed.value||!strokes.value.length)r
   color: var(--dd-action-primary-text);
   border-color: var(--dd-action-primary);
 }
-.direction-b-signature .signature-confirm:not([disabled]):is(:hover, :active),
+.direction-b-signature .signature-confirm:not([disabled]):hover,
+.direction-b-signature .signature-confirm:not([disabled]):active,
 .direction-b-signature .signature-confirm.button-hover:not([disabled]) {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);

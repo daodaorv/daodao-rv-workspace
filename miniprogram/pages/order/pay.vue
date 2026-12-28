@@ -989,7 +989,8 @@ onUnmounted(() => {
   font-weight: 600;
   border: none;
 }
-.pay-btn:not([disabled]):is(:hover, :active) {
+.pay-btn:not([disabled]):hover,
+.pay-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

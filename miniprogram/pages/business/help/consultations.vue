@@ -186,7 +186,8 @@ textarea {
     color: $uni-text-color-placeholder;
   }
 }
-.primary-action:not([disabled]):is(:hover, :active) {
+.primary-action:not([disabled]):hover,
+.primary-action:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

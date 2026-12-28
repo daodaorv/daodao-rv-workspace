@@ -115,7 +115,8 @@ onShow(() => {
   background: var(--dd-action-primary);
   color: var(--dd-action-primary-text);
 }
-.action-primary:not([disabled]):is(:hover, :active) {
+.action-primary:not([disabled]):hover,
+.action-primary:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

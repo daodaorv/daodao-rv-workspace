@@ -1696,7 +1696,8 @@ const copyText = (text: string) => {
 		color: var(--dd-action-primary-text);
 		border: 1rpx solid $uni-color-primary;
 		font-weight: bold;
-		&:not([disabled]):is(:hover, :active) {
+		&:not([disabled]):hover,
+		&:not([disabled]):active {
 			color: var(--dd-action-primary-interactive-text);
 			background: var(--dd-orange-700);
 		}

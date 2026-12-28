@@ -278,7 +278,8 @@ onLoad(async (options: any) => {
     opacity: 0.9;
   }
 }
-.action-btn:not([disabled]):is(:hover, :active) {
+.action-btn:not([disabled]):hover,
+.action-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

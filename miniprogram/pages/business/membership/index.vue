@@ -517,7 +517,8 @@ onShow(() => {
 			&.renew-btn {
 				background: var(--dd-action-primary);
 				color: var(--dd-action-primary-text);
-		&:not([disabled]):is(:hover, :active) {
+		&:not([disabled]):hover,
+		&:not([disabled]):active {
 			color: var(--dd-action-primary-interactive-text);
 			background: var(--dd-orange-700);
 		}
@@ -793,7 +794,8 @@ onShow(() => {
 			border: none;
 		}
 	}
-	.purchase-btn:not([disabled]):is(:hover, :active) {
+	.purchase-btn:not([disabled]):hover,
+	.purchase-btn:not([disabled]):active {
 	  color: var(--dd-action-primary-interactive-text);
 	  background: var(--dd-orange-700);
 	}

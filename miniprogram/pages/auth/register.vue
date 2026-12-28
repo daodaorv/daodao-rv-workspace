@@ -452,7 +452,8 @@ onUnmounted(() => {
 			box-shadow: none;
 		}
 	}
-	.register-btn:not([disabled]):is(:hover, :active) {
+	.register-btn:not([disabled]):hover,
+	.register-btn:not([disabled]):active {
 	  color: var(--dd-action-primary-interactive-text);
 	  background: var(--dd-orange-700);
 	}

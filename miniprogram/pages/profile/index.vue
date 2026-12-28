@@ -590,7 +590,8 @@ const navigateTo = (url: string) => {
 		background: $dd-orange-700;
 	}
 }
-.login-btn:not([disabled]):is(:hover, :active) {
+.login-btn:not([disabled]):hover,
+.login-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

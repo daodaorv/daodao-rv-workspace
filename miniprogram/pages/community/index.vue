@@ -553,7 +553,8 @@ onUnload(() => {
 		font-weight: bold;
 	}
 }
-.fab-btn:not([disabled]):is(:hover, :active) {
+.fab-btn:not([disabled]):hover,
+.fab-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

@@ -621,7 +621,8 @@ onPullDownRefresh(() => {
         border-color: $dd-orange-600;
         background: $dd-orange-600;
         color: var(--dd-action-primary-text);
-		&:not([disabled]):is(:hover, :active) {
+		&:not([disabled]):hover,
+		&:not([disabled]):active {
 			color: var(--dd-action-primary-interactive-text);
 			background: var(--dd-orange-700);
 		}
@@ -924,7 +925,8 @@ onPullDownRefresh(() => {
     background: $dd-orange-600;
     color: var(--dd-action-primary-text);
   }
-  .confirm-btn:not([disabled]):is(:hover, :active) {
+  .confirm-btn:not([disabled]):hover,
+  .confirm-btn:not([disabled]):active {
     color: var(--dd-action-primary-interactive-text);
     background: var(--dd-orange-700);
   }

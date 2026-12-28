@@ -254,7 +254,8 @@ onUnload(() => { pageVersion++ })
   background: var(--dd-action-primary);
   color: var(--dd-action-primary-text);
 }
-.primary-btn:not([disabled]):is(:hover, :active) {
+.primary-btn:not([disabled]):hover,
+.primary-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

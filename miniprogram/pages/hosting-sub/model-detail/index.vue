@@ -758,7 +758,8 @@ export default {
     opacity: 0.9;
   }
 }
-.booking-btn:not([disabled]):is(:hover, :active) {
+.booking-btn:not([disabled]):hover,
+.booking-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }
@@ -866,7 +867,8 @@ export default {
   color: var(--dd-action-primary-text);
   box-shadow: $uni-shadow-glow;
 }
-.submit-btn:not([disabled]):is(:hover, :active) {
+.submit-btn:not([disabled]):hover,
+.submit-btn:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }

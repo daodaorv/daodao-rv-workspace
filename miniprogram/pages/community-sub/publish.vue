@@ -799,7 +799,8 @@ onUnload(() => {
   align-items: center;
   justify-content: center;
 }
-.publish-button:not([disabled]):is(:hover, :active) {
+.publish-button:not([disabled]):hover,
+.publish-button:not([disabled]):active {
   color: var(--dd-action-primary-interactive-text);
   background: var(--dd-orange-700);
 }
