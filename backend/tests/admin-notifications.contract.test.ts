@@ -104,11 +104,14 @@ describe('admin notifications contract', () => {
       const headers = { authorization: `Bearer ${token}` }
       const response = await app.inject({ method: 'POST', url: base + '/templates', headers, payload: { id: TEST_TEMPLATE_ID, name: '微信模板', code: 'mobile_notice_fixture', type: 'general', title: '提醒', content: '请核对通知', reason: '隔离验收' } })
       expect(response.statusCode, response.body).toBe(200)
-      const preview = await app.inject({ method: 'POST', url: `${base}/templates/${TEST_TEMPLATE_ID}/preview`, headers, payload: { variables: {} } })
+      const previewTemplate = () => app.inject({ method: 'POST', url: `${base}/templates/${TEST_TEMPLATE_ID}/preview`, headers, payload: { variables: {} } })
+      const preview = await previewTemplate()
+      expect(preview.statusCode).toBe(200)
       expect(preview.json().data.rendered.content).toBe('请核对通知')
       const pc = await app.inject({ url: '/api/admin/v1/notifications/templates', headers: { authorization: `Bearer ${adminToken}` } })
       expect(pc.json().data.templates).toEqual(expect.arrayContaining([expect.objectContaining({ id: TEST_TEMPLATE_ID, name: '微信模板' })]))
       await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+      expect((await previewTemplate()).statusCode).toBe(403)
       expect((await app.inject({ url: base + '/messages', headers })).statusCode).toBe(403)
       expect((await app.inject({ method: 'POST', url: base + '/messages/send', headers, payload: {} })).statusCode).toBe(403)
     } finally {
