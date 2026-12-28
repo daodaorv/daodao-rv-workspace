@@ -1936,6 +1936,72 @@ describe('admin finance contract', () => {
     ])
   })
 
+  it('移动退款查看、创建、审核单权互斥且审核者可查列表及渠道', async () => {
+    const url = '/api/ops/v1/finance/refunds'
+    const paymentNo = 'PMADMIN001'
+    await prisma.payment.update({ where: { paymentNo }, data: { paymentMethod: 'wechat' } })
+    const roleCode = `refund_${crypto.randomUUID()}`
+    const staff = await prisma.account.create({ data: {
+      phone: '13700000181', passwordHash: 'isolated-test', nickname: '退款单权员工', status: 'active', userType: 'staff',
+      staffScope: 'headquarters', roles: [{ id: 9711, code: roleCode, name: '退款单权', type: 'admin' }]
+    } })
+    const submit = vi.spyOn(onlinePaymentGateway, 'submitOnlineRefund').mockResolvedValue({
+      provider: 'wechat', status: 'PROCESSING', channelRefundNo: 'mock-mobile-refund'
+    })
+    const query = vi.spyOn(onlinePaymentGateway, 'queryOnlineRefund').mockResolvedValue(null)
+    try {
+      const session = await prisma.session.create({ data: { accountId: staff.id, refreshTokenHash: crypto.randomUUID(), expiresAt: new Date(Date.now() + 600000) } })
+      const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, userType: 'staff', sessionId: session.id, phone: staff.phone, roles: [] })}` }
+      const grant = async (permission: string, canView: boolean, canCreate: boolean, canReview: boolean) => {
+        const permissions = [permission]
+        await prisma.adminRolePermission.upsert({ where: { roleCode }, update: { permissions }, create: { roleCode, roleName: '退款单权', permissions } })
+        const capabilities = await app.inject({ method: 'GET', url: url + '/capabilities', headers })
+        expect(capabilities.statusCode, capabilities.body).toBe(200)
+        expect(capabilities.json().data).toMatchObject({ canView, canCreate, canReview })
+        const list = await app.inject({ method: 'GET', url, headers })
+        expect(list.statusCode, list.body).toBe(canView ? 200 : 403)
+        const preview = await app.inject({ method: 'GET', url: `${url}/preview?paymentNo=${paymentNo}`, headers })
+        expect(preview.statusCode, preview.body).toBe(canCreate ? 200 : 403)
+      }
+      const create = () => app.inject({ method: 'POST', url, headers, payload: {
+        paymentNo, amount: 100, reason: '单权退款核验', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT
+      } })
+      await grant('finance.refunds.create', false, true, false)
+      const created = await create()
+      expect(created.statusCode, created.body).toBe(200)
+      const { id, refundNo } = created.json().data
+      const review = () => app.inject({ method: 'PATCH', url: `${url}/${id}/review`, headers, payload: {
+        action: 'approve', remark: '已核对', secondConfirmText: REFUND_APPROVE_SECOND_CONFIRM_TEXT
+      } })
+      const sync = () => app.inject({ method: 'POST', url: `${url}/${id}/query`, headers })
+      expect((await review()).statusCode).toBe(403)
+      expect((await sync()).statusCode).toBe(403)
+      await grant('finance.view', true, false, false)
+      expect((await create()).statusCode).toBe(403)
+      expect((await review()).statusCode).toBe(403)
+      expect((await sync()).statusCode).toBe(403)
+      expect(submit).not.toHaveBeenCalled()
+      expect(query).not.toHaveBeenCalled()
+      await grant('finance.refunds.review', true, false, true)
+      expect((await create()).statusCode).toBe(403)
+      const reviewed = await review()
+      expect(reviewed.statusCode, reviewed.body).toBe(200)
+      expect(reviewed.json().data).toMatchObject({ id, status: 'processing', action: 'approve' })
+      query.mockResolvedValue({ provider: 'wechat', refundNo, paymentNo, amount: 10000, status: 'SUCCESS', channelRefundNo: 'mock-mobile-refund' })
+      const synced = await sync()
+      expect(synced.statusCode, synced.body).toBe(200)
+      expect(synced.json().data).toMatchObject({ id, status: 'succeeded' })
+      expect(query).toHaveBeenCalledExactlyOnceWith('wechat', refundNo, paymentNo)
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(await prisma.paymentRefund.findUniqueOrThrow({ where: { id } })).toMatchObject({ reviewedById: staff.id, status: 'succeeded' })
+    } finally {
+      query.mockRestore()
+      submit.mockRestore()
+      await prisma.adminRolePermission.deleteMany({ where: { roleCode } })
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
   it('allows platform mobile finance but rejects store accounts on every refund action', async () => {
     const staff = await prisma.account.create({ data: {
       phone: '13700000179', passwordHash: 'isolated-test', nickname: '退款验收员工', status: 'active', userType: 'staff', staffScope: 'headquarters',

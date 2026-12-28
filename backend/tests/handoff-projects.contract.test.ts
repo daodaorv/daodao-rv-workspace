@@ -285,6 +285,17 @@ it('跨店服务单只向门店提供本站任务及门店价', async () => {
   const decision = '/api/admin/v1/handoff-services/discount-requests/'+application.json().data.id+'/decision'
   const approve = {action:'approve',reason:'核实服务情况'}
   expect((await app.inject({method:'POST',url:decision,headers,payload:approve})).statusCode).toBe(403)
+  const mobileApproval = await app.inject({
+    method: 'POST', url: `/api/ops/v1/handoff-services/discount-requests/${application.json().data.id}/decision`,
+    headers: admin, payload: approve
+  })
+  expect(mobileApproval.statusCode, mobileApproval.body).toBe(200)
+  expect(mobileApproval.json().data).toEqual({ id: application.json().data.id, status: 'approved' })
+  const reviewer = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+  expect(reviewer.id).not.toBe(employee.id)
+  expect(await app.prisma.handoffDiscountRequest.findUniqueOrThrow({ where: { id: application.json().data.id } }))
+    .toMatchObject({ status: 'approved', decidedBy: reviewer.id, decisionReason: approve.reason })
+  expect((await app.prisma.handoffServiceLine.findUniqueOrThrow({ where: { id: localLine } })).approvedDiscountBps).toBe(3000)
   for (let retry=0;retry<2;retry++) {
     const reviewed = await app.inject({method:'POST',url:decision,headers:admin,payload:approve})
     expect(reviewed.statusCode,reviewed.body).toBe(200)
@@ -340,4 +351,35 @@ it('录入发车后开单只使用已录入的发车项目和价格', async () =
   const options = await app.inject({url:'/api/admin/v1/handoff-services/order-options',headers})
   expect(options.json().data.projects.filter((p:{trigger:string})=>p.trigger==='pickup'))
     .toEqual([{code,name:'发车',version:1,trigger:'pickup'}])
+})
+
+it('交接关闭启动时不注册移动服务路由，开启时逐一注册', async () => {
+  const routes = [
+    ['GET', 'orders/:id/extra-projects'], ['POST', 'orders/:id/extra-projects'],
+    ['POST', 'lines/:id/start'], ['POST', 'lines/:id/evidence/upload'], ['POST', 'lines/:id/complete'],
+    ['GET', 'order-options'], ['GET', 'finance/orders'], ['GET', 'orders'], ['GET', 'orders/:id'],
+    ['PATCH', 'orders/:id/schedule'], ['POST', 'orders/:id/cancel'], ['POST', 'orders'],
+    ['GET', 'orders/:id/parking-projects'], ['GET', 'orders/:id/parking'], ['GET', 'parking/:id/quote'],
+    ['POST', 'orders/:id/parking-entry'], ['POST', 'parking/:id/exit'], ['GET', 'orders/:id/finance'],
+    ['POST', 'lines/:id/finance-movements'], ['GET', 'finance/export'], ['GET', 'discount-requests/pending'],
+    ['GET', 'lines/:id/discount-requests'], ['POST', 'lines/:id/discount-requests'], ['POST', 'discount-requests/:id/decision']
+  ] as const
+  await app.ready()
+  vi.stubEnv('HANDOFF_SERVICES_ENABLED', 'false')
+  try {
+    const disabled = await createApp()
+    try {
+      await disabled.ready()
+      expect(disabled.hasRoute({ method: 'GET', url: '/api/ops/v1/finance/refunds' })).toBe(true)
+      for (const [method, path] of routes) {
+        const route = { method, url: `/api/ops/v1/handoff-services/${path}` }
+        expect(app.hasRoute(route), `${method} ${path} 开启`).toBe(true)
+        expect(disabled.hasRoute(route), `${method} ${path} 关闭`).toBe(false)
+      }
+    } finally {
+      await disabled.close()
+    }
+  } finally {
+    vi.stubEnv('HANDOFF_SERVICES_ENABLED', 'true')
+  }
 })

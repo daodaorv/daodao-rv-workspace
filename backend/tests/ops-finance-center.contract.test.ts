@@ -148,3 +148,58 @@ it('员工导出产生可下载文件和审计，账号撤权即时生效', asyn
   await prisma.account.update({ where: { id: staffId }, data: { staffScope: 'store', adminStoreId: store.id } })
   expect((await app.inject({ method: 'GET', url: base + 'payments', headers })).statusCode).toBe(403)
 })
+
+it('移动对账仅导出与仅调整的七个动作独立授权', async () => {
+  const roleCode = `reconcile_${staffId}`
+  const headers = { authorization }
+  const root = base + 'reconciliation/'
+  const grant = async (action: 'export' | 'adjust') => {
+    const permissions = [`finance.reconciliation.${action}`]
+    await prisma.adminRolePermission.upsert({
+      where: { roleCode }, update: { permissions }, create: { roleCode, roleName: '对账单权', permissions }
+    })
+  }
+  try {
+    await grant('export')
+    await prisma.account.update({ where: { id: staffId }, data: {
+      staffScope: 'headquarters', adminStoreId: null, roles: [{ ...roles[0], code: roleCode }]
+    } })
+    const exportFile = () => app.inject({ method: 'GET', url: root + 'export?from=2026-01-01&to=2026-01-02', headers })
+    const exported = await exportFile()
+    expect(exported.statusCode, exported.body).toBe(200)
+    const fileId = exported.json().data.file.id
+    const download = () => app.inject({ method: 'GET', url: `${root}files/${fileId}/download`, headers })
+    expect((await download()).statusCode).toBe(200)
+    const compare = () => app.inject({ method: 'POST', url: root + 'channel-diffs', headers, payload: {
+      provider: 'balance', internalFileId: fileId, channelStatementCsv: 'trade_no,amount,status\nSINGLE_ACTION,55.00,SUCCESS'
+    } })
+    const compared = await compare()
+    expect(compared.statusCode, compared.body).toBe(200)
+    const { batch, differences } = compared.json().data
+    const batches = () => app.inject({ method: 'GET', url: root + 'batches', headers })
+    const list = await batches()
+    expect(list.statusCode, list.body).toBe(200)
+    expect(list.json().data.items).toContainEqual(expect.objectContaining({ id: batch.id }))
+    const history = () => app.inject({ method: 'GET', url: `${root}batches/${batch.id}/differences`, headers })
+    const detail = await history()
+    expect(detail.statusCode, detail.body).toBe(200)
+    expect(detail.json().data.items[0].id).toBe(differences[0].id)
+    const path = `${root}channel-differences/${differences[0].id}`
+    const review = () => app.inject({ method: 'PATCH', url: path + '/review', headers, payload: { action: 'resolve', remark: '已核实差异' } })
+    expect((await review()).statusCode).toBe(200)
+    const adjust = () => app.inject({ method: 'POST', url: path + '/adjustment', headers, payload: {
+      remark: '已核实差异', secondConfirmText: '确认生成渠道对账调整凭证'
+    } })
+    expect((await adjust()).statusCode).toBe(403)
+    await grant('adjust')
+    for (const call of [exportFile, download, compare, batches, history, review]) {
+      const denied = await call()
+      expect(denied.statusCode, denied.body).toBe(403)
+    }
+    const adjusted = await adjust()
+    expect(adjusted.statusCode, adjusted.body).toBe(200)
+  } finally {
+    await prisma.account.update({ where: { id: staffId }, data: { roles } })
+    await prisma.adminRolePermission.deleteMany({ where: { roleCode } })
+  }
+})
