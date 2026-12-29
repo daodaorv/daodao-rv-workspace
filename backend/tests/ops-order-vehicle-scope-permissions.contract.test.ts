@@ -182,10 +182,10 @@ type Route = { method: 'GET' | 'POST' | 'PUT'; path: string; right: string; body
 async function grant(id: string, right?: string) {
   await db.adminRolePermission.update({ where: { roleCode: id }, data: { permissions: right ? [right] : [] } })
 }
-async function request(route: Route, actor: string, status: number) {
+async function request(route: Route, actor: string, status: number, prefix = 'ops') {
   const { method, path, body } = route
   const before = status >= 400 && method !== 'GET' ? await snapshot() : undefined
-  const res = await app.inject({ method, url: `/api/ops/v1/${path}`, headers: { 'x-contract-test': key,
+  const res = await app.inject({ method, url: `/api/${prefix}/v1/${path}`, headers: { 'x-contract-test': key,
     ...(actor ? { authorization: `Bearer ${tokens.get(actor)}` } : {}), ...(Buffer.isBuffer(body) ? { 'content-type': `multipart/form-data; boundary=${key}` } : {}) },
     ...(body ? { payload: body } : {}) })
   if (before) expect(await snapshot(), `${method} ${path} 拒写`).toEqual(before)
@@ -196,6 +196,15 @@ async function request(route: Route, actor: string, status: number) {
     return res.json().data
   }
   return res.json().message
+}
+async function denied(route: Route, actor: string, prefix: string) {
+  await grant(actor)
+  const where = { actorId: actor, action: 'system.permission.denied' }
+  const before = await db.adminAuditLog.findMany({ where, select: { id: true } })
+  await request(route, actor, 403, prefix)
+  const rows = await db.adminAuditLog.findMany({ where: { ...where, id: { notIn: before.map(row => row.id) } } })
+  expect(rows).toHaveLength(1)
+  expect(rows[0].metadata).toMatchObject({ actionCode: route.right, method: route.method, path: '/api/' + prefix + '/v1/' + route.path.split('?')[0] })
 }
 async function guards(route: Route, actor: string) {
   await request(route, '', 401)
@@ -235,16 +244,17 @@ it('01–06 售后费用、供应商、现场证据与理赔附件', async () =>
   expect(asset.id).toBeTruthy()
   await exercise({ method: 'POST', path: `${incidents}/${key}/assets`, right: handle, body: { assetIds: [asset.id] } }) // 05
   expect((await db.orderIncidentReport.findUniqueOrThrow({ where: { id: key } })).imageUrls).toEqual([asset.id])
-  // 06 当前仅校验总部身份。无动作权限的总部也能上传，本店和异店均被拒。
+  // 06 两端仅总部有权人员可上传方案附件。
   const resolution: Route = { method: 'POST', path: `${incidents}/resolutions/${key}/assets/upload`, right: 'orders.aftersale.resolutions.manage', body: image }
-  await guards(resolution, local)
-  await request(resolution, local, 403)
-  await grant(away, resolution.right)
-  await request(resolution, away, 403)
-  await grant(hq)
-  expect((await request(resolution, hq, 200)).id).toBeTruthy()
-  await grant(hq, resolution.right)
-  expect((await request(resolution, hq, 200)).id).toBeTruthy()
+  for (const prefix of ['ops', 'admin']) {
+    await denied(resolution, hq, prefix)
+    for (const actor of [local, away]) {
+      await grant(actor, resolution.right)
+      await request(resolution, actor, 403, prefix)
+    }
+    await grant(hq, resolution.right)
+    expect((await request(resolution, hq, 200, prefix)).id).toBeTruthy()
+  }
 }, 60000)
 
 it('07–14 库存、还车和交车费用按业务门店隔离', async () => {
@@ -255,13 +265,31 @@ it('07–14 库存、还车和交车费用按业务门店隔离', async () => {
   expect((await exercise({ method: 'GET', path: `orders/${key}/return-charge-options`, right: adjust }))).toContainEqual(expect.objectContaining({ feeId: key })) // 10
   const charge = await exercise({ method: 'POST', path: `orders/${key}/return-charges`, right: adjust, body: { taskId: key, differenceKey: key, reason: '清洁费用', quantity: 1, unitPriceCents: 500 } }) // 11
   expect(charge.status).toBe('pending_review')
-  // 12 审核动作是平台级，但入口强制门店会话。用独立审核人排除本人自审限制。
+  // 12 权限来自独立角色也不能审核本人创建的费用。
   const review: Route = { method: 'POST', path: `orders/${key}/return-charges/${charge.id}/review`, right: 'orders.aftersale.expenses.review', body: { approve: true, reason: '核对通过' } }
-  await guards(review, reviewer)
-  for (const actor of actors) {
-    await grant(actor, review.right)
-    expect(await request(review, actor, 403)).toBe(actor === hq ? '当前账号未绑定门店' : '当前账号没有对应订单操作权限')
+  await grant(reviewer, review.right)
+  expect((await request(review, reviewer, 200)).status).toBe('pending_confirmation')
+  await db.rentalAdditionalCharge.update({ where: { id: charge.id }, data: { status: 'pending_review' } })
+  await grant(local, review.right)
+  expect(await request(review, local, 403)).toBe('请由其他有权限的人员审核')
+  await grant(local, adjust)
+  const account = await db.account.findUniqueOrThrow({ where: { id: local } })
+  await db.account.update({ where: { id: local }, data: { roles: [...account.roles as { id: number; code: string; name: string; type: string }[], { id: 989, code: reviewer, name: '审核员', type: 'admin' }] } })
+  for (const prefix of ['ops', 'admin']) {
+    for (const actor of [reviewer, hq]) {
+      await denied(review, actor, prefix)
+      await grant(actor, review.right)
+    }
+    await grant(away, review.right)
+    await request(review, away, 404, prefix)
+    expect(await request(review, local, 403, prefix)).toBe('请由其他有权限的人员审核')
+    for (const actor of [reviewer, hq]) {
+      expect((await request(review, actor, 200, prefix)).status).toBe('pending_confirmation')
+      await request(review, actor, 409, prefix)
+      if (prefix !== 'admin' || actor !== hq) await db.rentalAdditionalCharge.update({ where: { id: charge.id }, data: { status: 'pending_review' } })
+    }
   }
+  await db.account.update({ where: { id: local }, data: { roles: account.roles as { id: number; code: string; name: string; type: string }[] } })
   expect((await exercise({ method: 'GET', path: `orders/${ready}/additional-charge-options`, right: adjust }))).toContainEqual(expect.objectContaining({ feeId: key })) // 13
   expect(await exercise({ method: 'POST', path: `orders/${ready}/delivery-additional-charges`, right: adjust, body: { feeId: key, version: 1, quantity: 1 } })).toMatchObject({ amount: 1200 }) // 14
 }, 60000)
@@ -291,13 +319,27 @@ it('19–21 待配置费用隔离与平台车型维护', async () => {
 }, 60000)
 
 it('22–26 来源主体、车辆入场、门店合作方与运营附件', async () => {
-  // 22 当前按完整手机号全局检索，另一门店也能取得同一客户标识。
-  const [mine, theirs] = await lists(`vehicles/intake-source-owners?type=hosting&keyword=${phone}`, manage)
-  expect(ids(mine.owners)).toEqual([buyer])
-  expect(theirs).toEqual(mine)
-  const [partners, outsidePartners] = await lists(`vehicles/intake-source-owners?type=partner&keyword=${key}`, manage)
-  expect(ids(partners.owners)).toEqual([key])
-  expect(outsidePartners).toEqual(partners) // 合作方只绑定本店，异店仍然可见。
+  // 22 精确手机号也不能绕过有效托管关系，合作方必须绑定当前店。
+  const hosting = { method: 'GET', path: 'vehicles/intake-source-owners?type=hosting&keyword=' + phone, right: manage } as const
+  const partner = { ...hosting, path: 'vehicles/intake-source-owners?type=partner&keyword=' + key }
+  for (const prefix of ['ops', 'admin']) {
+    await grant(local, manage)
+    expect(await request(hosting, local, 200, prefix)).toEqual({ owners: [], hasMore: false })
+    await denied(hosting, local, prefix)
+    await db.hostingVehicleBinding.create({ data: { accountId: buyer, vehicleId: original, sourceType: 'hosting', plateNumber: key } })
+    for (const actor of [local, away, hq]) await grant(actor, manage)
+    for (const [route, id] of [[hosting, buyer], [partner, key]] as const) {
+      expect(await request(route, away, 200, prefix)).toEqual({ owners: [], hasMore: false })
+      for (const actor of [local, hq]) {
+        const data = await request(route, actor, 200, prefix)
+        expect(data).toEqual({ owners: [{ id, label: expect.any(String) }], hasMore: false })
+        expect(data.owners[0].label).not.toContain(key)
+        expect(data.owners[0].label).not.toContain(phone)
+      }
+    }
+    await db.hostingVehicleBinding.deleteMany({ where: { accountId: buyer } })
+    expect(ids((await request(hosting, hq, 200, prefix)).owners)).toEqual([buyer])
+  }
   const intake = await exercise({ method: 'POST', path: 'vehicle-intakes', right: manage, body: { scene: 'partner_supply', sourceId: key, storeId: store, partnerId: key, signerAccountId: buyer, vehicleId: original } }, 'intake') // 24
   expect(intake.storeId).toBe(store)
   const [entries, outside] = await lists(`vehicle-intakes?sourceId=${key}`, manage) // 23
@@ -337,6 +379,7 @@ afterAll(async () => {
       db.rentalAdditionalCharge.deleteMany({ where: { orderId } }), db.orderStatusLog.deleteMany({ where: { orderId } }),
       db.fulfillmentTaskLog.deleteMany({ where: { task: { orderId } } }), db.fulfillmentTask.deleteMany({ where: { OR: [{ orderId }, { createdById: local }] } }),
       db.vehicleLock.deleteMany({ where: { orderNo: orderId } }), db.order.deleteMany({ where: { id: orderId } }),
+      db.hostingVehicleBinding.deleteMany({ where: { accountId: buyer } }),
       db.vehicleRentalPriceRule.deleteMany({ where: { createdById: hq } }), db.vehicle.deleteMany({ where: { id: { in: cars } } }),
       db.brandModelProfile.deleteMany({ where: { brand: key } }), db.valueFee.deleteMany({ where: { id: { in: [key, local, away] } } }),
       db.session.deleteMany({ where: { accountId: { in: accounts } } }), db.account.deleteMany({ where: { id: { in: accounts } } }),

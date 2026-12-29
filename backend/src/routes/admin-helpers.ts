@@ -125,7 +125,7 @@ export async function getAdminAuthorizationContext(
       targetId: actionCode,
       metadata: {
         actionCode,
-        ...(actionCode === channelDiffManage ? { method: request.method, path: request.url.split('?')[0] } : {}),
+        ...([channelDiffManage, 'orders.aftersale.resolutions.manage', 'orders.aftersale.expenses.review', 'vehicles.manage'].includes(actionCode) ? { method: request.method, path: request.url.split('?')[0] } : {}),
         permissions,
         roles: roles.map((role) => role.code)
       }
