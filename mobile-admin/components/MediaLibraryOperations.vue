@@ -6,7 +6,7 @@
     </label>
     <view class="media-panel__actions">
       <button class="media-button" size="mini" :disabled="busy" @tap="objects">查看 OSS 目录</button>
-      <button class="media-button" size="mini" :disabled="busy" @tap="test">测试连接</button>
+      <button v-if="canTestConnection" class="media-button" size="mini" :disabled="busy" @tap="test">测试连接</button>
     </view>
     <view v-if="oss" class="media-panel__item">
       <view>{{ oss.configured ? '已配置对象存储' : '尚未配置对象存储' }}</view>
@@ -56,7 +56,7 @@
 <script setup>
 import { ref } from 'vue'
 import { request } from '../utils/api.js'
-defineProps({ platform: Boolean })
+const props = defineProps({ platform: Boolean, canTestConnection: Boolean })
 const base = '/ops/v1/media-library', busy = ref(false), notice = ref(''), prefix = ref(''), oss = ref(null), status = ref(0), items = ref([]), reasons = ref({}), page = ref(0), pages = ref(0), result = ref(null), audits = ref([])
 const states = Object.entries({ '': '全部', pending: '待处理', processing: '处理中', failed: '失败', completed: '完成' }).map(([value,name]) => ({ value, name }))
 const ownerLabel = code => ({ hosting_owner_car_application: '自有车托管', community_post: '社区帖子' })[code] || '其他业务'
@@ -64,7 +64,20 @@ const label = code => states.find(item => item.value === code)?.name || '状态�
 async function run(work) { if (busy.value) return; busy.value = true; notice.value = ''; try { await work() } catch (cause) { notice.value = cause.message || '请求失败' } finally { busy.value = false } }
 const confirm = content => new Promise(resolve => uni.showModal({ title: '确认操作', content, success: r => resolve(r.confirm), fail: () => resolve(false) }))
 function objects() { return run(async () => { oss.value = await request(base + '/oss/objects', { data: { prefix: prefix.value } }); if (!oss.value.items.length) notice.value = '当前目录暂无对象' }) }
-function test() { return run(async () => { const response = await request(base + '/oss/test-connection', { method: 'POST' }); notice.value = `OSS 已连接，存储空间 ${response.bucket}` }) }
+function test() {
+  if (!props.canTestConnection) return
+  return run(async () => {
+    const failure = '连接失败，请稍后重试'
+    try {
+      const response = await request(base + '/oss/test-connection', { method: 'POST' })
+      notice.value = response?.ok === true ? '连接成功' : failure
+    } catch (cause) {
+      if (cause?.statusCode === 403) notice.value = '没有系统设置管理权限'
+      else if (cause?.statusCode === 409) notice.value = '存储配置不可用，请检查系统设置'
+      else notice.value = failure
+    }
+  })
+}
 let appliedStatus = ''
 async function fetchJobs(n) { if (n === 1) appliedStatus = states[status.value].value; const response = await request(base + '/promotions', { data: { ...(appliedStatus ? { status: appliedStatus } : {}), page: n, pageSize: 20 } }); items.value = [...(n === 1 ? [] : items.value), ...response.items]; page.value = n; pages.value = response.pagination.pages; if (!items.value.length) notice.value = '暂无处理任务' }
 function jobs(n) { return run(() => fetchJobs(n)) }

@@ -187,6 +187,7 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/community\/(?:topics|recommendations)(?:\/.*)?$/, actionCode: 'community.operations.manage' },
   { pattern: /^\/v1\/community\/(?:comments|reports)(?:\/.*)?$/, actionCode: 'community.reports.handle' },
   { pattern: /^\/v1\/content(?:\/.*)?$/, actionCode: 'content.page_decoration.manage' },
+  { methods: ['POST'], pattern: /^\/v1\/media-library\/oss\/test-connection$/, actionCode: 'system.settings.manage' },
   { pattern: /^\/v1\/media-library(?:\/.*)?$/, actionCode: 'content.page_decoration.manage' },
   { pattern: /^\/v1\/help\/feedback(?:\/.*)?$/, actionCode: 'content.customer_service.manage' },
   { pattern: /^\/v1\/conversations(?:\/.*)?$/, actionCode: 'content.customer_service.manage' },

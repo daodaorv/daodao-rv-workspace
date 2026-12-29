@@ -226,16 +226,23 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
     }
   })
 
-  app.post('/v1/media-library/oss/test-connection', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await authorize(request)
-    const config = await resolveOssConfig(app.prisma)
-    const client = createOssClient(config)
-    if (!client || !isOssConfigUsable(config)) return reply.status(409).send({ code: 409, message: 'OSS 配置不完整，请先保存端点、地域、存储空间和访问密钥', data: null })
+  app.post('/v1/media-library/oss/test-connection', { preHandler: [app.authenticate], logLevel: 'info' }, async (request, reply) => {
+    await getAdminAuthorizationContext(app, request, 'system.settings.manage')
+    const traceId = nanoid()
+    function result(status: number, code: string, message: string) {
+      const data = { ok: status === 200, code, traceId }
+      if (data.ok) request.log.info(data, '对象存储连接测试')
+      else request.log.warn(data, '对象存储连接测试')
+      return reply.status(status).send(data.ok ? success(data, message) : { code: status, message, data })
+    }
     try {
+      const config = await resolveOssConfig(app.prisma)
+      const client = createOssClient(config)
+      if (!client || !isOssConfigUsable(config)) return result(409, 'OSS_NOT_CONFIGURED', '存储配置不可用，请检查系统设置')
       await client.list({ prefix: config.pathPrefix ? `${config.pathPrefix}/` : '', 'max-keys': 1 }, {})
-      return success({ connected: true, bucket: config.bucket, endpoint: config.endpoint })
+      return result(200, 'OSS_CONNECTED', '连接成功')
     } catch {
-      return reply.status(502).send({ code: 502, message: 'OSS 连接失败，请核对存储配置', data: null })
+      return result(502, 'OSS_CONNECTION_FAILED', '连接失败，请稍后重试')
     }
   })
 

@@ -1,3 +1,18 @@
+## 2026-12-30 · 事项 294 媒体库对象存储连接测试
+
+`POST /api/admin/v1/media-library/oss/test-connection` 与 `POST /api/ops/v1/media-library/oss/test-connection` 均要求在用总部员工在平台范围具备 `system.settings.manage`。无需装修权限。仅有 `content.page_decoration.manage` 或处于门店范围的员工返回 HTTP 403，记录一条 `system.permission.denied`，含操作人、动作码、方法和去查询串路径。顾客返回 403（请使用员工账号），未登录返回 401。其他媒体库操作与选择器权限不变。
+
+请求无需参数。仅使用服务端已保存的配置，请求体和查询串不能覆盖。两端均使用 `{ code: number, message: string, data: { ok: boolean, code: string, traceId: string } | null }`。鉴权拒绝时 `data` 为 `null`。连接结果的追踪号由服务端生成，关联仅含结果和追踪号的日志。不得回传配置、密钥标识或上游错误。以下依次为 HTTP 200、403、409、502 示例。
+
+```json
+{"code":0,"message":"连接成功","data":{"ok":true,"code":"OSS_CONNECTED","traceId":"dCRPXTzCunC4C8jtKsJ1e"}}
+{"code":403,"message":"没有系统设置管理权限","data":null}
+{"code":409,"message":"存储配置不可用，请检查系统设置","data":{"ok":false,"code":"OSS_NOT_CONFIGURED","traceId":"epnPqyI7WAmrZQZW67JrK"}}
+{"code":502,"message":"连接失败，请稍后重试","data":{"ok":false,"code":"OSS_CONNECTION_FAILED","traceId":"bAJUMmRpfza-O03c1EqRf"}}
+```
+
+配置读取、客户端初始化或连接异常统一返回 502。两端应按状态显示固定中文提示，移除 `connected`、`bucket`、`endpoint` 的读取。不要将该权限扩大到其他媒体操作。
+
 ## 2026-12-29 · 事项 281 管理端附件、还车审核与入场来源范围
 
 以下相对路径同时适用于 `/api/admin/v1` 和 `/api/ops/v1`。缺少对应动作权的有效员工请求返回 403，并写一条 `system.permission.denied`，记录操作人、动作码、请求方法及不含查询串的路径。

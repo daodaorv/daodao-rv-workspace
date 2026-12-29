@@ -4,7 +4,8 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { hashPassword } from '../src/lib/auth.js'
 import { prisma as db } from '../src/lib/prisma.js'
-import { memoryOss, testOssConfig } from './fixtures/oss-config-mock.js'
+import * as oss from '../src/services/oss-config-service.js'
+import { memoryOss } from './fixtures/oss-config-mock.js'
 
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 vi.mock('node:fs/promises', async importOriginal => ({
@@ -204,17 +205,45 @@ it('04 对象枚举按业务域及公开前缀授权', async () => {
   expect((await request(restricted, admin, 200)).items).toContainEqual(expect.objectContaining({ key: privateKey }))
 })
 
-it('05 门店无法测试连接，持装修权限的普通总部可读取桶名和端点', async () => {
-  // 现行接口忽略 authorize 返回的平台管理员标志，连接信息开放范围待另单评估。
-  const route = { method: 'POST', path: 'media-library/oss/test-connection' } as const
+it('05 两端连接测试仅限总部系统设置管理权限，拒绝仅审计一次且不读取配置', async () => {
+  const resolve = vi.spyOn(oss, 'resolveOssConfig')
   const list = vi.spyOn(memoryOss, 'list')
   try {
-    await guards(route)
-    expect(list).not.toHaveBeenCalled()
-    expect(await request(route, hq, 200)).toEqual({ connected: true, bucket: testOssConfig.bucket, endpoint: testOssConfig.endpoint })
-    expect(list).toHaveBeenCalledTimes(1)
-  } finally { list.mockRestore() }
-})
+    for (const prefix of ['admin', 'ops']) {
+      const path = `/api/${prefix}/v1/media-library/oss/test-connection`
+      const post = (actor: string) => app.inject({ method: 'POST', url: `${path}?probe=ignored`,
+        headers: actor ? { authorization: `Bearer ${tokens.get(actor)}` } : {} })
+      await grant(media)
+      resolve.mockClear()
+      list.mockClear()
+      expect((await post('')).statusCode).toBe(401)
+      expect((await post(buyer)).statusCode).toBe(403)
+      for (const actorId of [local, hq]) {
+        const where = { actorId, action: 'system.permission.denied' }
+        const previous = await db.adminAuditLog.findMany({ where, select: { id: true } })
+        const denied = await post(actorId)
+        expect(denied.statusCode).toBe(403)
+        expect(denied.json()).toEqual({ code: 403, message: '没有系统设置管理权限', data: null })
+        const audits = await db.adminAuditLog.findMany({ where: { ...where, id: { notIn: previous.map(row => row.id) } } })
+        expect(audits).toHaveLength(1)
+        expect(audits[0]).toMatchObject({ targetId: settings, metadata: { actionCode: settings, method: 'POST', path } })
+      }
+      expect(resolve).not.toHaveBeenCalled()
+      expect(list).not.toHaveBeenCalled()
+      await grant(settings)
+      for (const actor of [hq, admin]) {
+        const response = await post(actor)
+        expect(response.statusCode).toBe(200)
+        expect(response.json()).toEqual({ code: 0, message: '连接成功', data: { ok: true, code: 'OSS_CONNECTED', traceId: expect.any(String) } })
+      }
+      expect(list).toHaveBeenCalledTimes(2)
+    }
+  } finally {
+    resolve.mockRestore()
+    list.mockRestore()
+    await grant(media)
+  }
+}, 30000)
 
 it('06 公开素材同步写入内存，私有素材即使平台管理员也不能转公开', async () => {
   const route = { method: 'POST', path: `media-library/assets/${pub}/sync` } as const

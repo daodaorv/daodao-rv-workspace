@@ -8,15 +8,30 @@ import { hashPassword } from '../src/lib/auth.js'
 import { buildMediaObjectKey } from '../src/lib/media-key.js'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
-import { testOssConfig } from './fixtures/oss-config-mock.js'
+import * as oss from '../src/services/oss-config-service.js'
+import { memoryOss, testOssConfig } from './fixtures/oss-config-mock.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
+const diagnostics: unknown[] = []
 let adminToken = ''
 let originalPermissions: unknown = null
 
 beforeAll(async () => {
   app = await createApp()
+  app.addHook('onRequest', async request => {
+    if (!request.url.includes('/oss/test-connection')) return
+    const capture = (value: unknown, message?: string) => {
+      if (message === '对象存储连接测试') diagnostics.push(value)
+    }
+    request.log.info = capture
+    request.log.warn = capture
+  })
   await app.ready()
+  const identity = await app.inject({ url: '/ready/identity', headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN } })
+  expect(identity.statusCode).toBe(200)
+  const database = new URL(process.env.TEST_DATABASE_URL ?? '').pathname.slice(1)
+  expect(database).toMatch(/^daodao_test_run_[a-z0-9-]+$/)
+  expect(identity.json().data.databaseName).toBe(database)
   const role = await prisma.adminRolePermission.findUnique({ where: { roleCode: 'pc_admin' } })
   originalPermissions = role?.permissions ?? null
   const permissions = Array.isArray(role?.permissions) ? [...role.permissions, 'content.page_decoration.manage', 'system.settings.manage'] : ['content.page_decoration.manage', 'system.settings.manage']
@@ -29,6 +44,43 @@ beforeAll(async () => {
 afterAll(async () => { await prisma.adminRolePermission.update({ where: { roleCode: 'pc_admin' }, data: { permissions: originalPermissions as any } }).catch(() => undefined); await app.close() })
 
 describe('media library API contract', () => {
+  it.each(['admin', 'ops'])('%s 连接测试只使用预设，成功与失败仅返回状态及可关联的追踪号', async prefix => {
+    const post = () => app.inject({ method: 'POST', url: `/api/${prefix}/v1/media-library/oss/test-connection?region=ignored`,
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { bucket: 'ignored', endpoint: 'ignored', pathPrefix: 'ignored', enabled: false } })
+    const list = vi.spyOn(memoryOss, 'list')
+    const resolve = vi.spyOn(oss, 'resolveOssConfig')
+    const create = vi.spyOn(oss, 'createOssClient')
+    const traces = new Set<string>()
+    async function check(status: number, code: string, message: string) {
+      const response = await post()
+      expect(response.statusCode).toBe(status)
+      const data = { ok: status === 200, code, traceId: expect.stringMatching(/^[\w-]{21}$/) }
+      expect(response.json()).toEqual({ code: status === 200 ? 0 : status, message, data })
+      expect(diagnostics.splice(0)).toEqual([{ ...data, traceId: response.json().data.traceId }])
+      traces.add(response.json().data.traceId)
+    }
+    try {
+      await check(200, 'OSS_CONNECTED', '连接成功')
+      expect(create).toHaveBeenCalledWith(testOssConfig)
+      expect(list).toHaveBeenCalledWith({ prefix: '', 'max-keys': 1 }, {})
+      list.mockRejectedValueOnce(new Error('上游敏感详情'))
+      await check(502, 'OSS_CONNECTION_FAILED', '连接失败，请稍后重试')
+      resolve.mockResolvedValueOnce({ ...testOssConfig, enabled: false })
+      await check(409, 'OSS_NOT_CONFIGURED', '存储配置不可用，请检查系统设置')
+      resolve.mockRejectedValueOnce(new Error('配置读取详情'))
+      await check(502, 'OSS_CONNECTION_FAILED', '连接失败，请稍后重试')
+      create.mockImplementationOnce(() => { throw new Error('初始化详情') })
+      await check(502, 'OSS_CONNECTION_FAILED', '连接失败，请稍后重试')
+      expect(traces.size).toBe(5)
+      expect(list).toHaveBeenCalledTimes(2)
+    } finally {
+      list.mockRestore()
+      resolve.mockRestore()
+      create.mockRestore()
+    }
+  })
+
+
   it('仅对已回滚的事务冲突或原始 SQL 死锁最多尝试三次', async () => {
     const options = { isolationLevel: 'Serializable' } as const
     const conflict = new Prisma.PrismaClientKnownRequestError('冲突', { code: 'P2034', clientVersion: Prisma.prismaVersion.client })
