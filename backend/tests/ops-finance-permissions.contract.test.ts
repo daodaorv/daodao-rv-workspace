@@ -1,3 +1,5 @@
+import * as financeAudit from '../src/routes/finance/shared.js'
+import { createHttpError } from '../src/routes/admin-helpers.js'
 import { randomInt, randomUUID } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -26,6 +28,7 @@ const paymentNo = `pay${key}`
 const proofKey = `private/payments/${orderId}/transfer-proof/test.png`
 const bytes = Buffer.from('finance25')
 const view = 'finance.view'
+const campaigns = 'finance.wallet_campaigns.manage'
 const withdraw = 'wallet.withdrawals.review'
 const parking = 'hosting.operations.manage'
 const guarantee = 'finance.guarantees.manage'
@@ -238,18 +241,20 @@ it('POST payments/review', async () => {
 it('POST finance/wallet-recharge-campaigns', async () => {
   const path = 'finance/wallet-recharge-campaigns'
   const payload = { name: key, thresholdCents: 100, rewardType: 'fixed', rewardCents: 10, startsAt: '2099-01-01T00:00:00Z' }
+  await denied('POST', path, [view], payload)
   await denied('POST', path, ['finance.wallet.adjust'], payload)
   expect(await db.walletRechargeCampaign.count({ where: { name: key } })).toBe(0)
-  expect(await allowed('POST', path, [view], payload)).toMatchObject({ name: key, createdById: reviewer, status: 'draft' })
+  expect(await allowed('POST', path, [campaigns], payload)).toMatchObject({ name: key, createdById: reviewer, status: 'draft' })
 })
 
 it('PATCH finance/wallet-recharge-campaigns/:id/status', async () => {
   const row = await db.walletRechargeCampaign.create({ data: { name: `发布${key}`, thresholdAmount: 100, rewardType: 'fixed', rewardAmount: 10, startsAt: new Date('2099-01-01'), createdById: reviewer } })
   const path = `finance/wallet-recharge-campaigns/${row.id}/status`
   const payload = { status: 'published' }
+  await denied('PATCH', path, [view], payload)
   await denied('PATCH', path, ['finance.wallet.adjust'], payload)
   expect(await db.walletRechargeCampaign.findUniqueOrThrow({ where: { id: row.id } })).toEqual(row)
-  expect(await allowed('PATCH', path, [view], payload)).toMatchObject({ id: row.id, status: 'published', approvedById: reviewer })
+  expect(await allowed('PATCH', path, [campaigns], payload)).toMatchObject({ id: row.id, status: 'published', approvedById: reviewer })
 })
 
 async function funds() {
@@ -332,4 +337,77 @@ it('POST hosting/static-parking/plans', async () => {
   expect(await count()).toBe(0)
   expect(await allowed('POST', path, [parking], payload)).toMatchObject(payload)
   expect(await count()).toBe(1)
+})
+
+it.each(['admin', 'ops'])('%s 充值奖励方案实时鉴权、幂等流转与审计回滚', async prefix => {
+  const url = `/api/${prefix}/v1/finance/wallet-recharge-campaigns`
+  const name = `${prefix}-${key}`
+  const body = { name, thresholdCents: 100, rewardType: 'fixed', rewardCents: 10, startsAt: '2099-01-01T00:00:00Z' }
+  const headers = { authorization: `Bearer ${token}` }
+  const create = (authenticated = true) => app.inject({ method: 'POST', url, payload: body, headers: authenticated ? headers : {} })
+  const change = (id: string, status: string, authenticated = true) => app.inject({
+    method: 'PATCH', url: `${url}/${id}/status`, payload: { status }, headers: authenticated ? headers : {}
+  })
+  const audits = { actorId: reviewer, targetType: 'wallet_recharge_campaign' }
+  const initialCount = await db.adminAuditLog.count({ where: audits })
+  await grant([campaigns])
+  expect((await app.inject({ url, headers })).statusCode).toBe(403)
+  const created = await create()
+  expect(created.statusCode, created.body).toBe(200)
+  const { id } = created.json().data
+  const draft = await db.walletRechargeCampaign.findUniqueOrThrow({ where: { id } })
+  expect(draft).toMatchObject({ status: 'draft', createdById: reviewer })
+  const deniedWrites = async (expected: number, authenticated = true) => {
+    expect((await create(authenticated)).statusCode).toBe(expected)
+    expect((await change(id, 'published', authenticated)).statusCode).toBe(expected)
+  }
+  await deniedWrites(401, false)
+  await db.account.update({ where: { id: reviewer }, data: { staffScope: 'store', staffStores: { create: { storeId } } } })
+  try {
+    await deniedWrites(403)
+  } finally {
+    await db.account.update({ where: { id: reviewer }, data: { staffScope: 'headquarters', staffStores: { deleteMany: {} } } })
+  }
+  for (const permissions of [[], ['finance.wallet.adjust'], [view]]) {
+    await grant(permissions)
+    await deniedWrites(403)
+  }
+  expect((await app.inject({ url, headers })).statusCode).toBe(200)
+  await grant([campaigns])
+  expect((await change(id, 'ended')).statusCode).toBe(409)
+  expect((await change(`missing-${key}`, 'published')).statusCode).toBe(404)
+  const write = financeAudit.writeFinanceAuditLog
+  const spy = vi.spyOn(financeAudit, 'writeFinanceAuditLog').mockImplementation(async (tx, input) => {
+    await write(tx, input)
+    throw createHttpError(409, '模拟审计写入失败')
+  })
+  try {
+    expect((await create()).statusCode).toBe(409)
+    expect((await change(id, 'published')).statusCode).toBe(409)
+    expect(spy).toHaveBeenCalledTimes(2)
+  } finally {
+    spy.mockRestore()
+  }
+  expect(await db.walletRechargeCampaign.count({ where: { name } })).toBe(1)
+  expect(await db.walletRechargeCampaign.findUniqueOrThrow({ where: { id } })).toEqual(draft)
+  expect(await db.adminAuditLog.count({ where: audits })).toBe(initialCount + 1)
+  const where = { ...audits, targetId: id, module: 'finance' }
+  expect(await db.adminAuditLog.findFirstOrThrow({ where })).toMatchObject({
+    action: 'wallet.recharge_campaign.create', before: { status: null }, after: { status: 'draft' }
+  })
+  let previous = 'draft'
+  for (const status of ['published', 'paused', 'published', 'paused', 'ended']) {
+    const result = await change(id, status)
+    expect(result.statusCode, result.body).toBe(200)
+    expect(result.json().data).toMatchObject({ id, status, approvedById: reviewer })
+    const replay = await change(id, status)
+    expect(replay.statusCode).toBe(200)
+    expect(replay.json().data).toEqual(result.json().data)
+    expect(await db.adminAuditLog.findMany({ where })).toContainEqual(expect.objectContaining({
+      action: `wallet.recharge_campaign.${status}`, before: { status: previous }, after: { status }
+    }))
+    previous = status
+  }
+  expect((await change(id, 'published')).statusCode).toBe(409)
+  expect(await db.adminAuditLog.count({ where })).toBe(6)
 })

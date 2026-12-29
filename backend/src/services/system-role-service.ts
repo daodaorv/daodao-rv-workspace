@@ -107,6 +107,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'cooperation.finance.adjustment.review', moduleCode: 'finance', label: '合作服务账单调整复核', dataScopeType: 'store_or_above', riskLevel: 'high' },
   { actionCode: 'finance.view', moduleCode: 'finance', label: '财务中心查看', dataScopeType: 'platform' },
   { actionCode: 'finance.hosting_cost.collect', moduleCode: 'finance', label: '托管成本授权收款', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
+  { actionCode: 'finance.wallet_campaigns.manage', moduleCode: 'finance', label: '钱包充值奖励方案管理', dataScopeType: 'platform', riskLevel: 'high' },
   { actionCode: 'finance.wallet.adjust', moduleCode: 'finance', label: '钱包充值与冲正', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
   {
     actionCode: 'finance.refunds.create',

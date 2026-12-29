@@ -117,6 +117,8 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['GET'], pattern: /^\/v1\/finance\/reconciliation\/files\/[^/]+\/download$/, actionCode: 'finance.reconciliation.export' },
   { methods: ['POST'], pattern: /^\/v1\/finance\/wallet\/(?:recharges|reversals)$/, actionCode: 'finance.wallet.adjust' },
   { methods: ['POST'], pattern: /^\/v1\/finance\/invite-reward-recoveries\/[^/]+\/recover$/, actionCode: 'finance.invite_rewards.settle' },
+  { methods: ['POST'], pattern: /^\/v1\/finance\/wallet-recharge-campaigns$/, actionCode: 'finance.wallet_campaigns.manage' },
+  { methods: ['PATCH'], pattern: /^\/v1\/finance\/wallet-recharge-campaigns\/[^/]+\/status$/, actionCode: 'finance.wallet_campaigns.manage' },
   { pattern: /^\/v1\/finance(?:\/.*)?$/, actionCode: 'finance.view' },
   { methods: ['POST'], pattern: /^\/v1\/wallet\/withdrawals\/[^/]+\/review$/, actionCode: 'wallet.withdrawals.review' },
   { methods: ['POST'], pattern: /^\/v1\/wallet\/withdrawals\/[^/]+\/transfer$/, actionCode: 'wallet.withdrawals.review' },
