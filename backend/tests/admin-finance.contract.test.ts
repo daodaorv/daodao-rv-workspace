@@ -1427,6 +1427,9 @@ describe('admin finance contract', () => {
         remark: '已核对渠道手续费差异，转入财务调整'
       }
     })
+    const imported = await prisma.channelReconciliationBatch.findUniqueOrThrow({ where: { id: importPayload.data.batch.id } })
+    expect(imported.createdById).toBeTruthy()
+    expect(resolveResponse.json().data.difference.reviewedById).toBe(imported.createdById)
     expect(resolveResponse.statusCode).toBe(200)
     expect(resolveResponse.json()).toMatchObject({
       code: 0,

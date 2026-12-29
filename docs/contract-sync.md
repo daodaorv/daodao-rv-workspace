@@ -1508,7 +1508,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - PC 管理端新增 `PATCH /api/admin/v1/finance/reconciliation/channel-differences/:id/review`，支持 `resolve`（确认处理）与 `ignore`（确认无需调整）。
 - 后端会在事务内更新差异行状态，并按剩余 `pending_review` 差异数量把批次状态更新为 `partially_resolved` 或 `resolved`。
 - 每次处理写入 `AdminAuditLog`，动作码为 `finance.reconciliation.channel_diff.review`，目标类型为 `channel_reconciliation_difference`。
-- PC 财务中心渠道差异表新增处理状态和“确认处理 / 忽略”按钮，仍沿用 `finance.reconciliation.export` 权限。
+- PC 财务中心渠道差异表新增处理状态和“确认处理 / 忽略”按钮，导入和复核现统一要求 `finance.reconciliation.channel_diff.manage`，详见下文双端对账契约。
 - 当前节点不自动改动支付、退款、钱包或总账记录；差异处理只是财务人工复核闭环，正式账务调整凭证见 4.28，审批口径仍需后续增强。
 - 当前已通过验证：
   - `npm --prefix backend run prisma:generate`
@@ -2248,7 +2248,15 @@ PC 和员工端分别使用 `/api/admin/v1/tours` 与 `/api/ops/v1/tours`。订�
 
 `/api/ops/v1/finance` 的 `payments`、`guarantees`、`wallet-transactions`、`operating-report`、`invite-rewards` 与 `invite-reward-recoveries` 共用 PC 服务与金额单位。服务端每次校验启用的移动员工账号、实时权限、无绑定门店及无门店操作员角色。平台钱包调整要求 `finance.wallet.adjust`，保证金退款要求 `finance.guarantees.manage`，邀请结算和追回要求 `finance.invite_rewards.settle`。
 
-`reconciliation/export` 生成文件及操作审计，返回员工端专用下载地址。`reconciliation/batches` 和 `batches/:id/differences` 分页查看批次及差异。渠道比较、差异复核及文件读取要求 `finance.reconciliation.export`，调整凭证另外要求 `finance.reconciliation.adjust` 和固定确认文案。复核和调整锁定差异，重复办理返回冲突。钱包沿用幂等键和原交易冲正规则。
+`reconciliation/export` 生成文件及操作审计，返回员工端专用下载地址。文件生成及下载要求 `finance.reconciliation.export`。钱包沿用幂等键和原交易冲正规则。
+
+**双端对账契约（2026-12-29）**
+
+导入与复核路径相对于 `/api/admin/v1/finance/reconciliation` 和 `/api/ops/v1/finance/reconciliation`。两端均实时核验总部员工及平台权限，门店无权访问。
+
+- `POST /channel-diffs` 和 `PATCH /channel-differences/:id/review` 只接受 `finance.reconciliation.channel_diff.manage`。仅 `pc_admin` 和 `finance_admin` 默认具备，已有角色权限清单优先，不自动补授。允许本人复核，保存创建和复核人员、时间及审计。事务锁定批次和差异，只处理 `pending_review`，重复复核返回 409，按剩余待复核数重算批次状态。导入与复核均不记账、不结算。
+- 仅员工端 `GET /api/ops/v1/finance/reconciliation/batches` 和 `GET /api/ops/v1/finance/reconciliation/batches/:id/differences` 提供历史查询。总部员工持差异管理权或 `finance.reconciliation.export` 任一即可读取。页码 `page` 默认 1，`pageSize` 默认 20，范围 1 至 50，均为正整数。返回 `data.items` 和 `data.total`，批次按创建时间和编号字段 `id` 降序，差异按同一顺序键升序。
+- 仅导出权导入或复核均返回 403，业务数据不变，每次拒绝写入一条 `system.permission.denied`，记录操作人、请求方法、不含查询参数的路径和所需动作码。单持 `finance.view`、`finance.reconciliation.adjust` 或 `finance.commission.manage` 均无上述读写权限。调整凭证仍单独要求 `finance.reconciliation.adjust` 和固定确认文案。
 
 ### 营地原路退款（2026-11-26）
 
