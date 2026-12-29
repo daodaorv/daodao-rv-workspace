@@ -32,6 +32,14 @@ describe('app shell navigation', () => {
     return menuGroups.find((group) => group.items.some((item) => item.to === path))?.key
   }
 
+  it('财务查看权限可进入充值奖励方案，调账权限不能替代查看权限', () => {
+    const path = '/finance/recharge-campaigns'
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    expect(router.resolve(path).meta.actionCode).toBe('finance.view')
+    expect(buildAuthorizedMenuItems(new Set(['finance.view'])).some(item => item.to === path)).toBe(true)
+    expect(buildAuthorizedMenuItems(new Set(['finance.wallet.adjust'])).some(item => item.to === path)).toBe(false)
+  })
+
   it('filters sidebar entries by current account permissions', () => {
     const visibleItems = buildAuthorizedMenuItems(new Set(['dashboard.view', 'finance.view']))
 

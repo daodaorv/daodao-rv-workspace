@@ -1,3 +1,7 @@
+## 2026-12-29 · 事项 265 钱包充值奖励方案
+
+`/api/admin/v1/finance/wallet-recharge-campaigns` 与 `/api/ops/v1/finance/wallet-recharge-campaigns` 均限平台员工。GET 仍需 `finance.view`，POST 创建草稿和 PATCH `/:id/status` 均需高风险专权 `finance.wallet_campaigns.manage`。仅 `pc_admin` 默认拥有，已保存的角色权限优先，不自动补权。创建、发布、暂停和结束与操作人及前后状态审计同事务提交。重复设置当前状态不重复写入，非法流转返回 409，方案不存在返回 404。
+
 ## 2026-12-27 · 事项 189 企业钱包保证金
 
 所有金额均为整数分。所有写请求使用 POST，带 8 至 100 字符 `idempotencyKey`。同一操作人、动作和键重放相同业务参数，返回首次成功快照，异参返回 409。支付密码每次验证且不入事件。超时先用原键原参数重试，再刷新详情。金额或版本变更必须重新确认并换键。建池、门店登记以外的操作必传池 `version`，每次成功变更后递增。未明确允许的操作默认关闭。
