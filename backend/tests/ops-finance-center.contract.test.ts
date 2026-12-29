@@ -1,3 +1,5 @@
+import { Agent, get, type IncomingHttpHeaders } from 'node:http'
+import { setImmediate } from 'node:timers/promises'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -201,5 +203,76 @@ it('移动对账仅导出与仅调整的七个动作独立授权', async () => {
   } finally {
     await prisma.account.update({ where: { id: staffId }, data: { roles } })
     await prisma.adminRolePermission.deleteMany({ where: { roleCode } })
+  }
+})
+
+it.each(['ops', 'admin'])('%s 对账文件在复用的 HTTP/1.1 连接上每次只发送一次', async prefix => {
+  const root = `/api/${prefix}/v1/finance/reconciliation/`
+  const headers = { authorization }
+  const exported = await app.inject({ method: 'GET', url: `${root}export?from=2026-01-01&to=2026-01-02`, headers })
+  expect(exported.statusCode, exported.body).toBe(200)
+  const { id } = exported.json().data.file
+  const file = await prisma.reconciliationFile.findUniqueOrThrow({ where: { id } })
+  const url = `${root}files/${id}/download`
+  const auditCount = () => prisma.adminAuditLog.count({ where: { actorId: staffId, action: { not: 'system.permission.denied' } } })
+  const before = await auditCount()
+  expect((await app.inject({ method: 'GET', url: `${root}files/missing/download`, headers })).statusCode).toBe(404)
+  await prisma.account.update({ where: { id: staffId }, data: { roles: [] } })
+  try {
+    expect((await app.inject({ method: 'GET', url, headers })).statusCode).toBe(403)
+  } finally {
+    await prisma.account.update({ where: { id: staffId }, data: { roles } })
+  }
+
+  const server = await createApp()
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 })
+  const traces = new Map<string, { sends: number[]; responses: number[]; logs: string[] }>()
+  server.addHook('onRequest', async request => {
+    const logs: string[] = []
+    traces.set(request.id, { sends: [], responses: [], logs })
+    for (const level of ['warn', 'error'] as const) {
+      request.log[level] = (entry: { err?: { code?: string }; code?: string }) => {
+        logs.push(`${level}: ${entry?.err?.code ?? entry?.code ?? 'unknown'}`)
+      }
+    }
+  })
+  server.addHook('onSend', async (request, reply, payload) => {
+    traces.get(request.id)!.sends.push(reply.statusCode)
+    await setImmediate()
+    return payload
+  })
+  server.addHook('onResponse', async (request, reply) => {
+    traces.get(request.id)!.responses.push(reply.statusCode)
+  })
+  try {
+    const origin = await server.listen({ host: '127.0.0.1', port: 0 })
+    const download = () => new Promise<{ body: Buffer; headers: IncomingHttpHeaders; status?: number; version: string; reused: boolean }>((resolve, reject) => {
+      const req = get(origin + url, { headers, agent }, res => {
+        const chunks: Buffer[] = []
+        res.on('data', chunk => chunks.push(chunk))
+        res.on('error', reject)
+        res.on('end', () => resolve({ body: Buffer.concat(chunks), headers: res.headers, status: res.statusCode, version: res.httpVersion, reused: req.reusedSocket }))
+      })
+      req.on('error', reject)
+    })
+    const bytes = Buffer.from(file.csvText)
+    for (const reused of [false, true]) {
+      const response = await download()
+      await setImmediate()
+      expect.soft([...traces.values()].at(-1)).toEqual({ sends: [200], responses: [200], logs: [] })
+      expect(response.version).toBe('1.1')
+      expect(response.reused).toBe(reused)
+      expect(response.status).toBe(200)
+      expect(response.headers['content-type']).toBe('text/csv; charset=utf-8')
+      expect(response.headers['content-disposition']).toBe(`attachment; filename="${file.fileName}"`)
+      expect(response.headers['content-length']).toBe(String(bytes.length))
+      expect(response.body).toEqual(bytes)
+    }
+    expect(traces.size).toBe(2)
+    expect(await auditCount()).toBe(before)
+    expect(await prisma.reconciliationFile.findUniqueOrThrow({ where: { id } })).toEqual(file)
+  } finally {
+    agent.destroy()
+    await server.close()
   }
 })

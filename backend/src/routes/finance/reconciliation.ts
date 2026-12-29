@@ -928,7 +928,7 @@ export function registerFinanceGetV1FinanceReconciliationFilesByIdDownloadRoute(
       throw createHttpError(404, 'reconciliation file not found')
     }
 
-    reply
+    return reply
       .header('content-type', file.contentType)
       .header('content-disposition', `attachment; filename="${file.fileName}"`)
       .send(file.csvText)

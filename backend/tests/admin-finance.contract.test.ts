@@ -1178,6 +1178,7 @@ describe('admin finance contract', () => {
       }
     })
 
+    const storedFile = await prisma.reconciliationFile.findUniqueOrThrow({ where: { id: exportPayload.data.file.id } })
     const downloadResponse = await app.inject({
       method: 'GET',
       url: exportPayload.data.file.downloadUrl,
@@ -1188,6 +1189,7 @@ describe('admin finance contract', () => {
     expect(downloadResponse.statusCode).toBe(200)
     expect(downloadResponse.headers['content-type']).toContain('text/csv')
     expect(downloadResponse.headers['content-disposition']).toContain(exportPayload.data.file.fileName)
+    expect(downloadResponse.rawPayload).toEqual(Buffer.from(storedFile.csvText))
     expect(downloadResponse.body).toContain('wallet_transaction')
 
     const duplicateResponse = await app.inject({
