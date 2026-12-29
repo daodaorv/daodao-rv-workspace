@@ -134,12 +134,14 @@
             <template #default="{ row }">
               <el-button link type="primary" @click="openAftersaleDetail('expense', row)">详情</el-button>
               <el-button link type="primary" @click="openOrderDetail(row.orderNo)">订单详情</el-button>
-              <el-button link type="success" :disabled="row.status !== 'pending' || !canRunAftersaleAction('orders.aftersale.expenses.review')" :loading="activeId === row.id" @click="handleExpenseReview(row, 'approve')">通过</el-button>
-              <el-button link type="danger" :disabled="row.status !== 'pending' || !canRunAftersaleAction('orders.aftersale.expenses.review')" :loading="activeId === row.id" @click="handleExpenseReview(row, 'reject')">驳回</el-button>
-              <el-button link type="success" :disabled="row.status !== 'approved' || !row.invoiceNo || !canRunAftersaleAction('orders.aftersale.tax_invoices.validate')" :loading="activeId === row.id" @click="handleExpenseTaxValidation(row, 'valid')">税票有效</el-button>
-              <el-button link type="warning" :disabled="row.status !== 'approved' || !canRunAftersaleAction('orders.aftersale.tax_invoices.validate')" :loading="activeId === row.id" @click="handleExpenseTaxValidation(row, 'invalid')">税票异常</el-button>
-              <el-button link type="info" :disabled="row.status !== 'approved' || !canRunAftersaleAction('orders.aftersale.tax_invoices.validate')" :loading="activeId === row.id" @click="handleExpenseTaxValidation(row, 'not_applicable')">无需税票</el-button>
-              <el-button link type="primary" :disabled="row.status !== 'approved' || !canRunAftersaleAction('orders.aftersale.vendor_settlements.create')" :loading="activeId === row.id" @click="openVendorSettlementDrawer(row)">生成结算</el-button>
+              <template v-if="headquarters">
+                <el-button link type="success" :disabled="row.status !== 'pending' || !canRunAftersaleAction('orders.aftersale.expenses.review')" :loading="activeId === row.id" @click="handleExpenseReview(row, 'approve')">通过</el-button>
+                <el-button link type="danger" :disabled="row.status !== 'pending' || !canRunAftersaleAction('orders.aftersale.expenses.review')" :loading="activeId === row.id" @click="handleExpenseReview(row, 'reject')">驳回</el-button>
+                <el-button link type="success" :disabled="row.status !== 'approved' || !row.invoiceNo || !canRunAftersaleAction('orders.aftersale.tax_invoices.validate')" :loading="activeId === row.id" @click="handleExpenseTaxValidation(row, 'valid')">税票有效</el-button>
+                <el-button link type="warning" :disabled="row.status !== 'approved' || !canRunAftersaleAction('orders.aftersale.tax_invoices.validate')" :loading="activeId === row.id" @click="handleExpenseTaxValidation(row, 'invalid')">税票异常</el-button>
+                <el-button link type="info" :disabled="row.status !== 'approved' || !canRunAftersaleAction('orders.aftersale.tax_invoices.validate')" :loading="activeId === row.id" @click="handleExpenseTaxValidation(row, 'not_applicable')">无需税票</el-button>
+                <el-button link type="primary" :disabled="row.status !== 'approved' || !canRunAftersaleAction('orders.aftersale.vendor_settlements.create')" :loading="activeId === row.id" @click="openVendorSettlementDrawer(row)">生成结算</el-button>
+              </template>
             </template>
           </el-table-column>
         </el-table>
@@ -179,11 +181,13 @@
             <template #default="{ row }">
               <el-button link type="primary" @click="openAftersaleDetail('vendor_settlement', row)">详情</el-button>
               <el-button link type="primary" @click="openOrderDetail(row.orderNo)">订单详情</el-button>
-              <el-button link type="primary" :disabled="row.status !== 'pending' || !canRunAftersaleAction('orders.aftersale.vendor_settlements.manage')" :loading="activeId === row.id" @click="handleVendorSettlementStatus(row, 'confirmed')">确认</el-button>
-              <el-button link type="success" :disabled="row.status !== 'confirmed' || !canRunAftersaleAction('orders.aftersale.vendor_payments.proof')" :loading="activeId === row.id" @click="openVendorPaymentProofDrawer(row)">登记付款</el-button>
-              <el-button link type="warning" :disabled="row.status !== 'confirmed' || !canRunAftersaleAction('orders.aftersale.vendor_payments.callback')" :loading="activeId === row.id" @click="openVendorPaymentCallbackDrawer(row)">渠道回调</el-button>
-              <el-button link type="danger" :disabled="!canRetryChannelCallback(row) || !canRunAftersaleAction('orders.aftersale.vendor_payments.callback')" :loading="activeId === row.channelCallback?.jobId" @click="retryVendorPaymentChannelCallback(row)">失败重试</el-button>
-              <el-button link type="danger" :disabled="!canChangeIncidentVendorSettlementStatus(row.status) || !canRunAftersaleAction('orders.aftersale.vendor_settlements.manage')" :loading="activeId === row.id" @click="handleVendorSettlementStatus(row, 'cancelled')">取消</el-button>
+              <template v-if="headquarters">
+                <el-button link type="primary" :disabled="row.status !== 'pending' || !canRunAftersaleAction('orders.aftersale.vendor_settlements.manage')" :loading="activeId === row.id" @click="handleVendorSettlementStatus(row, 'confirmed')">确认</el-button>
+                <el-button link type="success" :disabled="row.status !== 'confirmed' || !canRunAftersaleAction('orders.aftersale.vendor_payments.proof')" :loading="activeId === row.id" @click="openVendorPaymentProofDrawer(row)">登记付款</el-button>
+                <el-button link type="warning" :disabled="row.status !== 'confirmed' || !canRunAftersaleAction('orders.aftersale.vendor_payments.callback')" :loading="activeId === row.id" @click="openVendorPaymentCallbackDrawer(row)">渠道回调</el-button>
+                <el-button link type="danger" :disabled="!canRetryChannelCallback(row) || !canRunAftersaleAction('orders.aftersale.vendor_payments.callback')" :loading="activeId === row.channelCallback?.jobId" @click="retryVendorPaymentChannelCallback(row)">失败重试</el-button>
+                <el-button link type="danger" :disabled="!canChangeIncidentVendorSettlementStatus(row.status) || !canRunAftersaleAction('orders.aftersale.vendor_settlements.manage')" :loading="activeId === row.id" @click="handleVendorSettlementStatus(row, 'cancelled')">取消</el-button>
+              </template>
             </template>
           </el-table-column>
         </el-table>
@@ -671,6 +675,7 @@ import {
 import AftersaleAssetUploader from '../components/AftersaleAssetUploader.vue'
 import type { AdminIncidentExpenseRecord, AdminIncidentRecord, AdminIncidentResolutionRecord, AdminIncidentVendorSettlementRecord, AdminRenewalRecord } from '@/api/types/aftersale'
 import type { AdminChannelCallbackStatus } from '@/api/types/shared'
+import { fetchWorkspace } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
 import {
   buildIncidentCreatePlan,
@@ -713,6 +718,7 @@ const orderIdFilter = ref('')
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const headquarters = ref(false)
 const incidents = ref<AdminIncidentRecord[]>([])
 const resolutions = ref<AdminIncidentResolutionRecord[]>([])
 const expenses = ref<AdminIncidentExpenseRecord[]>([])
@@ -1125,16 +1131,19 @@ function uploadExpenseAsset(file: File) {
 }
 
 function uploadVendorSettlementAsset(file: File) {
+  if (!headquarters.value) return Promise.reject(new Error('请切换至总部工作区'))
   return uploadIncidentAssetFor(selectedVendorSettlementExpense.value?.incidentId, file, 'attachment')
 }
 
 function uploadVendorPaymentProofAsset(file: File) {
+  if (!headquarters.value) return Promise.reject(new Error('请切换至总部工作区'))
   return selectedVendorPaymentSettlement.value
     ? uploadAdminIncidentVendorSettlementAsset(selectedVendorPaymentSettlement.value.id, file, 'transfer-proof')
     : Promise.reject(new Error('缺少供应商结算单 ID，无法上传付款凭证'))
 }
 
 function uploadVendorPaymentCallbackAsset(file: File) {
+  if (!headquarters.value) return Promise.reject(new Error('请切换至总部工作区'))
   return selectedVendorPaymentCallbackSettlement.value
     ? uploadAdminIncidentVendorSettlementAsset(selectedVendorPaymentCallbackSettlement.value.id, file, 'transfer-proof')
     : Promise.reject(new Error('缺少供应商结算单 ID，无法上传付款凭证'))
@@ -1272,6 +1281,7 @@ async function loadAll() {
 }
 
 function openVendorSettlementDrawer(expense: AdminIncidentExpenseRecord) {
+  if (!headquarters.value) return
   if (!canRunAftersaleAction('orders.aftersale.vendor_settlements.create')) {
     ElMessage.warning('缺少供应商结算创建权限')
     return
@@ -1293,6 +1303,7 @@ function openVendorSettlementDrawer(expense: AdminIncidentExpenseRecord) {
 }
 
 async function submitVendorSettlement() {
+  if (!headquarters.value) return
   const plan = buildIncidentVendorSettlementCreatePlan({
     activeId: activeId.value,
     expense: selectedVendorSettlementExpense.value,
@@ -1322,6 +1333,7 @@ async function submitVendorSettlement() {
 }
 
 function openVendorPaymentProofDrawer(settlement: AdminIncidentVendorSettlementRecord) {
+  if (!headquarters.value) return
   if (!canRunAftersaleAction('orders.aftersale.vendor_payments.proof')) {
     ElMessage.warning('缺少供应商付款登记权限')
     return
@@ -1339,6 +1351,7 @@ function openVendorPaymentProofDrawer(settlement: AdminIncidentVendorSettlementR
 }
 
 function openVendorPaymentCallbackDrawer(settlement: AdminIncidentVendorSettlementRecord) {
+  if (!headquarters.value) return
   if (!canRunAftersaleAction('orders.aftersale.vendor_payments.callback')) {
     ElMessage.warning('缺少供应商付款回调权限')
     return
@@ -1362,6 +1375,7 @@ function openVendorPaymentCallbackDrawer(settlement: AdminIncidentVendorSettleme
 }
 
 async function submitVendorPaymentProof() {
+  if (!headquarters.value) return
   const plan = buildIncidentVendorSettlementPaymentProofPlan({
     activeId: activeId.value,
     settlement: selectedVendorPaymentSettlement.value,
@@ -1394,6 +1408,7 @@ async function submitVendorPaymentProof() {
 }
 
 async function submitVendorPaymentCallback() {
+  if (!headquarters.value) return
   const plan = buildIncidentVendorSettlementPaymentCallbackPlan({
     activeId: activeId.value,
     settlement: selectedVendorPaymentCallbackSettlement.value,
@@ -1505,6 +1520,7 @@ function canRetryChannelCallback(settlement: AdminIncidentVendorSettlementRecord
 }
 
 async function retryVendorPaymentChannelCallback(settlement: AdminIncidentVendorSettlementRecord) {
+  if (!headquarters.value) return
   if (!canRunAftersaleAction('orders.aftersale.vendor_payments.callback')) {
     ElMessage.warning('缺少供应商付款回调权限')
     return
@@ -1532,6 +1548,7 @@ async function handleVendorSettlementStatus(
   settlement: AdminIncidentVendorSettlementRecord,
   status: 'confirmed' | 'paid' | 'cancelled'
 ) {
+  if (!headquarters.value) return
   const plan = buildIncidentVendorSettlementStatusPlan({
     activeId: activeId.value,
     settlement,
@@ -1614,6 +1631,7 @@ async function submitExpense() {
 }
 
 async function handleExpenseReview(expense: AdminIncidentExpenseRecord, action: 'approve' | 'reject') {
+  if (!headquarters.value) return
   const plan = buildIncidentExpenseReviewPlan({
     activeId: activeId.value,
     expense,
@@ -1642,6 +1660,7 @@ async function handleExpenseTaxValidation(
   expense: AdminIncidentExpenseRecord,
   status: 'valid' | 'invalid' | 'not_applicable'
 ) {
+  if (!headquarters.value) return
   const remarks = {
     valid: '税票校验为有效',
     invalid: '税票校验为异常',
@@ -1927,7 +1946,12 @@ async function submitResolutionClaimCallback() {
   }
 }
 
-onMounted(loadAll)
+onMounted(() => {
+  void fetchWorkspace().then(workspace => {
+    headquarters.value = workspace.scope === 'headquarters' && !workspace.currentStoreId
+  }).catch(() => { headquarters.value = false })
+  void loadAll()
+})
 </script>
 
 <style scoped>

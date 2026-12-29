@@ -83,7 +83,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'orders.aftersale.resolutions.manage', moduleCode: 'orders', label: '理赔赔付处理', dataScopeType: 'store_or_above' },
   { actionCode: 'orders.aftersale.claim_callbacks.submit', moduleCode: 'orders', label: '理赔回调登记', dataScopeType: 'platform' },
   { actionCode: 'orders.aftersale.expenses.create', moduleCode: 'orders', label: '费用凭证创建', dataScopeType: 'store_or_above' },
-  { actionCode: 'orders.aftersale.expenses.review', moduleCode: 'orders', label: '费用凭证审核', dataScopeType: 'platform' },
+  { actionCode: 'orders.aftersale.expenses.review', moduleCode: 'orders', label: '费用凭证审核（总部）与还车附加费审核', dataScopeType: 'store_or_above' },
   { actionCode: 'orders.aftersale.tax_invoices.validate', moduleCode: 'orders', label: '税票校验', dataScopeType: 'platform' },
   { actionCode: 'orders.aftersale.vendor_settlements.create', moduleCode: 'orders', label: '生成售后供应商结算', dataScopeType: 'platform' },
   { actionCode: 'orders.aftersale.vendor_settlements.manage', moduleCode: 'orders', label: '确认或取消供应商结算', dataScopeType: 'platform' },
@@ -247,6 +247,9 @@ permissionCatalog.push(...additionalPermissionCatalogItems)
 const allPcAdminPermissions = permissionCatalog.filter(item => !item.actionCode.startsWith('finance.service_refunds.')).map((item) => item.actionCode)
 const storeBusinessPermissions = permissionCatalog.filter(item => ['store', 'store_or_above', 'self_or_store'].includes(item.dataScopeType)).map(item => item.actionCode)
 
+// 还车附加费审核须显式授权，不能随门店工作区白名单自动授予经理。
+const defaultManagerPermissions = storeBusinessPermissions.filter(code => code !== 'orders.aftersale.expenses.review')
+
 export function allowsStaffRoleScope(code: string, scope: string) {
   if (['store_manager', 'regional_manager', 'store_finance', 'store_customer_service', 'store_operator', 'mobile_admin'].includes(code)) return scope === 'store'
   if (['platform_customer_service', 'finance_admin', 'pc_admin'].includes(code)) return scope === 'headquarters'
@@ -316,12 +319,12 @@ export const roleDefinitions: SystemRoleDefinition[] = [
   {
     id: 14, code: 'store_manager', name: '门店经理', type: 'admin',
     description: '管理授权门店的业务及财务审核，不包含平台专属操作',
-    defaultPermissions: [...storeBusinessPermissions]
+    defaultPermissions: [...defaultManagerPermissions]
   },
   {
     id: 15, code: 'regional_manager', name: '区域经理', type: 'admin',
     description: '管理明确授权的多家门店，与门店经理使用相同业务权限，不自动获得其他门店权限',
-    defaultPermissions: [...storeBusinessPermissions]
+    defaultPermissions: [...defaultManagerPermissions]
   },
   {
     id: 13, code: 'store_finance', name: '门店财务', type: 'admin',

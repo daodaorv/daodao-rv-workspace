@@ -11,7 +11,7 @@ import { requiredVehicleSourceRoles } from '../services/vehicle-source-rules.js'
 import { buildVehicleInventoryCalendarPayload, createVehicleFromProfile, createVehicleSchema, createVehicleTransferSchema, inventoryCalendarQuerySchema, updateVehicleStatusSchema } from './admin-vehicles.js'
 import { registerOpsVehicleProfileRoutes } from './ops-vehicle-profile.js'
 import { registerAdminBrandModelRoutes } from './admin-brand-models.js'
-import { buildPagination, createHttpError, createPermissionDeniedAuditLog } from './admin-helpers.js'
+import { buildPagination, createHttpError, createPermissionDeniedAuditLog, getAdminAuthorizationContext } from './admin-helpers.js'
 
 const storeFields = { id: true, name: true, cityId: true, city: { select: { name: true } } } satisfies Prisma.StoreSelect
 const dateOnly = z.string().date().nullable()
@@ -47,6 +47,26 @@ function toVehicle({ vehicleType, store, ...vehicle }: Prisma.VehicleGetPayload<
     ...vehicle, vehicleType: normalizeVehicleType(vehicleType), typeLabel: getVehicleTypeLabel(vehicleType),
     store: storeSummary(store)
   }
+}
+
+export function registerIntakeSourceOwnerRoute(app: FastifyInstance) {
+  app.get('/v1/vehicles/intake-source-owners', { preHandler: app.authenticate }, async request => {
+    const { dataScope: scope } = await getAdminAuthorizationContext(app, request, 'vehicles.manage')
+    const storeId = scope.type === 'platform' ? null : scope.storeId
+    if (scope.type === 'store' && !storeId) throw createHttpError(403, '请选择已授权门店')
+    const { type, keyword, page } = z.object({ type: z.enum(['hosting', 'agency', 'partner']), keyword: z.string().trim().min(1).max(100), page: z.coerce.number().int().positive().default(1) }).parse(request.query)
+    if (type === 'hosting') {
+      const owner = await app.prisma.account.findFirst({ where: { status: 'active', userType: 'customer', phone: keyword,
+        ...(storeId ? { hostingVehicleBindings: { some: { status: 'active', contractStatus: 'active', terminatedAt: null, vehicle: { storeId } } } } : {})
+      }, select: { id: true } })
+      return success({ owners: owner ? [{ id: owner.id, label: '托管车主（已脱敏）' }] : [], hasMore: false })
+    }
+    const partners = await app.prisma.cooperationPartner.findMany({ where: { status: 'active',
+      ...(storeId ? { storeScopeMode: 'selected_stores', stores: { some: { storeId } } } : {}),
+      AND: requiredVehicleSourceRoles(type).map(role => ({ roles: { some: { role, status: 'active' } } })),
+      OR: [{ name: { contains: keyword } }, { partnerNo: { contains: keyword } }] }, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * 30, take: 31, select: { id: true, name: true, partnerNo: true } })
+    return success({ owners: partners.slice(0, 30).map(partner => ({ id: partner.id, label: `${Array.from(partner.name)[0] || '合'}*** · ***${partner.partnerNo.slice(-3)}` })), hasMore: partners.length > 30 })
+  })
 }
 
 export async function registerOpsVehicleLibraryRoutes(app: FastifyInstance) {
@@ -98,17 +118,7 @@ export async function registerOpsVehicleLibraryRoutes(app: FastifyInstance) {
       : undefined)
     return success({ id: vehicle.id, storeId: vehicle.storeId, status: vehicle.status })
   })
-  app.get('/v1/vehicles/intake-source-owners', { preHandler: app.authenticate }, async request => {
-    await vehicleStaffScope(app, request)
-    const { type, keyword, page } = z.object({ type: z.enum(['hosting', 'agency', 'partner']), keyword: z.string().trim().min(1).max(100), page: z.coerce.number().int().positive().default(1) }).parse(request.query)
-    if (type === 'hosting') {
-      const owner = await app.prisma.account.findFirst({ where: { status: 'active', userType: 'customer', phone: keyword }, select: { id: true, nickname: true } })
-      return success({ owners: owner ? [{ id: owner.id, label: owner.nickname || '托管车主' }] : [], hasMore: false })
-    }
-    const partners = await app.prisma.cooperationPartner.findMany({ where: { status: 'active', AND: requiredVehicleSourceRoles(type).map(role => ({ roles: { some: { role, status: 'active' } } })),
-      OR: [{ name: { contains: keyword } }, { partnerNo: { contains: keyword } }] }, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * 30, take: 31, select: { id: true, name: true, partnerNo: true } })
-    return success({ owners: partners.slice(0, 30).map(partner => ({ id: partner.id, label: `${partner.name} · ${partner.partnerNo}` })), hasMore: partners.length > 30 })
-  })
+  registerIntakeSourceOwnerRoute(app)
   app.get('/v1/vehicles', { preHandler: [app.authenticate] }, async request => {
     const scope = await vehicleStaffScope(app, request)
     const query = listVehiclesQuerySchema.parse(request.query)

@@ -73,7 +73,7 @@ import { registerHandoffParkingRoutes } from './routes/handoff-parking.js'
 import { registerHandoffProjectRoutes } from './routes/handoff-projects.js'
 import { registerHandoffDiscountRequests } from './routes/handoff-discount-requests.js'
 import { registerAdminValueFeeRoutes } from './routes/admin-value-fees.js'
-import { registerOpsVehicleLibraryRoutes } from './routes/ops-vehicle-library.js'
+import { registerIntakeSourceOwnerRoute, registerOpsVehicleLibraryRoutes } from './routes/ops-vehicle-library.js'
 import { registerOpsVehicleLockRoutes } from './routes/ops-vehicle-locks.js'
 import { registerOpsVehicleOperationRoutes } from './routes/ops-vehicle-operations.js'
 import { registerOpsValueFeeRoutes } from './routes/ops-value-fees.js'
@@ -279,6 +279,7 @@ export async function buildApp(config: AppConfig, options: { consentDraftDatabas
     await registerAdminUserRoutes(instance)
     await registerAdminStoreRoutes(instance)
     await registerAdminVehicleRoutes(instance)
+    registerIntakeSourceOwnerRoute(instance)
     await registerVehicleIntakeRoutes(instance)
     await registerAdminCommissionRoutes(instance)
     await registerRentalReconciliationRoutes(instance)

@@ -1,3 +1,11 @@
+## 2026-12-29 · 事项 281 管理端附件、还车审核与入场来源范围
+
+以下相对路径同时适用于 `/api/admin/v1` 和 `/api/ops/v1`。缺少对应动作权的有效员工请求返回 403，并写一条 `system.permission.denied`，记录操作人、动作码、请求方法及不含查询串的路径。
+
+- POST `orders/incidents/resolutions/:id/assets/upload` 仅允许总部工作区具备 `orders.aftersale.resolutions.manage` 的总部员工上传私有方案附件。异常单自身的证据上传不变。
+- POST `orders/:id/return-charges/:chargeId/review` 要求 `orders.aftersale.expenses.review`。总部或当前还车门店的独立审核人可提交 `approve` 和 `reason`。异店返回 404，多角色本人仍返回 403，非待审返回 409。门店须显式获权，不给经理默认补权，售后费用凭证审核仍限总部。
+- GET `vehicles/intake-source-owners` 要求 `vehicles.manage`，复用 `type/keyword/page`。总部全局查询，门店仅查当前店车辆的有效、未终止托管绑定及明确绑定该店的启用合作方。托管须完整手机号匹配在用客户，代理商还须同时具有有效代理及供车角色。返回 `owners: [{ id, label }], hasMore`，托管不返回昵称，合作方仅展示名称首字及编号尾号。范围过滤先于分页。
+
 ## 2026-12-29 · 事项 265 钱包充值奖励方案
 
 `/api/admin/v1/finance/wallet-recharge-campaigns` 与 `/api/ops/v1/finance/wallet-recharge-campaigns` 均限平台员工。GET 仍需 `finance.view`，POST 创建草稿和 PATCH `/:id/status` 均需高风险专权 `finance.wallet_campaigns.manage`。仅 `pc_admin` 默认拥有，已保存的角色权限优先，不自动补权。创建、发布、暂停和结束与操作人及前后状态审计同事务提交。重复设置当前状态不重复写入，非法流转返回 409，方案不存在返回 404。
