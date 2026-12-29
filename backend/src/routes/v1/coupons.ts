@@ -210,7 +210,7 @@ export async function registerCouponRoutes(app: FastifyInstance) {
   app.get('/v1/coupons/my', { preHandler: [app.authenticate] }, async (request, reply) => {
     const query = parseCouponQuery(myCouponQuerySchema, request.query, reply)
     if (!query) {
-      return
+      return reply
     }
 
     const coupons = await app.prisma.userCoupon.findMany({
@@ -259,7 +259,7 @@ export async function registerCouponRoutes(app: FastifyInstance) {
   app.get('/v1/coupons', async (request, reply) => {
     const query = parseCouponQuery(couponListQuerySchema, request.query, reply)
     if (!query) {
-      return
+      return reply
     }
 
     return success(
