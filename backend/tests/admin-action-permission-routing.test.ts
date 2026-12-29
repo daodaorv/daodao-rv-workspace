@@ -85,3 +85,14 @@ describe('admin write-action permission routing', () => {
       .not.toContain('finance.supplier_settlements.manage')
   })
 })
+
+describe('销售交易动作权限', () => {
+  it('分离销售履约与财务操作', () => {
+    const base = '/api/admin/v1/sales-orders'
+    for (const [suffix, action] of [['', 'manage'], ['/id/status', 'manage'], ['/id/reserve', 'manage'], ['/id/vehicle', 'manage'], ['/id/transfer-evidence', 'manage'], ['/id/transfer-evidence/upload', 'manage'], ['/id/delivery', 'manage'], ['/id/payment', 'payment'], ['/id/refund', 'refund'], ['/id/complete', 'complete']]) {
+      expect(resolveAdminActionCode('POST', base + suffix)).toBe('sales_orders.' + action)
+    }
+    expect(resolveAdminActionCode('GET', base)).toBe('sales_orders.view')
+    expect(resolveAdminActionCode('GET', base + '/id')).toBe('sales_orders.view')
+  })
+})

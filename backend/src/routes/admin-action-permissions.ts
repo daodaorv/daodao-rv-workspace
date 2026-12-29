@@ -1,3 +1,4 @@
+import { ensureSalesAccess } from './sales-access.js'
 import { channelDiffManage } from '../services/system-role-service.js'
 import { parkingCustodyPermission } from '../services/static-parking-access.js'
 import type { FastifyInstance } from 'fastify'
@@ -127,7 +128,11 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/fulfillment(?:\/.*)?$/, actionCode: 'fulfillment.dispatch' },
   { pattern: /^\/v1\/service-work-orders(?:\/.*)?$/, actionCode: 'fulfillment.dispatch' },
   { pattern: /^\/v1\/service-packages(?:\/.*)?$/, actionCode: 'fulfillment.dispatch' },
-  { pattern: /^\/v1\/sales-orders(?:\/.*)?$/, actionCode: 'finance.view' },
+  { methods: ['GET'], pattern: /^\/v1\/sales-orders(?:\/[^/]+)?$/, actionCode: 'sales_orders.view' },
+  { methods: ['POST'], pattern: /^\/v1\/sales-orders(?:\/[^/]+\/(?:status|reserve|vehicle|transfer-evidence(?:\/upload)?|delivery))?$/, actionCode: 'sales_orders.manage' },
+  { methods: ['POST'], pattern: /^\/v1\/sales-orders\/[^/]+\/payment$/, actionCode: 'sales_orders.payment' },
+  { methods: ['POST'], pattern: /^\/v1\/sales-orders\/[^/]+\/refund$/, actionCode: 'sales_orders.refund' },
+  { methods: ['POST'], pattern: /^\/v1\/sales-orders\/[^/]+\/complete$/, actionCode: 'sales_orders.complete' },
   { methods: ['GET'], pattern: /^\/v1\/mall\/listings\/options$/, actionCode: 'mall.listings.edit' },
   { methods: ['GET'], pattern: /^\/v1\/mall\/listings(?:\/.*)?$/, actionCode: 'mall.listings.view' },
   { methods: ['POST'], pattern: /^\/v1\/mall\/listings\/[^/]+\/revisions\/[^/]+\/review$/, actionCode: 'mall.listings.review' },
@@ -256,6 +261,7 @@ export function registerAdminActionPermissionHook(app: FastifyInstance) {
       throw createHttpError(403, 'admin action permission required')
     }
 
+    if (actionCode.startsWith('sales_orders.')) return ensureSalesAccess(app, request, actionCode)
     await ensureAdminActionPermission(app, request, actionCode)
   })
 }

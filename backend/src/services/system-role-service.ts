@@ -38,7 +38,15 @@ export interface PermissionSourceRecord {
 
 export const channelDiffManage = 'finance.reconciliation.channel_diff.manage'
 
+const salesFinancePermissions = ['sales_orders.payment', 'sales_orders.refund', 'sales_orders.complete']
+export const salesReadPermissions = ['sales_orders.view', 'sales_orders.manage', ...salesFinancePermissions]
+
 export const permissionCatalog: SystemPermissionCatalogItem[] = [
+  { actionCode: 'sales_orders.view', moduleCode: 'finance', label: '平台销售订单查看', dataScopeType: 'platform' },
+  { actionCode: 'sales_orders.manage', moduleCode: 'finance', label: '平台销售订单跟进履约', dataScopeType: 'platform' },
+  { actionCode: 'sales_orders.payment', moduleCode: 'finance', label: '平台销售订单收款', dataScopeType: 'platform', riskLevel: 'high' },
+  { actionCode: 'sales_orders.refund', moduleCode: 'finance', label: '平台销售订单退款', dataScopeType: 'platform', riskLevel: 'high' },
+  { actionCode: 'sales_orders.complete', moduleCode: 'finance', label: '平台销售订单完结', dataScopeType: 'platform', riskLevel: 'high' },
   { actionCode: 'mall.consignments.view', moduleCode: 'mall', label: '商城寄售申请与委托查看', dataScopeType: 'platform' },
   { actionCode: 'mall.consignments.manage', moduleCode: 'mall', label: '商城寄售评估与委托维护', dataScopeType: 'platform' },
   { actionCode: 'mall.consignments.review', moduleCode: 'mall', label: '商城寄售授权独立复核', dataScopeType: 'platform', riskLevel: 'high' },
@@ -244,7 +252,7 @@ const additionalPermissionCatalogItems: SystemPermissionCatalogItem[] = [
 
 permissionCatalog.push(...additionalPermissionCatalogItems)
 
-const allPcAdminPermissions = permissionCatalog.filter(item => !item.actionCode.startsWith('finance.service_refunds.')).map((item) => item.actionCode)
+const allPcAdminPermissions = permissionCatalog.filter(item => !salesFinancePermissions.includes(item.actionCode) && !item.actionCode.startsWith('finance.service_refunds.')).map((item) => item.actionCode)
 const storeBusinessPermissions = permissionCatalog.filter(item => ['store', 'store_or_above', 'self_or_store'].includes(item.dataScopeType)).map(item => item.actionCode)
 
 // 还车附加费审核须显式授权，不能随门店工作区白名单自动授予经理。
@@ -342,7 +350,7 @@ export const roleDefinitions: SystemRoleDefinition[] = [
       'cooperation.finance.view',
       'cooperation.finance.review',
       'cooperation.finance.adjustment.review',
-      'finance.view',
+      'finance.view', ...salesFinancePermissions,
       'handoff.finance.view', 'handoff.finance.record',
       'finance.hosting_cost.collect',
       'finance.wallet.adjust',

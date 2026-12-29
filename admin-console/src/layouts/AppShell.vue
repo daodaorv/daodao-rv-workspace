@@ -126,7 +126,9 @@ async function loadWorkspace() {
   workspaceLoading.value = true
   try {
     workspace.value = await fetchWorkspace()
+    authStore.salesHeadquarters = workspace.value.scope === 'headquarters' && !workspace.value.currentStoreId
   } catch {
+    authStore.salesHeadquarters = false
     workspace.value = undefined
     workspaceError.value = '工作门店读取失败'
   } finally {

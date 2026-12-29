@@ -16,13 +16,15 @@
       </view>
     </view>
     <view v-if="error" class="error">{{ error }}</view>
+    <template v-if="access.events">
     <view v-if="loaded && !items.length">暂无收退款流水</view>
     <view v-for="row in items" :key="row.id" class="record">
       <view>{{ row.eventType === 'payment' ? '收款' : '退款' }} {{ money(row.amountCents) }} · {{ formatTime(row.createdAt) }}</view>
       <view>流水号 {{ row.reference }}</view>
     </view>
     <button class="action" v-if="hasMore" size="mini" :disabled="busy" @tap="load(page + 1)">加载更多流水</button>
-    <button class="action" v-if="!loaded && !busy" size="mini" @tap="load(1)">刷新流水</button>
+    <button class="action" v-if="!busy" size="mini" @tap="load(1)">刷新流水</button>
+    </template>
   </view>
 </template>
 
@@ -30,7 +32,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getSessionAccountId, request } from '../utils/api.js'
 
-const props = defineProps({ primary: Boolean, order: { type: Object, required: true } })
+const props = defineProps({ access: { type: Object, required: true }, primary: Boolean, order: { type: Object, required: true } })
 const emit = defineEmits(['saved', 'activate', 'close'])
 const actor = getSessionAccountId()
 const orderId = props.order.id
@@ -40,8 +42,8 @@ onBeforeUnmount(() => { active = false })
 const base = computed(() => `/ops/v1/sales-orders/${encodeURIComponent(props.order.id)}`)
 const paymentLimit = computed(() => props.order.totalAmountCents - props.order.paidAmountCents)
 const refundLimit = computed(() => props.order.paidAmountCents - props.order.refundedAmountCents)
-const canPay = computed(() => ['pending_payment', 'paid'].includes(props.order.status) && paymentLimit.value > 0)
-const canRefund = computed(() => ['pending_payment', 'paid', 'delivered', 'completed'].includes(props.order.status) && refundLimit.value > 0)
+const canPay = computed(() => props.access.payment && ['pending_payment', 'paid'].includes(props.order.status) && paymentLimit.value > 0)
+const canRefund = computed(() => props.access.refund && ['pending_payment', 'paid', 'delivered', 'completed'].includes(props.order.status) && refundLimit.value > 0)
 const mode = ref('')
 const reference = ref('')
 const amount = ref('')
@@ -59,7 +61,9 @@ function formatTime(value) {
   return Number.isFinite(timestamp) ? new Date(timestamp + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ') : '时间待核查'
 }
 
+const allowed = kind => kind === 'payment' ? canPay.value : kind === 'refund' && canRefund.value
 function begin(kind) {
+  if (!allowed(kind)) return
   mode.value = kind
   emit('activate')
   reference.value = ''
@@ -68,7 +72,7 @@ function begin(kind) {
 }
 
 async function run(action) {
-  if (busy.value || !current()) return
+  if (props.access.checking || busy.value || !current()) return
   busy.value = true
   error.value = ''
   try {
@@ -81,6 +85,7 @@ async function run(action) {
 }
 
 async function readPage(nextPage) {
+  if (props.access.checking || !props.access.events || !current()) return
   const result = await request(`${base.value}/financial-events`, { data: { page: nextPage } })
   if (!current()) return
   items.value = nextPage === 1 ? result.items : [...items.value, ...result.items]
@@ -96,7 +101,7 @@ function load(nextPage) {
 function submit() {
   return run(async () => {
     const kind = mode.value
-    if (kind === 'payment' ? !canPay.value : !canRefund.value) throw new Error('订单当前不可登记该款项')
+    if (!allowed(kind)) throw new Error('订单当前不可登记该款项')
     const receipt = reference.value.trim()
     if (receipt.length < 3) throw new Error('请填写有效的渠道流水号')
     const value = String(amount.value ?? '').trim()
@@ -106,7 +111,7 @@ function submit() {
     if (!Number.isSafeInteger(cents) || cents <= 0 || cents > limit.value) throw new Error('金额超出可登记范围')
     const title = kind === 'payment' ? '确认登记已收款' : '确认登记已退款'
     const confirmed = await new Promise(resolve => uni.showModal({ title, content: `${props.order.orderNo}\n${money(cents)}\n流水号 ${receipt}`, success: result => resolve(result.confirm), fail: () => resolve(false) }))
-    if (!confirmed || !current()) return
+    if (props.access.checking || !confirmed || !current() || !allowed(kind)) return
     const updated = await request(`${base.value}/${kind}`, { method: 'POST', data: { reference: receipt, amountCents: cents, evidence: { source: 'mobile_admin' } } })
     if (!current()) return
     mode.value = ''

@@ -1,3 +1,4 @@
+import { salesFinance } from './fixtures/sales-staff.js'
 import { vi } from 'vitest'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -5,6 +6,7 @@ import { hashPassword } from '../src/lib/auth.js'
 import { createApp } from '../src/app.js'
 import { randomUUID } from 'node:crypto'
 
+let finance: Awaited<ReturnType<typeof salesFinance>>
 let app: Awaited<ReturnType<typeof createApp>>
 let token = ''
 let listingId = ''
@@ -27,6 +29,7 @@ function proofUpload(url: string, authorization: string, filename: string, mimeT
 
 beforeAll(async () => {
   app = await createApp()
+  finance = await salesFinance(app)
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   token = login.json().data.token
   const reviewer = await app.prisma.account.create({ data: { phone: '13900560001', passwordHash: await hashPassword('Passw0rd!'), nickname: '商城独立审核测试人员', userType: 'staff', staffScope: 'headquarters', roles: [{ id: 2, code: 'pc_admin', name: 'PC管理员', type: 'admin' }] } })
@@ -58,7 +61,7 @@ afterAll(async () => {
     await app.prisma.store.deleteMany({ where: { id: viewingStoreId } })
     if (reviewerId) await app.prisma.account.delete({ where: { id: reviewerId } })
   } finally {
-    await app.close()
+    await finance?.remove(); await app.close()
   }
 })
 
@@ -535,6 +538,11 @@ describe('mall public contracts', () => {
     expect(response.statusCode, response.body).toBe(200)
     expect(response.json().data.items.some((item: { id: string }) => item.id === listingId)).toBe(true)
   })
+  it('总部财务不能从商城创建销售订单', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/sales-orders', headers: { authorization: finance.payment }, payload: {} })
+    expect(response.statusCode).toBe(403)
+  })
+
   it('rejects mismatched sales resources without reserving the listing', async () => {
     const response = await app.inject({ method: 'POST', url: '/api/admin/v1/sales-orders', headers: { authorization: `Bearer ${token}` }, payload: { businessType: 'used_vehicle_sale', resourceId: 'unrelated-vehicle', listingId, totalAmountCents: 12000000, feeSnapshot: [{ id: 'sale', feeType: 'sale_price', name: '成交价', amountCents: 12000000 }] } })
     expect(response.statusCode).toBe(400)
