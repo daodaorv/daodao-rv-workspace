@@ -204,6 +204,19 @@ afterAll(async () => {
 })
 
 describe('admin rbac backend action enforcement contract', () => {
+  it('渠道差异管理仅两种总部角色默认拥有，持久化授权优先', async () => {
+    const action = 'finance.reconciliation.channel_diff.manage'
+    const root = '/api/admin/v1/finance/reconciliation/'
+    expect(permissionCatalog).toContainEqual(expect.objectContaining({ actionCode: action, moduleCode: 'finance', dataScopeType: 'platform' }))
+    expect(roleDefinitions.filter(role => role.defaultPermissions.includes(action)).map(role => role.code).sort()).toEqual(['finance_admin', 'pc_admin'])
+    for (const role of roleDefinitions) {
+      const stored = { adminRolePermission: { findMany: async () => [{ roleCode: role.code, permissions: ['finance.reconciliation.export'] }] } }
+      expect(await resolveRolePermissions(stored, [role])).toEqual(['finance.reconciliation.export'])
+    }
+    expect(resolveAdminActionCode('POST', root + 'channel-diffs')).toBe(action)
+    expect(resolveAdminActionCode('PATCH', root + 'channel-differences/id/review')).toBe(action)
+  })
+
   it('仅平台管理员默认拥有充值活动专权，已保存权限覆盖默认值', async () => {
     const action = 'finance.wallet_campaigns.manage'
     const path = '/api/admin/v1/finance/wallet-recharge-campaigns'

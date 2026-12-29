@@ -177,8 +177,8 @@ describe('admin finance page flow', () => {
       } as any)
     ).toEqual({
       status: 'forbidden',
-      actionCode: 'finance.reconciliation.export',
-      message: '缺少财务对账导出权限'
+      actionCode: 'finance.reconciliation.channel_diff.manage',
+      message: '缺少渠道差异管理权限'
     })
     expect(
       buildChannelReconciliationDifferenceReviewPlan({
@@ -193,8 +193,8 @@ describe('admin finance page flow', () => {
       } as any)
     ).toEqual({
       status: 'forbidden',
-      actionCode: 'finance.reconciliation.export',
-      message: '缺少财务对账导出权限'
+      actionCode: 'finance.reconciliation.channel_diff.manage',
+      message: '缺少渠道差异管理权限'
     })
     expect(
       buildChannelReconciliationAdjustmentPlan({
@@ -1417,5 +1417,28 @@ describe('admin finance page flow', () => {
         reason: 'finance payout'
       }
     })
+  })
+})
+
+describe('渠道对账权限', () => {
+  it.each([
+    ['export', true, false, false],
+    ['channel_diff.manage', false, true, false],
+    ['', false, false, false],
+    ['adjust', false, false, true]
+  ] as const)('独立核验导出、本人批次复核与调整权限 %s', (action, canExport, canManage, canAdjust) => {
+    const permissionSet = new Set(['finance.view'])
+    if (action) permissionSet.add(`finance.reconciliation.${action}`)
+    const common = { loading: false, permissionSet, remark: '已确认' }
+    expect(buildReconciliationExportPlan(common)).toMatchObject(canExport ? { status: 'ready' } : { status: 'forbidden', message: '缺少财务对账导出权限' })
+    const ownDifference = { id: 'diff', status: 'pending_review', createdBy: 'staff' }
+    const write = canManage ? { status: 'ready' } : { status: 'forbidden', message: '缺少渠道差异管理权限' }
+    expect(buildChannelReconciliationDiffCreatePlan({ ...common, provider: 'wechat', internalCsv: '平台账单', channelStatementCsv: '渠道账单' })).toMatchObject(write)
+    for (const review of ['resolve', 'ignore']) {
+      expect(buildChannelReconciliationDifferenceReviewPlan({ ...common, difference: ownDifference, action: review })).toMatchObject(write)
+    }
+    expect(buildChannelReconciliationAdjustmentPlan({
+      ...common, difference: { id: 'diff', status: 'resolved' }, secondConfirmText: CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT
+    })).toMatchObject(canAdjust ? { status: 'ready' } : { status: 'forbidden', message: '缺少渠道对账调整权限' })
   })
 })

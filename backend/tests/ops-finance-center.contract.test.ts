@@ -151,18 +151,30 @@ it('员工导出产生可下载文件和审计，账号撤权即时生效', asyn
   expect((await app.inject({ method: 'GET', url: base + 'payments', headers })).statusCode).toBe(403)
 })
 
-it('移动对账仅导出与仅调整的七个动作独立授权', async () => {
+it.each(['ops', 'admin'])('%s 渠道差异单权读写、总部自审与门店隔离', async prefix => {
   const roleCode = `reconcile_${staffId}`
   const headers = { authorization }
-  const root = base + 'reconciliation/'
-  const grant = async (action: 'export' | 'adjust') => {
-    const permissions = [`finance.reconciliation.${action}`]
+  const root = `/api/${prefix}/v1/finance/reconciliation/`
+  const manage = 'finance.reconciliation.channel_diff.manage'
+  const exportAction = 'finance.reconciliation.export'
+  const balances = () => Promise.all([
+    prisma.financialPostingLedger.count(), prisma.commissionSettlementBatch.count(),
+    prisma.commissionAllocation.count(), prisma.walletTransaction.count(), prisma.supplierSettlement.count()
+  ])
+  const snapshot = () => Promise.all([
+    prisma.channelReconciliationBatch.findMany({ orderBy: { id: 'asc' } }),
+    prisma.channelReconciliationDifference.findMany({ orderBy: { id: 'asc' } }),
+    prisma.reconciliationFile.count(), balances(),
+    prisma.adminAuditLog.count({ where: { action: { startsWith: 'finance.reconciliation.' } } })
+  ])
+  const grant = async (action: string) => {
+    const permissions = [action]
     await prisma.adminRolePermission.upsert({
       where: { roleCode }, update: { permissions }, create: { roleCode, roleName: '对账单权', permissions }
     })
   }
   try {
-    await grant('export')
+    await grant(exportAction)
     await prisma.account.update({ where: { id: staffId }, data: {
       staffScope: 'headquarters', adminStoreId: null, roles: [{ ...roles[0], code: roleCode }]
     } })
@@ -175,33 +187,84 @@ it('移动对账仅导出与仅调整的七个动作独立授权', async () => {
     const compare = () => app.inject({ method: 'POST', url: root + 'channel-diffs', headers, payload: {
       provider: 'balance', internalFileId: fileId, channelStatementCsv: 'trade_no,amount,status\nSINGLE_ACTION,55.00,SUCCESS'
     } })
+    const before = await balances()
+    await grant(manage)
+    expect((await exportFile()).statusCode).toBe(403)
+    expect((await download()).statusCode).toBe(403)
     const compared = await compare()
     expect(compared.statusCode, compared.body).toBe(200)
     const { batch, differences } = compared.json().data
-    const batches = () => app.inject({ method: 'GET', url: root + 'batches', headers })
-    const list = await batches()
-    expect(list.statusCode, list.body).toBe(200)
-    expect(list.json().data.items).toContainEqual(expect.objectContaining({ id: batch.id }))
-    const history = () => app.inject({ method: 'GET', url: `${root}batches/${batch.id}/differences`, headers })
-    const detail = await history()
-    expect(detail.statusCode, detail.body).toBe(200)
-    expect(detail.json().data.items[0].id).toBe(differences[0].id)
+    const historyReads = prefix === 'ops' ? [
+      () => app.inject({ method: 'GET', url: base + 'reconciliation/batches', headers }),
+      () => app.inject({ method: 'GET', url: base + 'reconciliation/batches/' + batch.id + '/differences', headers })
+    ] : []
+    if (prefix === 'ops') {
+      const [list, detail] = await Promise.all(historyReads.map(call => call()))
+      expect(list.statusCode, list.body).toBe(200)
+      expect(list.json().data.items).toContainEqual(expect.objectContaining({ id: batch.id }))
+      expect(detail.statusCode, detail.body).toBe(200)
+      expect(detail.json().data.items[0].id).toBe(differences[0].id)
+    }
     const path = `${root}channel-differences/${differences[0].id}`
     const review = () => app.inject({ method: 'PATCH', url: path + '/review', headers, payload: { action: 'resolve', remark: '已核实差异' } })
+    const unchanged = await snapshot()
+    await grant(exportAction)
+    for (const call of historyReads) expect((await call()).statusCode).toBe(200)
+    const denials = () => prisma.adminAuditLog.findMany({
+      where: { action: 'system.permission.denied' },
+      select: { id: true, module: true, actorId: true, targetType: true, targetId: true, metadata: true }
+    })
+    for (const [method, url, call] of [
+      ['POST', root + 'channel-diffs', compare],
+      ['PATCH', path + '/review', review]
+    ] as const) {
+      const previous = new Set((await denials()).map(row => row.id))
+      const response = await call()
+      expect(response.statusCode, response.body).toBe(403)
+      expect(await snapshot()).toEqual(unchanged)
+      const added = (await denials()).filter(row => !previous.has(row.id))
+      expect.soft(added, `${prefix} ${method} 拒绝审计`).toEqual([expect.objectContaining({
+        module: 'system', actorId: staffId, targetType: 'admin_action', targetId: manage,
+        metadata: expect.objectContaining({ actionCode: manage, method, path: url })
+      })])
+    }
+    for (const permission of ['finance.view', 'finance.reconciliation.adjust', 'finance.commission.manage', manage]) {
+      await grant(permission)
+      if (permission === manage) {
+        const store = await prisma.store.findFirstOrThrow()
+        await prisma.account.update({ where: { id: staffId }, data: { staffScope: 'store', adminStoreId: store.id } })
+      }
+      for (const call of [...historyReads, compare, review]) expect((await call()).statusCode).toBe(403)
+    }
+    expect(await snapshot()).toEqual(unchanged)
+    await prisma.account.update({ where: { id: staffId }, data: { staffScope: 'headquarters', adminStoreId: null } })
     expect((await review()).statusCode).toBe(200)
+    expect((await review()).statusCode).toBe(409)
+    expect(await prisma.channelReconciliationBatch.findUniqueOrThrow({ where: { id: batch.id } })).toMatchObject({
+      createdById: staffId, createdAt: expect.any(Date), status: 'resolved'
+    })
+    expect(await prisma.channelReconciliationDifference.findUniqueOrThrow({ where: { id: differences[0].id } })).toMatchObject({
+      reviewedById: staffId, reviewedAt: expect.any(Date), status: 'resolved', adjustmentPostingId: null
+    })
+    for (const [action, targetId] of [['import', batch.id], ['review', differences[0].id]]) {
+      expect(await prisma.adminAuditLog.count({ where: { actorId: staffId, targetId, action: 'finance.reconciliation.channel_diff.' + action } })).toBe(1)
+    }
+    expect(await balances()).toEqual(before)
     const adjust = () => app.inject({ method: 'POST', url: path + '/adjustment', headers, payload: {
       remark: '已核实差异', secondConfirmText: '确认生成渠道对账调整凭证'
     } })
     expect((await adjust()).statusCode).toBe(403)
-    await grant('adjust')
-    for (const call of [exportFile, download, compare, batches, history, review]) {
+    await grant(exportAction)
+    expect((await adjust()).statusCode).toBe(403)
+    await grant('finance.reconciliation.adjust')
+    for (const call of [exportFile, download, compare, ...historyReads, review]) {
       const denied = await call()
       expect(denied.statusCode, denied.body).toBe(403)
     }
     const adjusted = await adjust()
     expect(adjusted.statusCode, adjusted.body).toBe(200)
   } finally {
-    await prisma.account.update({ where: { id: staffId }, data: { roles } })
+    await prisma.account.update({ where: { id: staffId }, data: { roles, staffScope: 'headquarters', adminStoreId: null } })
     await prisma.adminRolePermission.deleteMany({ where: { roleCode } })
   }
 })

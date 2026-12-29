@@ -1,8 +1,11 @@
 <template>
   <view class="screen direction-b-screen operation-screen finance-screen"
     ><view v-if="error || identityError" class="error">{{ error || identityError }}</view
-    ><template v-if="enabled"
-      ><view class="card"
+    ><view v-if="identity && !enabled" class="error">暂无对账与结算访问权限</view>
+    <template v-if="enabled">
+      <navigator v-if="canViewSummary" class="action" url="/pages/finance/center">前往财务中心查看经营报表</navigator>
+      <view v-if="!canHistory">暂无历史差异批次查看权限</view>
+      <view v-if="canExport" class="card"
         ><text class="section-title">平台对账文件</text
         ><picker mode="date" :value="from" @change="from = $event.detail.value"
           ><view>开始 {{ from }}</view></picker
@@ -14,8 +17,8 @@
           ><button class="action" size="mini" :disabled="busy" @tap="saveFile">导出 CSV 文件</button></template
         ></view
       >
-      <view class="card"
-        ><text class="section-title">渠道账单核对</text><input v-model.trim="provider" placeholder="渠道名称" /><button class="action"
+      <view v-if="canManage" class="card"
+        ><text class="section-title">渠道账单核对</text><textarea v-if="!file" v-model="internalCsv" maxlength="-1" placeholder="粘贴平台对账文件内容（含表头）" /><input v-model.trim="provider" placeholder="渠道名称" /><button class="action"
           size="mini"
           :disabled="busy"
           @tap="pickCsv"
@@ -24,13 +27,13 @@
         ><text>{{ filename }}</text
         ><textarea v-model="csv" maxlength="-1" placeholder="也可粘贴渠道账单 CSV（含表头）" /><button class="action"
           size="mini"
-          :disabled="busy || !file"
+          :disabled="busy || (!file && !internalCsv.trim())"
           @tap="compare"
         >
-          与上面生成的平台文件核对
+          新建核对批次
         </button></view
       >
-      <view class="card"
+      <view v-if="canHistory" class="card"
         ><text class="section-title">历史核对批次</text><button class="action" size="mini" :disabled="busy" @tap="history(1)">刷新</button
         ><view v-for="b in batches" :key="b.id"
           ><text selectable>{{ b.batchNo }} · {{ b.provider }} · {{ b.differenceCount }} 项差异</text
@@ -39,14 +42,14 @@
           更多批次
         </button></view
       >
-      <view v-if="selected" class="card"
+      <view v-if="canHistory && selected" class="card"
         ><text class="section-title">{{ selected.batchNo }} 差异明细</text><view v-if="!busy && !diffs.length">无差异</view
         ><view v-for="d in diffs" :key="d.id"
           ><text selectable>{{ d.transactionId }}</text
           ><view>平台 ¥{{ d.internalAmount ?? '—' }} 渠道 ¥{{ d.channelAmount ?? '—' }} · {{ d.state }}</view
           ><view v-if="d.reviewRemark">复核说明：{{ d.reviewRemark }}</view
           ><view v-if="d.adjustmentPostingNo">调整凭证：{{ d.adjustmentPostingNo }}</view
-          ><template v-if="d.status === 'pending_review'"
+          ><template v-if="canManage && d.status === 'pending_review'"
             ><button class="action" size="mini" :disabled="busy" @tap="review(d, 'resolve')">标记已处理</button
             ><button class="action" size="mini" :disabled="busy" @tap="review(d, 'ignore')">忽略差异</button></template
           ><button class="action"
@@ -69,18 +72,26 @@ import { computed, ref, watch } from 'vue'
 import { request, getSessionAccountId, downloadPhoto } from '../../utils/api.js'
 import { useStaffIdentity } from '../../utils/staff-identity.js'
 import { confirmFinance, financeState } from '../../utils/finance-center.js'
-const { identity, identityError } = useStaffIdentity(),
-  enabled = computed(
-    () =>
-      identity.value?.isPlatformStaff && identity.value.permissions.includes('finance.reconciliation.export')
-  ),
-  canAdjust = computed(() => identity.value?.permissions.includes('finance.reconciliation.adjust'))
+const { identity, identityError } = useStaffIdentity()
+function can(code) {
+  return Boolean(identity.value?.isPlatformStaff && identity.value.permissions.includes(code))
+}
+const canViewSummary = computed(() => can('finance.view')),
+  canExport = computed(() => can('finance.reconciliation.export')),
+  canManage = computed(() => can('finance.reconciliation.channel_diff.manage')),
+  canHistory = computed(() => canManage.value || canExport.value),
+  canAdjust = computed(() => can('finance.reconciliation.adjust')),
+  enabled = computed(() => canViewSummary.value || canHistory.value || canAdjust.value)
+function requirePermission(permission, message) {
+  if (!permission.value) throw Error(message)
+}
 const base = '/ops/v1/finance/reconciliation/',
   today = new Date(),
   day = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
   from = ref(day.slice(0, 8) + '01'),
   to = ref(day),
   file = ref(null),
+  internalCsv = ref(''),
   provider = ref(''),
   csv = ref(''),
   filename = ref(''),
@@ -114,14 +125,17 @@ async function work(fn) {
 }
 function generate() {
   return work(async (valid) => {
+    requirePermission(canExport, '缺少财务对账导出权限')
     if (!from.value || from.value > to.value) throw Error('请核对起止日期')
     if (!(await confirmFinance(`生成 ${from.value} 至 ${to.value} 的平台对账文件？`)) || !valid()) return
+    requirePermission(canExport, '缺少财务对账导出权限')
     const r = await request(base + 'export', { data: { from: from.value, to: to.value } })
     if (valid()) file.value = r.file
   })
 }
 function saveFile() {
   return work(async (valid) => {
+    requirePermission(canExport, '缺少财务对账导出权限')
     if (!file.value) return
     const f = file.value,
       temp = await downloadPhoto(
@@ -141,6 +155,7 @@ function saveFile() {
 }
 function pickCsv() {
   return work(async (valid) => {
+    requirePermission(canManage, '缺少渠道差异管理权限')
     const pick = await wxCall(wx, 'chooseMessageFile', { count: 1, type: 'file', extension: ['csv'] })
     const f = pick.tempFiles[0]
     if (!f || f.size > 1024 * 1024) throw Error('请选择不超过 1 MB 的 CSV 文件')
@@ -152,6 +167,7 @@ function pickCsv() {
   })
 }
 async function loadHistory(page, valid) {
+  requirePermission(canHistory, '缺少历史差异批次查看权限')
   const r = await request(base + 'batches', { data: { page, pageSize: 20 } })
   if (valid()) {
     batches.value = page === 1 ? r.items : [...batches.value, ...r.items]
@@ -163,6 +179,7 @@ function history(page) {
   return work((valid) => loadHistory(page, valid))
 }
 async function loadDiffs(b, page, valid) {
+  requirePermission(canHistory, '缺少历史差异批次查看权限')
   const r = await request(base + 'batches/' + encodeURIComponent(b.id) + '/differences', { data: { page } })
   if (valid()) {
     selected.value = b
@@ -180,13 +197,15 @@ function differences(p) {
 }
 function compare() {
   return work(async (valid) => {
-    if (!file.value || !provider.value || !csv.value.trim()) throw Error('请先生成平台文件并填写渠道账单')
+    requirePermission(canManage, '缺少渠道差异管理权限')
+    if ((!file.value && !internalCsv.value.trim()) || !provider.value || !csv.value.trim()) throw Error('请提供平台对账文件并填写渠道账单')
     if (!(await confirmFinance('确认以所选渠道账单新建核对批次？')) || !valid()) return
+    requirePermission(canManage, '缺少渠道差异管理权限')
     const r = await request(base + 'channel-diffs', {
       method: 'POST',
       data: {
         provider: provider.value,
-        internalFileId: file.value.id,
+        ...(file.value ? { internalFileId: file.value.id } : { internalCsv: internalCsv.value.trim() }),
         channelStatementCsv: csv.value,
         channelStatementFileName: filename.value || '渠道账单.csv'
       }
@@ -201,12 +220,18 @@ function compare() {
 }
 function review(d, action) {
   return work(async (valid) => {
-    const adjust = action === 'adjust',
-      answer = await confirmFinance(
+    const adjust = action === 'adjust'
+    function checkPermission() {
+      if (adjust) requirePermission(canAdjust, '缺少渠道对账调整权限')
+      else requirePermission(canManage, '缺少渠道差异管理权限')
+    }
+    checkPermission()
+    const answer = await confirmFinance(
         (adjust ? '生成渠道对账调整凭证' : action === 'resolve' ? '将差异标记为已处理' : '忽略此笔差异') + `？交易 ${d.transactionId}，平台金额 ${d.internalAmount ?? '无'} 元，渠道金额 ${d.channelAmount ?? '无'} 元。`,
         true
       )
     if (!answer || !valid()) return
+    checkPermission()
     if (!answer.remark) throw Error('请填写办理说明')
     const data = adjust
       ? { remark: answer.remark, secondConfirmText: '确认生成渠道对账调整凭证' }
@@ -222,6 +247,7 @@ watch(identity, () => {
   revision++
   busy.value = false
   file.value = null
+  internalCsv.value = ''
   csv.value = ''
   filename.value = ''
   batches.value = []
@@ -229,7 +255,8 @@ watch(identity, () => {
   selected.value = null
   bt.value = 0
   dt.value = 0
-  if (enabled.value) history(1)
+  error.value = ''
+  if (canHistory.value) return history(1)
 })
 </script>
 

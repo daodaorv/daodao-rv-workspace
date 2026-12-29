@@ -483,7 +483,8 @@
           <el-button type="primary" :loading="exporting" :disabled="!canRunFinanceAction('finance.reconciliation.export')" @click="exportReconciliation">生成</el-button>
         </section>
 
-        <section class="diff-panel">
+        <section v-if="canManageDiff" class="diff-panel">
+          <el-input v-if="!reconciliationExport?.file" v-model="channelDiffForm.internalCsv" type="textarea" placeholder="粘贴平台对账文件内容（含表头）" />
           <div class="diff-controls">
             <el-select v-model="channelDiffForm.provider" placeholder="渠道">
               <el-option label="余额" value="balance" />
@@ -495,7 +496,7 @@
             <el-button
               type="warning"
               :loading="channelDiffSubmitting"
-              :disabled="!canRunFinanceAction('finance.reconciliation.export') || !reconciliationExport?.file"
+              :disabled="!canManageDiff || (!reconciliationExport?.file && !channelDiffForm.internalCsv.trim())"
               @click="submitChannelDiff"
             >差异入库</el-button>
           </div>
@@ -599,13 +600,13 @@
                 size="small"
                 type="success"
                 :loading="channelDiffReviewingId === row.id"
-                :disabled="Boolean(channelDiffAdjustingId) || row.status !== 'pending_review' || !canRunFinanceAction('finance.reconciliation.export')"
+                :disabled="Boolean(channelDiffAdjustingId) || row.status !== 'pending_review' || !canManageDiff"
                 @click="reviewChannelDifference(row, 'resolve')"
               >确认处理</el-button>
               <el-button
                 size="small"
                 :loading="channelDiffReviewingId === row.id"
-                :disabled="Boolean(channelDiffAdjustingId) || row.status !== 'pending_review' || !canRunFinanceAction('finance.reconciliation.export')"
+                :disabled="Boolean(channelDiffAdjustingId) || row.status !== 'pending_review' || !canManageDiff"
                 @click="reviewChannelDifference(row, 'ignore')"
               >忽略</el-button>
               <el-button
@@ -919,7 +920,9 @@ const refundFeeTotal = computed(() => refundForm.value.feeItems.reduce((sum, ite
 const selectedInviteReward = ref<AdminInviteRewardRecord | null>(null)
 const inviteRewardSettleReason = ref('')
 const exportFilters = ref({ from: '', to: '', status: 'all', paymentMethod: 'all' })
+const canManageDiff = computed(() => canRunFinanceAction('finance.reconciliation.channel_diff.manage'))
 const channelDiffForm = ref({
+  internalCsv: '',
   provider: 'balance',
   channelStatementFileName: 'channel-statement.csv',
   channelStatementCsv: ''
@@ -1359,7 +1362,7 @@ async function submitChannelDiff() {
     loading: channelDiffSubmitting.value,
     provider: channelDiffForm.value.provider,
     internalFileId: reconciliationExport.value?.file?.id,
-    internalCsv: reconciliationExport.value?.file?.id ? undefined : reconciliationExport.value?.csvText,
+    internalCsv: reconciliationExport.value?.file?.id ? undefined : channelDiffForm.value.internalCsv || reconciliationExport.value?.csvText,
     internalFileName: reconciliationExport.value?.file?.fileName,
     channelStatementCsv: channelDiffForm.value.channelStatementCsv,
     channelStatementFileName: channelDiffForm.value.channelStatementFileName,
@@ -1367,7 +1370,7 @@ async function submitChannelDiff() {
   })
 
   if (plan.status !== 'ready') {
-    ElMessage.warning(getFinancePlanWarning(plan, '请先生成内部对账文件并粘贴渠道账单'))
+    ElMessage.warning(getFinancePlanWarning(plan, '请提供平台对账文件并粘贴渠道账单'))
     return
   }
 
@@ -1421,6 +1424,7 @@ async function reviewChannelDifference(
 }
 
 async function createChannelDifferenceAdjustment(difference: AdminFinanceChannelReconciliationDifference) {
+  if (!canRunFinanceAction('finance.reconciliation.adjust')) return ElMessage.warning('缺少渠道对账调整权限')
   let confirmed = false
   try {
     await ElMessageBox.confirm(
@@ -1487,13 +1491,13 @@ function downloadCsv(csvText: string, filename: string) {
 }
 
 async function downloadReconciliationFile() {
+  if (!canRunFinanceAction('finance.reconciliation.export')) {
+    ElMessage.warning('缺少财务对账导出权限')
+    return
+  }
   const file = reconciliationExport.value?.file
   if (!file?.id) {
     ElMessage.warning('暂无可下载的对账文件')
-    return
-  }
-  if (!canRunFinanceAction('finance.reconciliation.export')) {
-    ElMessage.warning('缺少财务对账导出权限')
     return
   }
 

@@ -36,6 +36,8 @@ export interface PermissionSourceRecord {
   source: 'stored_role_permission' | 'default_role_definition'
 }
 
+export const channelDiffManage = 'finance.reconciliation.channel_diff.manage'
+
 export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'mall.consignments.view', moduleCode: 'mall', label: '商城寄售申请与委托查看', dataScopeType: 'platform' },
   { actionCode: 'mall.consignments.manage', moduleCode: 'mall', label: '商城寄售评估与委托维护', dataScopeType: 'platform' },
@@ -141,6 +143,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   },
   { actionCode: 'finance.invite_rewards.settle', moduleCode: 'finance', label: '邀请奖励结算', dataScopeType: 'platform' },
   { actionCode: 'finance.channel_callbacks.retry', moduleCode: 'finance', label: '生产渠道回调重试', dataScopeType: 'platform' },
+  { actionCode: channelDiffManage, moduleCode: 'finance', label: '渠道对账差异管理', dataScopeType: 'platform' },
   { actionCode: 'finance.reconciliation.export', moduleCode: 'finance', label: '财务对账导出', dataScopeType: 'platform' },
   {
     actionCode: 'finance.reconciliation.adjust',
@@ -345,6 +348,7 @@ export const roleDefinitions: SystemRoleDefinition[] = [
       'finance.guarantees.manage',
       'finance.invite_rewards.settle',
       'finance.reconciliation.export',
+      channelDiffManage,
       'finance.reconciliation.adjust',
       'wallet.withdrawals.view',
       'wallet.withdrawals.review'
