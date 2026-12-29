@@ -188,7 +188,9 @@ test('小程序本人进度处理两类状态、退回原因、核验及乱序�
 })
 
 test('PC 侧栏可见性沿用收款权限，页面入口限总部工作范围', () => {
-  const nav = runView('admin-console/src/layouts/app-shell-navigation.ts', '')
+  const nav = runView('admin-console/src/layouts/app-shell-navigation.ts', '', {
+    '@/stores/sales-access': runView('admin-console/src/stores/sales-access.ts', '')
+  })
   const hasEntry = permissions => nav.buildAuthorizedMenuGroups(new Set(permissions)).some(
     group => group.items.some(item => item.to === '/hosting/cost-charges')
   )
