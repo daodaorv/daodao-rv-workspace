@@ -118,19 +118,21 @@ export async function getAdminAuthorizationContext(
   const effectiveScope = storeId ? 'store' : account.staffScope
   const roles = await staffScopeRoles(app.prisma, request.user.sub, account, effectiveScope, storeId)
   const permissions = await resolveRolePermissions(app.prisma, roles, effectiveScope)
-  if (actionCode && !permissions.includes(actionCode)) {
+  const ossTest = actionCode === 'system.settings.manage' && request.method === 'POST' &&
+    request.routeOptions.url?.endsWith('/media-library/oss/test-connection')
+  if (actionCode && (!permissions.includes(actionCode) || (ossTest && effectiveScope !== 'headquarters'))) {
     await createPermissionDeniedAuditLog(app, request, {
       reason: 'admin action permission required',
       targetType: 'admin_action',
       targetId: actionCode,
       metadata: {
         actionCode,
-        ...([channelDiffManage, 'orders.aftersale.resolutions.manage', 'orders.aftersale.expenses.review', 'vehicles.manage'].includes(actionCode) ? { method: request.method, path: request.url.split('?')[0] } : {}),
+        ...(ossTest || [channelDiffManage, 'orders.aftersale.resolutions.manage', 'orders.aftersale.expenses.review', 'vehicles.manage'].includes(actionCode) ? { method: request.method, path: request.url.split('?')[0] } : {}),
         permissions,
         roles: roles.map((role) => role.code)
       }
     })
-    throw createHttpError(403, 'admin action permission required')
+    throw createHttpError(403, ossTest ? '没有系统设置管理权限' : 'admin action permission required')
   }
 
   return {

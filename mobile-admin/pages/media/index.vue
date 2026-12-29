@@ -25,7 +25,7 @@
           tab === 'operations' && identity.isPlatform && identity.permissions.includes('system.settings.manage')
         "
       />
-      <MediaLibraryOperations v-if="tab === 'operations'" :platform="identity.isPlatform" />
+      <MediaLibraryOperations v-if="tab === 'operations'" :platform="identity.isPlatform" :can-test-connection="canTestConnection" />
       <template v-if="tab === 'assets'">
         <view class="card filter-card">
           <input v-model.trim="keyword" placeholder="文件名或路径" />
@@ -138,9 +138,12 @@ import MediaOssSettings from '../../components/MediaOssSettings.vue'
 import MediaLibraryUpload from '../../components/MediaLibraryUpload.vue'
 import MediaLibraryOperations from '../../components/MediaLibraryOperations.vue'
 const identity = ref(null), identityError = ref('')
+const headquarters = ref(false)
+const canTestConnection = computed(() => headquarters.value && identity.value?.permissions.includes('system.settings.manage'))
 let profileVersion = 0
 onShow(async () => {
   const version = ++profileVersion
+  headquarters.value = false
   if (identity.value?.id !== getSessionAccountId()) identity.value = null
   if (!requireSession()) return
   try {
@@ -149,6 +152,11 @@ onShow(async () => {
     const current = { id: profile.id, permissions: profile.permissions || [], isPlatform: profile.roles.some(role => role.code === 'pc_admin') }
     if (JSON.stringify(identity.value) !== JSON.stringify(current)) identity.value = current
     identityError.value = ''
+    if (current.permissions.includes('system.settings.manage')) {
+      const workspace = await request('/v1/auth/workspace').catch(() => null)
+      if (profileVersion !== version || current.id !== getSessionAccountId()) return
+      headquarters.value = workspace?.scope === 'headquarters' && workspace.currentStoreId === null
+    }
   } catch (cause) { if (profileVersion === version) { identity.value = null; identityError.value = cause.message } }
 })
 const permitted = computed(() => identity.value?.permissions.includes('content.page_decoration.manage'))
