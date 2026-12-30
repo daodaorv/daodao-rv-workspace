@@ -65,6 +65,18 @@ function buildProject(project) {
     throw new Error(`HBuilderX 编译未生成 app.json，不能判定构建成功。${detail}请查看上方编译器诊断。`)
   }
   const app = JSON.parse(readFileSync(appPath, 'utf8'))
+  if (!watch) {
+    if (app.lazyCodeLoading !== 'requiredComponents') {
+      throw new Error('生产 app.json 必须启用 requiredComponents 按需注入')
+    }
+    const excluded = readdirSync(output, { recursive: true, withFileTypes: true }).filter(entry =>
+      entry.name.startsWith('.env') || (entry.isDirectory() && ['scripts', 'tests'].includes(entry.name))
+    )
+    if (excluded.length) {
+      throw new Error(`生产微信包包含开发文件：${excluded.map(entry => path.relative(output, path.join(entry.parentPath, entry.name))).join('、')}`)
+    }
+    console.log(`[${project}] 生产 app.json 启用 requiredComponents，产物无 scripts/、tests/ 或 .env*。`)
+  }
   const registeredPages = [...app.pages, ...(app.subPackages ?? app.subpackages ?? []).flatMap(pkg => pkg.pages.map(page => `${pkg.root}/${page}`))]
   for (const page of registeredPages) {
     for (const extension of ['js', 'wxml', 'json']) {
@@ -81,6 +93,7 @@ function buildProject(project) {
   }
   const projectConfig = JSON.parse(readFileSync(path.join(output, 'project.config.json'), 'utf8'))
   if (projectConfig.libVersion !== '3.17.2') throw new Error(`微信基础库版本必须为 3.17.2，实际为 ${projectConfig.libVersion || '空值'}`)
+  if (!watch && projectConfig.setting?.minified !== true) throw new Error('生产 project.config.json 必须开启 minified')
   if (project === 'miniprogram') {
     if (app.pages[0] !== 'pages/index/index') throw new Error('首页注册不符合预期')
     if (app.tabBar?.list?.[2]?.pagePath !== 'pages/mall/index' || !['index', 'detail', 'sell', 'progress'].every(page => registeredPages.includes(`pages/mall-sub/${page}`))) throw new Error('商城tab或普通分包页面注册不符合预期')

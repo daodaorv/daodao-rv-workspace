@@ -4,12 +4,17 @@
   "mp-weixin": {
     "appid": "wx22adb9162e896132",
     "libVersion": "3.17.2",
+    "lazyCodeLoading": "requiredComponents",
+    "optimization": {
+      "subPackages": true
+    },
     "permission": {
       "scope.userLocation": { "desc": "用于车辆验收拍照时标记现场位置及异常上报" }
     },
     "requiredPrivateInfos": ["getLocation"],
     "setting": {
-      "urlCheck": true
+      "urlCheck": true,
+      "minified": true
     }
   },
   "h5": {
