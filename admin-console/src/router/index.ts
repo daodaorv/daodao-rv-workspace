@@ -8,7 +8,7 @@ export const router = createRouter({
   routes
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const authStore = useAuthStore()
 
   if (authStore.isAuthenticated && authStore.permissionSet.has('handoff.orders.self') &&
@@ -18,6 +18,11 @@ router.beforeEach((to) => {
 
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
+  }
+
+  if (to.name === 'mall') {
+    try { await authStore.refreshProfile() } catch { return false }
+    if (to.redirectedFrom?.name === 'sales-orders' && !authStore.sales.read) return { name: 'dashboard' }
   }
 
   if (to.meta.requiresAuth && !canAccessRoute(to, authStore.permissionSet)) {

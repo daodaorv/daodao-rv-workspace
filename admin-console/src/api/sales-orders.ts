@@ -1,22 +1,23 @@
+import { useAuthStore } from '@/stores/auth'
 import { encodeOptionalQuery } from './params'
 import { request } from './http'
 
 export interface VehicleSalesReservation { id: string; orderId: string; vehicleId: string; status: 'active' | 'released' | 'sold'; expiresAt: string; releasedAt?: string | null }
-export const reserveSalesVehicle = (id: string) => request<VehicleSalesReservation>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/reserve`, { method: 'POST', body: JSON.stringify({}) })
+export const reserveSalesVehicle = (id: string) => salesRequest<VehicleSalesReservation>('manage', `/admin/v1/sales-orders/${encodeURIComponent(id)}/reserve`, { method: 'POST', body: JSON.stringify({}) })
 
 export type SalesBusinessType = 'new_vehicle_sale'|'used_vehicle_sale'|'consignment_sale'
 export type SalesOrderStatus = 'draft'|'pending_payment'|'paid'|'delivered'|'completed'|'cancelled'|'refunded'
 export interface SalesOrder { id:string; orderNo:string; businessType:SalesBusinessType; status:SalesOrderStatus; buyerAccountId?:string|null; ownerPartyId?:string|null; salesPartyId?:string|null; resourceId?:string|null; resourceSnapshot:Record<string,unknown>; feeSnapshot:Array<{id:string;feeType:string;name:string;amountCents:number;excludeFromCommission:boolean}>; totalAmountCents:number; paidAmountCents:number; refundedAmountCents:number; createdAt:string; saleMode?:'stock'|'preorder'|null; vehicleId?:string|null; brandModelProfileId?:string|null }
-export const listSalesOrders=(params:{businessType?:SalesBusinessType;status?:SalesOrderStatus;keyword?:string;page?:string;pageSize?:string}={})=>request<{items:SalesOrder[];total:number;page:number;pageSize:number}>(`/admin/v1/sales-orders?${encodeOptionalQuery(params)}`)
-export const createSalesOrder=(body:Record<string,unknown>)=>request<SalesOrder>('/admin/v1/sales-orders',{method:'POST',body:JSON.stringify(body)})
-export const changeSalesOrderStatus=(id:string,status:SalesOrderStatus,message:string)=>request<SalesOrder>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/status`,{method:'POST',body:JSON.stringify({status,message})})
-export const recordSalesPayment=(id:string,body:{reference:string;amountCents:number;evidence?:Record<string,unknown>})=>request<SalesOrder>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/payment`,{method:'POST',body:JSON.stringify(body)})
-export const recordSalesRefund=(id:string,body:{reference:string;amountCents:number;evidence?:Record<string,unknown>})=>request<SalesOrder>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/refund`,{method:'POST',body:JSON.stringify(body)})
-export const uploadSalesTransferEvidence=(id:string,file:File)=>{const body=new FormData();body.append('file',file);return request<{assetId:string;mimeType:string}>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/transfer-evidence/upload`,{method:'POST',body})}
-export const recordSalesTransferEvidence=(id:string,body:{reference:string;assetIds:string[];transferredAt:string;remark:string})=>request<{orderId:string}>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/transfer-evidence`,{method:'POST',body:JSON.stringify(body)})
-export const recordSalesDelivery=(id:string,body:{reference:string;evidence?:Record<string,unknown>})=>request<SalesOrder>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/delivery`,{method:'POST',body:JSON.stringify(body)})
+export const listSalesOrders=(params:{businessType?:SalesBusinessType;status?:SalesOrderStatus;keyword?:string;page?:string;pageSize?:string}={})=>salesRequest<{items:SalesOrder[];total:number;page:number;pageSize:number}>('read', `/admin/v1/sales-orders?${encodeOptionalQuery(params)}`)
+export const createSalesOrder=(body:Record<string,unknown>)=>salesRequest<SalesOrder>('manage', '/admin/v1/sales-orders',{method:'POST',body:JSON.stringify(body)})
+export const changeSalesOrderStatus=(id:string,status:SalesOrderStatus,message:string)=>salesRequest<SalesOrder>('manage', `/admin/v1/sales-orders/${encodeURIComponent(id)}/status`,{method:'POST',body:JSON.stringify({status,message})})
+export const recordSalesPayment=(id:string,body:{reference:string;amountCents:number;evidence?:Record<string,unknown>})=>salesRequest<SalesOrder>('payment', `/admin/v1/sales-orders/${encodeURIComponent(id)}/payment`,{method:'POST',body:JSON.stringify(body)})
+export const recordSalesRefund=(id:string,body:{reference:string;amountCents:number;evidence?:Record<string,unknown>})=>salesRequest<SalesOrder>('refund', `/admin/v1/sales-orders/${encodeURIComponent(id)}/refund`,{method:'POST',body:JSON.stringify(body)})
+export const uploadSalesTransferEvidence=(id:string,file:File)=>{const body=new FormData();body.append('file',file);return salesRequest<{assetId:string;mimeType:string}>('manage', `/admin/v1/sales-orders/${encodeURIComponent(id)}/transfer-evidence/upload`,{method:'POST',body})}
+export const recordSalesTransferEvidence=(id:string,body:{reference:string;assetIds:string[];transferredAt:string;remark:string})=>salesRequest<{orderId:string}>('manage', `/admin/v1/sales-orders/${encodeURIComponent(id)}/transfer-evidence`,{method:'POST',body:JSON.stringify(body)})
+export const recordSalesDelivery=(id:string,body:{reference:string;evidence?:Record<string,unknown>})=>salesRequest<SalesOrder>('manage', `/admin/v1/sales-orders/${encodeURIComponent(id)}/delivery`,{method:'POST',body:JSON.stringify(body)})
 
-export const completeSalesOrder = (id: string, body: { reference: string; evidence?: Record<string, unknown> }) => request<SalesOrder>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/complete`, { method: 'POST', body: JSON.stringify(body) })
+export const completeSalesOrder = (id: string, body: { reference: string; evidence?: Record<string, unknown> }) => salesRequest<SalesOrder>('complete', `/admin/v1/sales-orders/${encodeURIComponent(id)}/complete`, { method: 'POST', body: JSON.stringify(body) })
 
 export type MallListingType = 'new_stock'|'new_preorder'|'used'
 export type MallListingStatus = 'draft'|'pending_review'|'approved'|'published'|'off_shelf'
@@ -54,4 +55,11 @@ export const listMallAppointments=(params:{status?:string;page?:string;pageSize?
 export const getMallAppointmentSlots=(listingId:string)=>request<{items:Array<{id:string;startsAt:string;endsAt:string;remaining:number}>}>(`/v1/mall/listings/${encodeURIComponent(listingId)}/viewing-slots`)
 export const actOnMallAppointment=(id:string,action:'confirm'|'reschedule'|'result'|'cancel',body:{expectedVersion:string;reason:string;slotId?:string;status?:'completed'|'no_show'})=>request<MallViewingAppointment>(`/admin/v1/mall/viewing-appointments/${encodeURIComponent(id)}/${action}`,{method:'POST',body:JSON.stringify(body)})
 
-export const linkPreorderVehicle = (id: string, body: { vehicleId: string; reason: string }) => request<SalesOrder>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/vehicle`, { method: 'POST', body: JSON.stringify(body) })
+export const linkPreorderVehicle = (id: string, body: { vehicleId: string; reason: string }) => salesRequest<SalesOrder>('manage', `/admin/v1/sales-orders/${encodeURIComponent(id)}/vehicle`, { method: 'POST', body: JSON.stringify(body) })
+
+function salesRequest<T>(action: keyof ReturnType<typeof useAuthStore>['sales'], path: string, options?: RequestInit) {
+  if (!useAuthStore().sales[action]) throw new Error('当前账号没有平台操作权限')
+  return request<T>(path, options)
+}
+
+export const getSalesOrder = (id: string) => salesRequest<SalesOrder>('read', `/admin/v1/sales-orders/${encodeURIComponent(id)}`)

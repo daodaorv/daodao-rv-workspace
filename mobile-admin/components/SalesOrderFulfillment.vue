@@ -35,16 +35,16 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { getSessionAccountId, request, uploadPhoto } from '../utils/api.js'
 
-const props = defineProps({ primary: Boolean, order: { type: Object, required: true } })
+const props = defineProps({ access: { type: Object, required: true }, primary: Boolean, order: { type: Object, required: true } })
 const emit = defineEmits(['saved', 'activate', 'close'])
 const actor = getSessionAccountId()
 const orderId = props.order.id
 let active = true
 const current = () => active && !!actor && actor === getSessionAccountId() && orderId === props.order.id
 onBeforeUnmount(() => { active = false })
-const canTransfer = computed(() => ['used_vehicle_sale', 'consignment_sale'].includes(props.order.businessType) && ['paid', 'delivered'].includes(props.order.status))
-const canDeliver = computed(() => props.order.status === 'paid' && props.order.paidAmountCents > props.order.refundedAmountCents)
-const canComplete = computed(() => props.order.status === 'delivered')
+const canTransfer = computed(() => props.access.manage && ['used_vehicle_sale', 'consignment_sale'].includes(props.order.businessType) && ['paid', 'delivered'].includes(props.order.status))
+const canDeliver = computed(() => props.access.manage && props.order.status === 'paid' && props.order.paidAmountCents > props.order.refundedAmountCents)
+const canComplete = computed(() => props.access.complete && props.order.status === 'delivered')
 const base = computed(() => `/ops/v1/sales-orders/${encodeURIComponent(props.order.id)}`)
 const mode = ref('')
 const reference = ref('')
@@ -57,7 +57,9 @@ const message = ref('')
 const busy = ref(false)
 const title = computed(() => ({ 'transfer-evidence': '登记过户凭证', delivery: '登记已交付', complete: '完成销售订单' })[mode.value])
 
+const allowed = action => action === 'complete' ? canComplete.value : action === 'delivery' ? canDeliver.value : action === 'transfer-evidence' && canTransfer.value
 function begin(action) {
+  if (!allowed(action)) return
   mode.value = action
   emit('activate')
   reference.value = ''
@@ -70,7 +72,7 @@ function begin(action) {
 }
 
 async function run(action) {
-  if (busy.value || !current()) return
+  if (props.access.checking || busy.value || !current()) return
   busy.value = true
   error.value = ''
   try {
@@ -83,9 +85,11 @@ async function run(action) {
 }
 
 function addFile() {
+  if (!canTransfer.value) return
   return run(async () => {
     const file = await new Promise(resolve => wx.chooseMessageFile({ count: 1, type: 'file', extension: ['pdf', 'jpg', 'jpeg', 'png', 'webp'], success: result => resolve(result.tempFiles?.[0]), fail: () => resolve(null) }))
-    if (!file || !current()) return
+    if (props.access.checking) await props.access.checking
+    if (!file || !current() || props.access.checking || !canTransfer.value) return
     if (!/\.(pdf|jpe?g|png|webp)$/i.test(file.name || '') || !file.size || file.size > 15 * 1024 * 1024) throw new Error('请选择 15 MB 以内的 PDF 或图片')
     const uploaded = await uploadPhoto(`${base.value}/transfer-evidence/upload`, file.path, '过户凭证上传失败，请重试')
     if (!current()) return
@@ -96,6 +100,7 @@ function addFile() {
 function save() {
   return run(async () => {
     const action = mode.value
+    if (!allowed(action)) return
     const number = reference.value.trim()
     const note = remark.value.trim()
     if (number.length < 3 || !note) throw new Error('请填写有效凭证编号和办理说明')
@@ -105,7 +110,7 @@ function save() {
       data = { reference: number, transferredAt: `${date.value}T${time.value}:00+08:00`, assetIds: assets.value.map(asset => asset.id), remark: note }
     }
     const confirmed = await new Promise(resolve => uni.showModal({ title: title.value, content: `请确认已核对实际办理结果。\n订单 ${props.order.orderNo}\n凭证 ${number}`, success: result => resolve(result.confirm), fail: () => resolve(false) }))
-    if (!confirmed || !current()) return
+    if (props.access.checking || !confirmed || !current() || !allowed(action)) return
     const updated = await request(`${base.value}/${action}`, { method: 'POST', data })
     if (!current()) return
     message.value = action === 'transfer-evidence' ? '过户凭证已登记' : '销售订单已更新'

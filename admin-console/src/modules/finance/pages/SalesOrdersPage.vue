@@ -9,7 +9,7 @@
     </header>
     <el-alert title="当前已接入车辆销售交易登记和车源上架审核；配件库存、物流和维修服务仍未开放。" type="info" :closable="false" />
     <el-tabs v-model="workspace" class="sales-tabs">
-      <el-tab-pane v-if="mallAuth.hasPermission('finance.view')" label="销售交易" name="orders" />
+      <el-tab-pane v-if="mallAuth.sales.read" label="销售交易" name="orders" />
       <el-tab-pane v-if="mallAuth.hasPermission('mall.listings.view')" label="车源与上架" name="listings" />
       <el-tab-pane v-if="mallAuth.hasPermission('mall.consignments.view')" label="寄售委托" name="consignment" />
       <el-tab-pane v-if="mallAuth.hasPermission('mall.leads.manage')" label="线索与看车" name="leads" />
@@ -44,21 +44,21 @@
       <div class="workspace-toolbar"><el-button :loading="leadLoading" @click="loadLeads">刷新</el-button></div>
       <el-table v-loading="leadLoading" :data="leads"><el-table-column prop="accountId" label="客户账号"/><el-table-column prop="listingId" label="车源"/><el-table-column prop="status" label="线索状态"/><el-table-column prop="message" label="客户留言"/><el-table-column prop="createdAt" label="提交时间"/><el-table-column label="接待跟进"><template #default="{row}"><MallLeadActions v-if="mallAuth.hasPermission('mall.leads.manage')" :lead="row" @changed="loadLeads" /></template></el-table-column><el-table-column label="看车预约" min-width="260"><template #default="{row}">{{ appointments.filter(item=>item.leadId===row.id).map(item=>item.startsAt).join('、') || '暂无' }}</template></el-table-column></el-table>
     </section>
-    <section v-else class="workspace-card" aria-label="销售交易">
+    <section v-else-if="mallAuth.sales.read" class="workspace-card" aria-label="销售交易">
       <el-tabs class="sales-tabs" :model-value="query.businessType || 'all'" @update:model-value="selectBusiness">
         <el-tab-pane label="全部交易" name="all" />
         <el-tab-pane v-for="item in businessTypes" :key="item.value" :label="item.label" :name="item.value" />
       </el-tabs>
       <p class="workspace-note" v-if="query.businessType === 'consignment_sale'">寄售成交款、车主应付、平台佣金分别核算；本表金额为订单款，不代表平台收入或车主已到账。</p>
-      <el-form inline class="workspace-toolbar"><el-select v-model="query.status" clearable placeholder="状态"><el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value"/></el-select><el-input v-model="query.keyword" clearable placeholder="订单号或资源编号"/><el-button type="primary" @click="search">查询</el-button><el-button type="primary" plain @click="openCreate">新建订单</el-button></el-form>
+      <el-form inline class="workspace-toolbar"><el-select v-model="query.status" clearable placeholder="状态"><el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value"/></el-select><el-input v-model="query.keyword" clearable placeholder="订单号或资源编号"/><el-button type="primary" @click="search">查询</el-button><el-button type="primary" plain v-if="mallAuth.sales.manage" @click="openCreate">新建订单</el-button></el-form>
       <el-alert v-if="error" type="error" :title="error" :closable="false"/>
       <el-table v-loading="loading" :data="rows"><el-table-column prop="orderNo" label="订单号" min-width="250"/><el-table-column label="业务线" width="110"><template #default="{row}">{{ labelOf(businessTypes,row.businessType) }}</template></el-table-column><el-table-column label="金额" align="right" width="120"><template #default="{row}">¥{{ (row.totalAmountCents/100).toFixed(2) }}</template></el-table-column><el-table-column label="已支付/已退款" align="right" width="150"><template #default="{row}">¥{{ (row.paidAmountCents/100).toFixed(2) }} / ¥{{ (row.refundedAmountCents/100).toFixed(2) }}</template></el-table-column><el-table-column label="状态" width="110"><template #default="{row}">
             <span class="status-pill" :data-status="row.status">{{ labelOf(statusOptions,row.status) }}</span>
-          </template></el-table-column><el-table-column label="操作" width="300"><template #default="{row}"><MallSalesFulfillmentActions :order="row" @changed="load"/>
-      <el-button v-if="row.status==='delivered'" link type="primary" :disabled="completingOrder" @click="completeOrder(row)">完成销售订单</el-button>
-      <el-button v-if="row.saleMode==='preorder' && !row.vehicleId && ['draft','pending_payment','paid'].includes(row.status)" link type="primary" @click="openVehicleLink(row)">关联交付车辆</el-button><el-button v-if="row.resourceId && ['draft','pending_payment','paid'].includes(row.status)" link type="primary" :disabled="!!reserving" @click="reserve(row)">锁定车辆</el-button><el-button v-if="row.status==='draft'" link @click="move(row,'pending_payment')">进入待支付</el-button><el-button v-if="['pending_payment','paid'].includes(row.status) && row.paidAmountCents<row.totalAmountCents" link type="primary" @click="recordPayment(row)">登记支付</el-button><el-button v-if="['pending_payment','paid','delivered','completed'].includes(row.status) && row.refundedAmountCents<row.paidAmountCents" link type="warning" @click="recordRefund(row)">登记退款</el-button><el-button v-if="['draft','pending_payment'].includes(row.status) && row.paidAmountCents===0" link type="danger" @click="move(row,'cancelled')">取消</el-button></template></el-table-column></el-table>
+          </template></el-table-column><el-table-column label="操作" width="300"><template #default="{row}"><MallSalesFulfillmentActions v-if="mallAuth.sales.manage" :order="row" @changed="load"/>
+      <el-button v-if="mallAuth.sales.complete && row.status==='delivered'" link type="primary" :disabled="completingOrder" @click="completeOrder(row)">完成销售订单</el-button>
+      <el-button v-if="mallAuth.sales.manage && row.saleMode==='preorder' && !row.vehicleId && ['draft','pending_payment','paid'].includes(row.status)" link type="primary" @click="openVehicleLink(row)">关联交付车辆</el-button><el-button v-if="mallAuth.sales.manage && row.resourceId && ['draft','pending_payment','paid'].includes(row.status)" link type="primary" :disabled="!!reserving" @click="reserve(row)">锁定车辆</el-button><el-button v-if="mallAuth.sales.manage && row.status==='draft'" link @click="move(row,'pending_payment')">进入待支付</el-button><el-button v-if="mallAuth.sales.payment && ['pending_payment','paid'].includes(row.status) && row.paidAmountCents<row.totalAmountCents" link type="primary" @click="recordPayment(row)">登记支付</el-button><el-button v-if="mallAuth.sales.refund && ['pending_payment','paid','delivered','completed'].includes(row.status) && row.refundedAmountCents<row.paidAmountCents" link type="warning" @click="recordRefund(row)">登记退款</el-button><el-button v-if="mallAuth.sales.manage && ['draft','pending_payment'].includes(row.status) && row.paidAmountCents===0" link type="danger" @click="move(row,'cancelled')">取消</el-button></template></el-table-column></el-table>
       <el-pagination v-model:current-page="page" :page-size="20" :total="total" layout="prev,pager,next,total" @current-change="load" />
-      <el-dialog v-model="createVisible" title="新建销售交易订单" width="620px"><el-form label-position="top" class="editor-form"><el-form-item label="业务线"><el-select v-model="form.businessType"><el-option v-for="item in businessTypes" :key="item.value" :label="item.label" :value="item.value"/></el-select></el-form-item><el-form-item label="买方账号"><MallCustomerSelect v-model="form.buyerAccountId" /></el-form-item><el-form-item v-if="form.businessType==='new_vehicle_sale'" label="成交模式"><el-radio-group v-model="form.saleMode"><el-radio label="stock">现车</el-radio><el-radio label="preorder">车型预售</el-radio></el-radio-group></el-form-item><el-form-item v-if="isVehicleSale" label="车辆库"><VehicleLibrarySelect v-if="form.saleMode==='stock' || form.businessType!=='new_vehicle_sale'" v-model="form.resourceId" /><BrandModelSelect v-else v-model="form.brandModelProfileId" /></el-form-item><el-form-item label="分销渠道码"><el-input v-model="form.channelCode" placeholder="可选，使用已配置渠道码"/></el-form-item><el-form-item label="成交金额（元）"><el-input-number v-model="form.totalYuan" :min="0" :precision="2"/></el-form-item><el-form-item label="收费项名称"><el-input v-model="form.feeName"/></el-form-item><el-alert title="车型预售不创建虚构车辆；交付车辆确定后再关联真实车辆。" type="info" :closable="false"/></el-form><template #footer><el-button @click="createVisible=false">取消</el-button><el-button type="primary" :loading="saving" @click="create">保存</el-button></template></el-dialog>
+      <el-dialog v-if="mallAuth.sales.manage" v-model="createVisible" title="新建销售交易订单" width="620px"><el-form label-position="top" class="editor-form"><el-form-item label="业务线"><el-select v-model="form.businessType"><el-option v-for="item in businessTypes" :key="item.value" :label="item.label" :value="item.value"/></el-select></el-form-item><el-form-item label="买方账号"><MallCustomerSelect v-model="form.buyerAccountId" /></el-form-item><el-form-item v-if="form.businessType==='new_vehicle_sale'" label="成交模式"><el-radio-group v-model="form.saleMode"><el-radio label="stock">现车</el-radio><el-radio label="preorder">车型预售</el-radio></el-radio-group></el-form-item><el-form-item v-if="isVehicleSale" label="车辆库"><VehicleLibrarySelect v-if="form.saleMode==='stock' || form.businessType!=='new_vehicle_sale'" v-model="form.resourceId" /><BrandModelSelect v-else v-model="form.brandModelProfileId" /></el-form-item><el-form-item label="分销渠道码"><el-input v-model="form.channelCode" placeholder="可选，使用已配置渠道码"/></el-form-item><el-form-item label="成交金额（元）"><el-input-number v-model="form.totalYuan" :min="0" :precision="2"/></el-form-item><el-form-item label="收费项名称"><el-input v-model="form.feeName"/></el-form-item><el-alert title="车型预售不创建虚构车辆；交付车辆确定后再关联真实车辆。" type="info" :closable="false"/></el-form><template #footer><el-button @click="createVisible=false">取消</el-button><el-button type="primary" :loading="saving" @click="create">保存</el-button></template></el-dialog>
     </section>
     <el-dialog v-model="listingVisible" title="新建商城车源" width="620px"><el-form label-position="top" class="editor-form"><el-form-item label="车源类型"><el-select v-model="listingForm.listingType"><el-option label="新车现车" value="new_stock"/><el-option label="新车预售" value="new_preorder"/><el-option label="二手车" value="used"/></el-select></el-form-item><el-form-item label="展示标题"><el-input v-model="listingForm.title"/></el-form-item><el-form-item v-if="listingForm.listingType!=='new_preorder'" label="车辆库"><VehicleLibrarySelect v-model="listingForm.vehicleId" /></el-form-item><el-form-item v-else label="品牌车型"><BrandModelSelect v-model="listingForm.brandModelProfileId" /></el-form-item><el-form-item label="报价（元）"><el-input-number v-model="listingForm.quoteYuan" :min="0" :precision="2"/></el-form-item></el-form><template #footer><el-button @click="listingVisible=false">取消</el-button><el-button type="primary" @click="createListing">保存草稿</el-button></template></el-dialog>
     <el-dialog v-model="revisionVisible" title="更新展示资料" width="620px">
@@ -72,7 +72,7 @@
       </el-form>
       <template #footer><el-button @click="revisionVisible=false">返回</el-button><el-button type="primary" :loading="revisionSaving" @click="saveRevision">提交新版</el-button></template>
     </el-dialog>
-    <el-dialog v-model="vehicleLinkVisible" title="关联预售交付车辆" width="620px">
+    <el-dialog v-if="mallAuth.sales.manage" v-model="vehicleLinkVisible" title="关联预售交付车辆" width="620px">
       <el-form label-position="top" class="editor-form">
         <el-form-item label="销售订单">{{ vehicleLinkOrder?.orderNo }}</el-form-item>
         <el-form-item label="交付车辆"><VehicleLibrarySelect v-model="vehicleLinkForm.vehicleId" /></el-form-item>
@@ -109,7 +109,7 @@ async function loadAppointments(){appointmentLoading.value=true;try{const result
 const listingStatusOptions=[{value:'draft',label:'草稿'},{value:'pending_review',label:'待审核'},{value:'approved',label:'已通过'},{value:'published',label:'已上架'},{value:'off_shelf',label:'已下架'}]
 const listingForm=reactive({listingType:'new_stock' as MallListingType,title:'',vehicleId:'',brandModelProfileId:'',quoteYuan:0})
 const mallAuth = useAuthStore()
-if (!mallAuth.hasPermission('finance.view')) workspace.value = mallAuth.hasPermission('mall.listings.view') ? 'listings' : mallAuth.hasPermission('mall.leads.manage') ? 'leads' : mallAuth.hasPermission('mall.consignments.view') ? 'consignment' : 'appointments'
+if (!mallAuth.sales.read) workspace.value = mallAuth.hasPermission('mall.listings.view') ? 'listings' : mallAuth.hasPermission('mall.leads.manage') ? 'leads' : mallAuth.hasPermission('mall.consignments.view') ? 'consignment' : 'appointments'
 const revisionVisible = ref(false), revisionSaving = ref(false), revisionListing = ref<MallListing>()
 const revisionForm = reactive({ title: '', description: '', reason: '', quoteYuan: 0, depositYuan: 0 })
 function openRevision(row: MallListing) { revisionListing.value = row; revisionForm.title = row.title; revisionForm.description = String(row.publicSnapshot.description ?? ''); revisionForm.reason = ''; revisionForm.quoteYuan = (row.currentQuote?.amountCents ?? 0) / 100; revisionForm.depositYuan = (row.currentQuote?.depositCents ?? 0) / 100; revisionVisible.value = true }
@@ -168,12 +168,13 @@ const statusOptions:Array<{value:SalesOrderStatus;label:string}>=[{value:'draft'
 const route = useRoute(), router = useRouter(), page = ref(1), total = ref(0)
 const rows=ref<SalesOrder[]>([]),loading=ref(false),saving=ref(false),error=ref(''),createVisible=ref(false),query=reactive<{businessType?:SalesBusinessType;status?:SalesOrderStatus;keyword:string}>({keyword:''}),form=reactive({buyerAccountId:'',businessType:'new_vehicle_sale' as SalesBusinessType,resourceId:'',channelCode:'',totalYuan:0,feeName:'成交价',saleMode:'stock',brandModelProfileId:''})
 const labelOf=(items:Array<{value:string;label:string}>,value:string)=>items.find(item=>item.value===value)?.label??value
-async function load(){loading.value=true;error.value='';try{const result=await listSalesOrders({...query,businessType:query.businessType||undefined,status:query.status||undefined,keyword:query.keyword||undefined,page:String(page.value),pageSize:'20'});rows.value=result.items;total.value=result.total}catch(e){error.value=e instanceof Error?e.message:'销售订单加载失败'}finally{loading.value=false}}
-async function create(){if(saving.value)return;if(!(form.businessType==='new_vehicle_sale' && form.saleMode==='preorder') && !form.resourceId){ElMessage.warning('请从车辆库选择车辆');return;}saving.value=true;try{await createSalesOrder({businessType:form.businessType,buyerAccountId:form.buyerAccountId,saleMode:form.businessType==='new_vehicle_sale'?form.saleMode:'stock',brandModelProfileId:form.businessType==='new_vehicle_sale' && form.saleMode==='preorder'?form.brandModelProfileId:undefined,resourceId:form.businessType==='new_vehicle_sale' && form.saleMode==='preorder'?undefined:form.resourceId||undefined,totalAmountCents:Math.round(form.totalYuan*100),resourceSnapshot:{resourceId:form.resourceId},attributionSnapshot:form.channelCode.trim()?{channelCode:form.channelCode.trim()}:{},feeSnapshot:[{id:'sale-total',feeType:'sale_total',name:form.feeName||'成交价',amountCents:Math.round(form.totalYuan*100),excludeFromCommission:false}]});createVisible.value=false;ElMessage.success('销售订单已创建');await load()}catch(e){error.value=e instanceof Error?e.message:'销售订单创建失败'}finally{saving.value=false}}
+async function load(){if(!mallAuth.sales.read)return;loading.value=true;error.value='';try{const result=await listSalesOrders({...query,businessType:query.businessType||undefined,status:query.status||undefined,keyword:query.keyword||undefined,page:String(page.value),pageSize:'20'});rows.value=result.items;total.value=result.total}catch(e){error.value=e instanceof Error?e.message:'销售订单加载失败'}finally{loading.value=false}}
+async function create(){if(!mallAuth.sales.manage||saving.value)return;if(!(form.businessType==='new_vehicle_sale' && form.saleMode==='preorder') && !form.resourceId){ElMessage.warning('请从车辆库选择车辆');return;}saving.value=true;try{await createSalesOrder({businessType:form.businessType,buyerAccountId:form.buyerAccountId,saleMode:form.businessType==='new_vehicle_sale'?form.saleMode:'stock',brandModelProfileId:form.businessType==='new_vehicle_sale' && form.saleMode==='preorder'?form.brandModelProfileId:undefined,resourceId:form.businessType==='new_vehicle_sale' && form.saleMode==='preorder'?undefined:form.resourceId||undefined,totalAmountCents:Math.round(form.totalYuan*100),resourceSnapshot:{resourceId:form.resourceId},attributionSnapshot:form.channelCode.trim()?{channelCode:form.channelCode.trim()}:{},feeSnapshot:[{id:'sale-total',feeType:'sale_total',name:form.feeName||'成交价',amountCents:Math.round(form.totalYuan*100),excludeFromCommission:false}]});createVisible.value=false;ElMessage.success('销售订单已创建');await load()}catch(e){ElMessage.error(e instanceof Error?e.message:'销售订单创建失败')}finally{saving.value=false}}
 const vehicleLinkVisible = ref(false), vehicleLinkSaving = ref(false), vehicleLinkOrder = ref<SalesOrder>()
 const vehicleLinkForm = reactive({ vehicleId: '', reason: '' })
-function openVehicleLink(row: SalesOrder) { vehicleLinkOrder.value = row; vehicleLinkForm.vehicleId = ''; vehicleLinkForm.reason = ''; vehicleLinkVisible.value = true }
+function openVehicleLink(row: SalesOrder) { if (!mallAuth.sales.manage) return; vehicleLinkOrder.value = row; vehicleLinkForm.vehicleId = ''; vehicleLinkForm.reason = ''; vehicleLinkVisible.value = true }
 async function saveVehicleLink() {
+  if (!mallAuth.sales.manage) return
   if (vehicleLinkSaving.value || !vehicleLinkOrder.value) return
   if (!vehicleLinkForm.vehicleId || !vehicleLinkForm.reason.trim()) { ElMessage.warning('请选择车辆并填写核对说明'); return }
   vehicleLinkSaving.value = true
@@ -183,7 +184,7 @@ async function saveVehicleLink() {
 }
 const reserving = ref('')
 async function reserve(row: SalesOrder) {
-  if (reserving.value) return
+  if (!mallAuth.sales.manage || reserving.value) return
   try {
     await ElMessageBox.confirm('确认锁定该订单的真实车辆？默认占用24小时，已有收款的占用需人工处理。', '锁定车辆', { confirmButtonText: '确认锁车', cancelButtonText: '返回', type: 'warning' })
     reserving.value = row.id
@@ -196,7 +197,7 @@ async function reserve(row: SalesOrder) {
 }
 const completingOrder = ref(false)
 async function completeOrder(row: SalesOrder) {
-  if (completingOrder.value || row.status !== 'delivered') return
+  if (!mallAuth.sales.complete || completingOrder.value || row.status !== 'delivered') return
   completingOrder.value = true
   try {
     const reference = await ElMessageBox.prompt(`订单 ${row.orderNo}，请填写完成凭证编号`, '完成销售订单', {
@@ -221,16 +222,16 @@ async function completeOrder(row: SalesOrder) {
     completingOrder.value = false
   }
 }
-async function move(row:SalesOrder,status:SalesOrderStatus){try{await changeSalesOrderStatus(row.id,status,status==='cancelled'?'运营取消销售订单':'资料审核通过，进入待支付');ElMessage.success('状态已更新');await load()}catch(e){error.value=e instanceof Error?e.message:'状态更新失败'}}
-async function recordPayment(row:SalesOrder){try{const reference=window.prompt('请输入支付流水号');if(!reference)return;const amount=window.prompt(`请输入本次支付金额（元），剩余 ${(row.totalAmountCents-row.paidAmountCents)/100}`);if(!amount)return;await recordSalesPayment(row.id,{reference,amountCents:Math.round(Number(amount)*100),evidence:{source:'admin'}});ElMessage.success('支付已登记');await load()}catch(e){error.value=e instanceof Error?e.message:'支付登记失败'}}
-async function recordRefund(row:SalesOrder){try{const reference=window.prompt('请输入退款流水号');if(!reference)return;const amount=window.prompt(`请输入本次退款金额（元），可退 ${(row.paidAmountCents-row.refundedAmountCents)/100}`);if(!amount)return;await recordSalesRefund(row.id,{reference,amountCents:Math.round(Number(amount)*100),evidence:{source:'admin'}});ElMessage.success('退款已登记');await load()}catch(e){error.value=e instanceof Error?e.message:'退款登记失败'}}
+async function move(row:SalesOrder,status:SalesOrderStatus){if(!mallAuth.sales.manage)return;try{await changeSalesOrderStatus(row.id,status,status==='cancelled'?'运营取消销售订单':'资料审核通过，进入待支付');ElMessage.success('状态已更新');await load()}catch(e){error.value=e instanceof Error?e.message:'状态更新失败'}}
+async function recordPayment(row:SalesOrder){if(!mallAuth.sales.payment)return;try{const reference=window.prompt('请输入支付流水号');if(!reference)return;const amount=window.prompt(`请输入本次支付金额（元），剩余 ${(row.totalAmountCents-row.paidAmountCents)/100}`);if(!amount)return;await recordSalesPayment(row.id,{reference,amountCents:Math.round(Number(amount)*100),evidence:{source:'admin'}});ElMessage.success('支付已登记');await load()}catch(e){error.value=e instanceof Error?e.message:'支付登记失败'}}
+async function recordRefund(row:SalesOrder){if(!mallAuth.sales.refund)return;try{const reference=window.prompt('请输入退款流水号');if(!reference)return;const amount=window.prompt(`请输入本次退款金额（元），可退 ${(row.paidAmountCents-row.refundedAmountCents)/100}`);if(!amount)return;await recordSalesRefund(row.id,{reference,amountCents:Math.round(Number(amount)*100),evidence:{source:'admin'}});ElMessage.success('退款已登记');await load()}catch(e){error.value=e instanceof Error?e.message:'退款登记失败'}}
 function search(){page.value=1;void load()}
 watch(() => form.businessType, () => { form.resourceId = '' })
-function openCreate(){form.resourceId='';form.buyerAccountId='';form.businessType=query.businessType || 'new_vehicle_sale';createVisible.value=true}
+function openCreate(){if(!mallAuth.sales.manage)return;form.resourceId='';form.buyerAccountId='';form.businessType=query.businessType || 'new_vehicle_sale';createVisible.value=true}
 function selectBusiness(value:string|number){void router.replace({path:'/mall',query:value==='all'?{}:{businessType:String(value)}})}
 watch(() => route.query.businessType, value => {
   query.businessType = businessTypes.find(item => item.value === value)?.value
-  if (mallAuth.hasPermission('finance.view')) search()
+  if (mallAuth.sales.read) search()
   else if (mallAuth.hasPermission('mall.listings.view')) void loadListings()
   else if (mallAuth.hasPermission('mall.leads.manage')) void loadLeads()
   else if (mallAuth.hasPermission('mall.consignments.view')) void loadConsignments()

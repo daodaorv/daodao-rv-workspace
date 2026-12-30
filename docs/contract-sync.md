@@ -331,9 +331,52 @@ PC 和微信平台财务分别使用 `/api/admin` 与 `/api/ops` 下的 `/v1/hos
 - 在职且已绑定门店的微信管理员可通过 `GET /api/ops/v1/enterprise-master-orders` 和 `GET /api/ops/v1/enterprise-master-orders/:id` 读取企业主单基本信息及本店相关子单。子单以关联租赁订单的取还车门店为准，无关联订单时使用企业预约的取还门店。无关主单详情返回 404。
 - 平台微信主单列表和详情使用 `GET /api/ops/v1/enterprise-bookings/master-orders` 和 `GET /api/ops/v1/enterprise-bookings/master-orders/:id`，实时核验平台身份及 `enterprise.bookings.manage`。按主订单号前缀查询，列表返回应收、已收和共享保证金总额（`actualAmount`、`paidAmount`、`guaranteeAmount`），详情返回子单、保证金及最近十条发票记录的字段白名单，金额以分计。PC 既有主单列表和详情读取使用相同动作权限。
 - 微信商城车源管理复用 `/api/ops/v1/mall/listings` 及其 `status`、`revisions/:revisionId/review`、`publish` 动作。双端按原车源权限和门店范围校验，待审展示版本的管理列表补充 `quote` 的版本、金额、定金及有效期。当前对外发布内容继续使用已发布版本。
-- 微信平台销售交易提供 `GET /api/ops/v1/sales-orders`、`GET /api/ops/v1/sales-orders/:id` 及 `POST` 的 `:id/status`、`:id/reserve` 动作，实时校验平台员工及 PC 已用的 `finance.view`。读取及状态响应使用字段白名单，金额以分计。微信状态办理传 `expectedUpdatedAt`，由同一事务复核订单版本并写审计。PC 与微信共享锁车事务。
+
+**平台销售订单权限（2026-12-30）**
+
+仅总部在用员工的总部工作台可办。两端实时读取实际角色权限，精确匹配，不接受通配。门店及其他内置角色默认均无五权。`finance.view` 单独不能读写销售订单。
+
+|权限码|中文名|默认角色|
+|---|---|---|
+|`sales_orders.view`|平台销售订单查看|`pc_admin`|
+|`sales_orders.manage`|平台销售订单跟进履约|`pc_admin`|
+|`sales_orders.payment`|平台销售订单收款|`finance_admin`|
+|`sales_orders.refund`|平台销售订单退款|`finance_admin`|
+|`sales_orders.complete`|平台销售订单完结|`finance_admin`|
+
+`pc_admin` 从权限全集显式排除后三项。`finance_admin` 保留 `finance.view`。五权任一可读，只有流水额外要求 `finance.view`。前缀为 PC `/api/admin/v1/sales-orders`、移动管理端 `/api/ops/v1/sales-orders`。表中“跟进”等对应上表同名权限。
+
+|方法及相对路径|所需权限|PC `/mall` 的 `SalesOrdersPage.vue`（`/finance/sales-orders` 重定向）|移动 `pages/mall/sales.vue` 及组件|
+|---|---|---|---|
+|GET 根路径|任一|销售交易、查询、分页|查询、加载更多订单|
+|GET `/:id`|任一|详情接口|查看详情|
+|POST 根路径|跟进|新建订单|新建销售订单、`SalesOrderSetup` 确认建单|
+|POST `/:id/status`|跟进|进入待支付、取消|转待支付、取消订单，传 `expectedUpdatedAt`|
+|POST `/:id/reserve`|跟进|锁定车辆|锁定车辆|
+|POST `/:id/vehicle`|跟进|关联交付车辆|关联预售实车、`SalesOrderSetup` 确认关联|
+|POST `/:id/transfer-evidence/upload`|跟进|`MallSalesFulfillmentActions` 上传过户凭证|`SalesOrderFulfillment` 上传过户凭证|
+|POST `/:id/transfer-evidence`|跟进|`MallSalesFulfillmentActions` 上传后提交登记|`SalesOrderFulfillment` 登记过户凭证|
+|POST `/:id/delivery`|跟进|`MallSalesFulfillmentActions` 登记交付|`SalesOrderFulfillment` 登记已交付|
+|POST `/:id/payment`|收款|登记支付|`SalesOrderReceipts` 登记已收款|
+|POST `/:id/refund`|退款|登记退款|`SalesOrderReceipts` 登记已退款|
+|POST `/:id/complete`|完结|完成销售订单|`SalesOrderFulfillment` 完成销售订单|
+|POST `/buyer`|跟进|无|`SalesOrderSetup` 核对买方|
+|GET `/options`|跟进|无|`SalesOrderSetup` 搜索车源、实车、车型|
+|GET `/:id/financial-events`|任一且有 `finance.view`|无|`SalesOrderReceipts` 刷新流水、加载更多流水|
+
+`buyer` 请求 `{ phone: string }` 使用完整手机号，成功 `data` 仅 `{ id: string, nickname: string, maskedPhone: string }`。手机号示例 `138****0000`，昵称内连续的手机号也脱敏。`SalesOrderSetup.vue` 展示 `nickname`、提交 `id` 为 `buyerAccountId`，可直接读取，后续页面可增加 `maskedPhone`。查询命中写 `sales_order.buyer.lookup`，上传写 `sales_order.transfer_evidence.upload`，不写原始买方手机号或文件内容。
+
+HTTP 403 的 `errorCode` 和 `message` 如下。
+
+- `SALES_ORDER_PERMISSION_DENIED` 通常为“当前账号没有平台操作权限”，非员工或工作台不符沿用总部身份校验的中文提示。
+- `SALES_ORDER_OPERATOR_CONFLICT` 为“建单人或销售履约经办人不能办理本单收款、退款或完结”。依据订单建单人、状态、锁车及释放、关联实车、过户上传及登记、交付审计和事件、过户文件引用判断，多角色同样受限。
+- `SALES_ORDER_SELF_REFUND` 为“收款人不能办理本单退款”。按本单任一收款事件的经办人判断。未参与销售履约的收款人可完结。
+
+拒绝写一条 `system.permission.denied`，记录操作人、权限、方法和去查询串路径。资金操作锁单后核验，冲突回滚后记录拒绝。
+
+- 微信平台销售交易提供 `GET /api/ops/v1/sales-orders`、`GET /api/ops/v1/sales-orders/:id` 及 `POST` 的 `:id/status`、`:id/reserve` 动作，实时校验上述总部身份与对应销售权限。读取及状态响应使用字段白名单，金额以分计。微信状态办理传 `expectedUpdatedAt`，由同一事务复核订单版本并写审计。PC 与微信共享锁车事务。
 - 微信平台销售建单使用 `POST /api/ops/v1/sales-orders`，按完整手机号通过 `POST /api/ops/v1/sales-orders/buyer` 核对在用客户，并用 `GET /api/ops/v1/sales-orders/options` 搜索已发布车源、实车或在用车型。上架成交锁定车源并按当前报价版本校验金额和资源关系。`POST /api/ops/v1/sales-orders/:id/vehicle` 仅允许为在办预售关联匹配车型的交付车辆，和 PC 共用事务。重复关联同一车辆返回同一结果。建单和车辆关联均写审计。
-- 销售收退款登记使用 `POST /api/ops/v1/sales-orders/:id/payment` 和 `:id/refund`，核验平台员工及 `finance.view`。沿用 PC 的已发生渠道流水号、金额分值、实收余额、寄售结算和分润处理规则。两端按订单、事件类型与流水号去重，重复流水返回 409。`GET :id/financial-events` 分页展示收退款流水号、类型、金额及登记时间，财务证据原文及账户标识不在微信响应中。登记仅写内部销售账务。
+- 销售收退款登记使用 `POST /api/ops/v1/sales-orders/:id/payment` 和 `:id/refund`，分别核验总部收款和退款专权。沿用 PC 的已发生渠道流水号、金额分值、实收余额、寄售结算和分润处理规则。两端按订单、事件类型与流水号去重，重复流水返回 409。`GET :id/financial-events` 分页展示收退款流水号、类型、金额及登记时间，财务证据原文及账户标识不在微信响应中。登记仅写内部销售账务。
 - 微信平台过户和交付复用 `POST /api/ops/v1/sales-orders/:id/transfer-evidence/upload`、`:id/transfer-evidence`、`:id/delivery` 及 `:id/complete`。过户文件必须由当前员工上传且具有该订单的私有过户引用。现场交付凭证须关联受派任务，完成时按原门店、受派人、状态和版本条件更新。两端平台交付依序锁定寄售委托和订单，与退款锁顺序一致。供应商应付沿用共享销售完成事务。
 - 列表接受 `page`、`pageSize`，默认每页 20 条，最大 50 条，返回 `items`、`page`、`pageSize` 和 `total`。列表和详情的子单均返回 `canFulfill: false`。实际完成操作须待还车门店内的员工授权规则确认。
 
@@ -669,7 +712,7 @@ PC唯一入口为“系统管理 → 合同与协议中心” `/system/contract-
 
 - `/finance/settlements`统一入口：`tab=receivables`使用`cooperation.finance.view`；`tab=commission`使用`commission.manage`；`tab=suppliers`使用`finance.view`。入口允许其中任一原权限，页签分别校验且只挂载选中内容；合作/分润页签继续受既有开关约束。本人收益权限不会获得平台结算权限。
 - 旧`/finance/cooperation`、`/finance/commission`、`/finance/commission-statements`跳转至对应页签；结算单定位使用`tab=commission&panel=statements`。后台API不更名。
-- `/mall`为商城销售分类管理；旧`/finance/sales-orders`跳转兼容。沿用原销售订单的`finance.view`和平台数据范围，不自动授予销售人员财务权限。后续独立商城角色需单独建模审核。
+- `/mall`为商城销售分类管理；旧`/finance/sales-orders`跳转兼容。销售订单接口按上述五项平台专权校验。已有角色存储行需另行审批增量授权，禁止覆盖已有权限。
 - 查询统一使用可选字符串参数编码，省略undefined、null及空字符串。车辆选择器每页50，继续加载至pagination.total；销售/结算单每页20。
 - 分润列表增加已审核且未入批分录选择，生成调用原`POST /admin/v1/commission/settlement-batches`；同主体、同身份、金额正数以及未入批条件仍由服务端强制核验。已入批分录不再显示单笔入钱包按钮。付款统一从明细抽屉填写流水与上传凭证，实际银行能力不变。
 - 当前商城页面只消费已有SalesTransactionOrder，不把租赁车辆上下架当作商城商品发布，也不将成交金额等同平台收入或车主结清。

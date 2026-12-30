@@ -93,7 +93,7 @@
           <button v-if="identity?.permissions.includes('mall.appointments.manage')" class="action" @tap="openMallAppointments">商城预约管理</button>
           <button v-if="identity?.permissions.includes('mall.listings.view')" class="action" @tap="openMallListings">商城车源管理</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('mall.consignments.view')" class="action" @tap="openConsignments">商城寄售与结算</button>
-          <button v-if="identity?.isPlatform && identity.permissions.includes('finance.view')" class="action" @tap="openMallSales">商城销售交易</button>
+          <button v-if="salesPermissions(identity).read" class="action" @tap="openMallSales">商城销售交易</button>
           <button v-if="acceptanceEnabled && identity?.permissions.includes('vehicles.manage')" class="action" @tap="openIntakes">车辆入场验收</button><button class="action" @tap="openHostingVerification">自有车托管核验</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.purchase.review')" class="action" @tap="openHostingPurchase">托管购车审核</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.owner_car.review')" class="action" @tap="openOwnerCarReview">自有车托管审核</button>
@@ -130,6 +130,7 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
+import { salesPermissions } from '../../utils/sales-access.mjs'
 import { useStaffIdentity, canAccessParkingCustody } from '../../utils/staff-identity.js'
 
 const acceptanceEnabled = import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
@@ -325,7 +326,7 @@ function openSalesLeads() { uni.navigateTo({ url: '/pages/mall/leads' }) }
 function openMallAppointments() { uni.navigateTo({ url: '/pages/mall/appointments' }) }
 function openMallListings() { uni.navigateTo({ url: '/pages/mall/listings' }) }
 function openConsignments() { uni.navigateTo({ url: '/pages/mall/consignments' }) }
-function openMallSales() { uni.navigateTo({ url: '/pages/mall/sales' }) }
+function openMallSales() { if (salesPermissions(identity.value).read) uni.navigateTo({ url: '/pages/mall/sales' }) }
 function openMallTasks() {
   uni.navigateTo({ url: '/pages/mall/onsite' })
 }

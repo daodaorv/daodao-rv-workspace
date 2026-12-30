@@ -19,6 +19,7 @@ function normalizeProfile(input: any): UserProfile {
         continue
       }
       const permission = item.trim()
+      if (permission.startsWith('sales_orders.') && permission !== item) continue
       if (!permission || seenPermissions.has(permission)) {
         continue
       }

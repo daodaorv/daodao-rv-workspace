@@ -1,3 +1,4 @@
+import { mallCodes, salesCodes } from '@/stores/sales-access'
 import type { RouteRecordRaw } from 'vue-router'
 import { handoffServicesEnabled, cooperationManagementEnabled, cooperationServiceEnabled, rentalCommissionEnabled, rentalReconciliationEnabled } from '@/config/business-features'
 export const routes: RouteRecordRaw[] = [
@@ -47,9 +48,9 @@ export const routes: RouteRecordRaw[] = [
         meta: { requiresAuth: true, moduleCode: 'cooperation', actionCode: 'cooperation.partners.manage', dataScopeType: 'store_or_above' }
       }] : []),
       { path: 'finance/settlements', name: 'settlement-center', component: () => import('@/modules/finance/pages/SettlementCenterPage.vue'), meta: { requiresAuth: true, moduleCode: 'finance', actionCode: 'finance.view', dataScopeType: 'store_or_above' } },
-      { path: 'mall', name: 'mall', component: () => import('@/modules/finance/pages/SalesOrdersPage.vue'), meta: { requiresAuth: true, moduleCode: 'mall', actionCode: 'finance.view', anyActionCodes: ['finance.view', 'mall.listings.view', 'mall.leads.manage', 'mall.appointments.manage', 'mall.consignments.view'], dataScopeType: 'store_or_above' } },
+      { path: 'mall', name: 'mall', component: () => import('@/modules/finance/pages/SalesOrdersPage.vue'), meta: { requiresAuth: true, moduleCode: 'mall', actionCode: 'sales_orders.view', anyActionCodes: mallCodes, dataScopeType: 'store_or_above' } },
       { path: 'value-fees', name: 'value-fees', component: () => import('@/modules/value-fees/pages/ValueFeeCenterPage.vue'), meta: { requiresAuth: true, moduleCode: 'value-fees', actionCode: 'value-fees.view', dataScopeType: 'platform' } },
-      { path:'finance/sales-orders',name:'sales-orders',redirect: '/mall',meta:{requiresAuth:true,moduleCode:'finance',actionCode:'finance.view',dataScopeType:'platform'} },
+      { path:'finance/sales-orders',name:'sales-orders',redirect: '/mall',meta:{requiresAuth:true,moduleCode:'mall',actionCode:'sales_orders.view',anyActionCodes:salesCodes,dataScopeType:'platform'} },
       { path: 'media/library', name: 'media-library', component: () => import('@/modules/media/MediaLibraryPage.vue'), meta: { requiresAuth:true,moduleCode:'content',actionCode:'content.page_decoration.manage',dataScopeType:'platform' } },
       {
         path: '',

@@ -49,7 +49,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const url = API_BASE_URL + path
   const session = sessionFor(url)
   const response = await fetchWithAuth(url, { ...init, headers }, session)
-  if (response.status === 429) {
+  if (response.status === 429 && !path.startsWith('/admin/v1/sales-orders')) {
     const header = response.headers.get('retry-after')?.trim() || ''
     const delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now()
     throw new RateLimitError(Number.isFinite(delay) ? Math.max(1000, delay) : 60000)
