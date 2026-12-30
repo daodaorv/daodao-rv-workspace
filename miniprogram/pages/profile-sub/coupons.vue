@@ -17,7 +17,7 @@
 		<!-- 使用统计卡片 -->
 		<view class="stats-card">
 			<view class="stats-header">
-				<u-icon name="list" size="20" color="var(--dd-action-primary)"></u-icon>
+				<UIcon name="list" size="20" color="var(--dd-action-primary)"></UIcon>
 				<text class="stats-title">优惠券统计</text>
 			</view>
 			<view class="stats-content">
@@ -56,7 +56,7 @@
 				>
 					<!-- 即将过期标签 -->
 					<view v-if="isExpiringSoon(coupon)" class="expiring-badge">
-						<u-icon name="info-circle-fill" size="14" color="var(--dd-danger)"></u-icon>
+						<UIcon name="info-circle-fill" size="14" color="var(--dd-danger)"></UIcon>
 						<text class="badge-text">即将过期</text>
 					</view>
 
@@ -100,8 +100,9 @@
 		</view>
 
 		<!-- 兑换弹窗 -->
-		<uni-popup ref="exchangePopup" name="center">
-			<view class="exchange-dialog">
+		<view v-if="exchangeVisible" class="exchange-mask" @tap="closeExchangeDialog" @touchmove.stop.prevent>
+			<view class="exchange-dialog" @tap.stop>
+				<button class="dialog-close" aria-label="关闭" @tap="closeExchangeDialog">×</button>
 				<text class="dialog-title">兑换优惠券</text>
 				<input 
 					class="exchange-input" 
@@ -114,11 +115,12 @@
 					<button class="confirm-btn" @tap="confirmExchange">确定</button>
 				</view>
 			</view>
-		</uni-popup>
+		</view>
 	</view>
 </template>
 
 <script setup lang="ts">
+import UIcon from '@/uni_modules/uview-plus/components/u-icon/u-icon.vue';
 import { computed, ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import { getMyCoupons } from '@/api/coupon';
@@ -135,7 +137,7 @@ const COUPON_LIST_PAGE_SIZE = 50;
 
 const currentTab = ref(0);
 const exchangeCode = ref('');
-const exchangePopup = ref<any>(null);
+const exchangeVisible = ref(false);
 const coupons = ref<UserCouponItem[]>([]);
 
 const couponStats = computed(() => {
@@ -247,11 +249,11 @@ const useCoupon = (coupon: UserCouponItem) => {
 };
 
 const showExchangeDialog = () => {
-	exchangePopup.value?.open();
+	exchangeVisible.value = true;
 };
 
 const closeExchangeDialog = () => {
-	exchangePopup.value?.close();
+	exchangeVisible.value = false;
 	exchangeCode.value = '';
 };
 
@@ -605,11 +607,41 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 }
 
 // 兑换弹窗
+.exchange-mask {
+	position: fixed;
+	inset: 0;
+	z-index: 1000;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: rgba(45, 45, 45, 0.48);
+}
+
 .exchange-dialog {
-	width: 560rpx;
+	position: relative;
+	box-sizing: border-box;
+	width: 624rpx;
+	max-height: 90vh;
+	overflow-y: auto;
 	background-color: var(--dd-surface);
 	border-radius: $uni-radius-md;
 	padding: 48rpx $uni-spacing-lg $uni-spacing-lg;
+
+	.dialog-close {
+		position: absolute;
+		top: 0;
+		right: 0;
+		width: 88rpx;
+		line-height: 88rpx;
+		padding: 0;
+		background: transparent;
+		color: var(--dd-text-secondary);
+		font-size: 40rpx;
+
+		&::after {
+			border: none;
+		}
+	}
 
 	.dialog-title {
 		display: block;
@@ -621,6 +653,8 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 	}
 
 	.exchange-input {
+		box-sizing: border-box;
+		height: 96rpx;
 		width: 100%;
 		padding: $uni-spacing-md;
 		border: 2rpx solid var(--dd-line-soft);
@@ -635,7 +669,9 @@ const getDaysUntilExpiry = (coupon: UserCouponItem) => {
 
 		button {
 			flex: 1;
-			padding: 20rpx;
+			min-height: 88rpx;
+			line-height: 88rpx;
+			padding: 0;
 			border-radius: $uni-radius-btn;
 			font-size: 30rpx;
 			border: none;
