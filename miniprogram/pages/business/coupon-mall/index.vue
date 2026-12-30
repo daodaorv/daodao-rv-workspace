@@ -20,7 +20,7 @@
 				<text class="entry-text">会员专属</text>
 			</view>
 			<view class="entry-item" @tap="goToExpiringSoon">
-				<u-icon name="clock" size="24" color="var(--dd-action-primary)"></u-icon>
+				<UIcon name="clock" size="24" color="var(--dd-action-primary)"></UIcon>
 				<text class="entry-text">即将过期</text>
 			</view>
 		</view>
@@ -42,7 +42,7 @@
 		<view class="hot-section" v-if="hotCoupons.length > 0">
 			<view class="section-header">
 				<view class="header-left">
-					<u-icon name="star-fill" size="20" color="var(--dd-danger)"></u-icon>
+					<UIcon name="star-fill" size="20" color="var(--dd-danger)"></UIcon>
 					<text class="section-title">热门推荐</text>
 				</view>
 			</view>
@@ -108,7 +108,7 @@
 					</view>
 					<view class="coupon-footer">
 						<view class="coupon-validity">
-							<u-icon name="calendar" size="14" color="var(--dd-text-muted)"></u-icon>
+							<UIcon name="calendar" size="14" color="var(--dd-text-muted)"></UIcon>
 							<text class="validity-text">{{ coupon.validity }}</text>
 						</view>
 						<view class="coupon-stock" v-if="coupon.stock">
@@ -127,12 +127,15 @@
 			</view>
 
 			<!-- 加载更多 -->
-			<uni-load-more :status="loadMoreStatus"></uni-load-more>
+			<view class="load-status">
+				{{ loadMoreStatus === 'loading' ? '加载中…' : loadMoreStatus === 'more' ? '上拉加载更多' : '没有更多了' }}
+			</view>
 		</view>
 	</view>
 </template>
 
 <script setup lang="ts">
+import UIcon from '@/uni_modules/uview-plus/components/u-icon/u-icon.vue';
 import { ref, computed, onMounted } from 'vue';
 import { onReachBottom, onShow } from '@dcloudio/uni-app';
 import { claimCoupon as claimCouponRequest, getCouponCategories, getCoupons } from '@/api/coupon';
@@ -465,6 +468,13 @@ onReachBottom(() => {
 </script>
 
 <style scoped lang="scss">
+.load-status {
+	padding: 24rpx 0;
+	text-align: center;
+	font-size: 28rpx;
+	color: var(--dd-text-secondary);
+}
+
 .coupon-mall {
 	min-height: 100vh;
 	background-color: var(--dd-bg);
