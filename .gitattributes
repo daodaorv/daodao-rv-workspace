@@ -1,5 +1,8 @@
 *.sh text eol=lf
 
+/miniprogram/manifest.json text eol=lf
+/mobile-admin/manifest.json text eol=lf
+
 # The generated contract checks compare the source and outputs byte for byte.
 /miniprogram/types/vehicle-types.ts text eol=lf
 /backend/src/lib/vehicle-types.ts text eol=lf

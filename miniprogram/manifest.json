@@ -9,7 +9,6 @@
         "enable" : false
     },
     "app-plus" : {
-        /* 5+App特有相关 */
         "usingComponents" : true,
         "nvueCompiler" : "uni-app",
         "nvueStyleCompiler" : "uni-app",
@@ -20,11 +19,8 @@
             "delay" : 0
         },
         "modules" : {},
-        /* 模块配置 */
         "distribute" : {
-            /* 应用发布信息 */
             "android" : {
-                /* android打包配置 */
                 "permissions" : [
                     "<uses-permission android:name=\"android.permission.CHANGE_NETWORK_STATE\"/>",
                     "<uses-permission android:name=\"android.permission.MOUNT_UNMOUNT_FILESYSTEMS\"/>",
@@ -44,19 +40,20 @@
                 ]
             },
             "ios" : {},
-            /* ios打包配置 */
             "sdkConfigs" : {}
         }
     },
-    /* SDK配置 */
     "quickapp" : {},
-    /* 快应用特有相关 */
     "mp-weixin" : {
-        /* 小程序特有相关 */
         "appid" : "wx545d8668053b84a8",
         "libVersion" : "3.17.2",
+        "lazyCodeLoading" : "requiredComponents",
+        "optimization" : {
+            "subPackages" : true
+        },
         "setting" : {
             "urlCheck" : false,
+            "minified" : true,
             "libVersion" : "3.17.2"
         },
         "usingComponents" : true,
