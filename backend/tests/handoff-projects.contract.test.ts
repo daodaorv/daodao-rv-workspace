@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { cancelRentalOrder } from '../src/services/rental-order-cancellation-service.js'
@@ -93,6 +94,7 @@ it('平台异店订单按交还时刻和项目版本建单，重复执行沿用�
 beforeAll(async () => {
   vi.stubEnv('HANDOFF_SERVICES_ENABLED', 'true')
   app = await createApp()
+  await assertIsolatedContractApp(app)
 })
 afterAll(async () => { await app?.close(); vi.unstubAllEnvs() })
 
@@ -237,6 +239,9 @@ it('跨店服务单只向门店提供本站任务及门店价', async () => {
   expect(catalogItem.statusCode,catalogItem.body).toBe(200)
   const extras='/api/ops/v1/handoff-services/orders/'+opened.json().data.id+'/extra-projects'
   const choices=await app.inject({url:extras,headers})
+  expect(choices.statusCode, choices.body).toBe(200)
+  const customerHeaders = await login('13800000000')
+  expect((await app.inject({ url: extras, headers: customerHeaders })).statusCode).toBe(403)
   expect(choices.json().data).toContainEqual(expect.objectContaining({code:extraCode,storeCents:6000}))
   const append=()=>app.inject({method:'POST',url:extras,headers,payload:{code:extraCode,version:2,requestKey:'special-clean-occurrence-001'}})
   const extra=await append()
@@ -268,6 +273,8 @@ it('跨店服务单只向门店提供本站任务及门店价', async () => {
   const withdrawn=await app.inject({method:'POST',url:mobileDecision,headers,payload:{action:'withdraw',reason:'更正申请'}})
   expect(withdrawn.statusCode,withdrawn.body).toBe(200)
   const history=await app.inject({url:mobileDiscountPath,headers})
+  expect(history.statusCode, history.body).toBe(200)
+  expect((await app.inject({ url: mobileDiscountPath, headers: customerHeaders })).statusCode).toBe(403)
   expect(history.json().data).toContainEqual(expect.objectContaining({id:submitted.json().data.id,status:'withdrawn',decisionReason:'更正申请'}))
   expect((await app.prisma.handoffServiceLine.findUniqueOrThrow({where:{id:localLine}})).approvedDiscountBps).toBeNull()
   const apply = (id:string) => app.inject({method:'POST',url:'/api/admin/v1/handoff-services/lines/'+id+'/discount-requests',headers,

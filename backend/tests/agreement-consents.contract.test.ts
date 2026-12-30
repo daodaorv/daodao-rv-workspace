@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { readFile } from 'node:fs/promises'
 import { getConfig } from '../src/config.js'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -55,6 +56,7 @@ beforeAll(async () => {
   expect(process.env.TEST_DATABASE_URL).toBe(target.href)
   database = db.name
   app = await createApp()
+  await assertIsolatedContractApp(app)
   previous = (await prisma.systemConfig.findUnique({ where: { category } }))?.value as Prisma.InputJsonValue | undefined
   await prisma.systemConfig.deleteMany({ where: { category } })
   customer = await login('13800000000')
@@ -115,6 +117,7 @@ describe('仅本次测试库加载协议草案', () => {
     const sql = await readFile(new URL('../../docs/modules/contracts/drafts/20261222000100_agreement_consent/migration.sql', import.meta.url), 'utf8')
     await prisma.$executeRawUnsafe(sql)
     app = await buildApp(getConfig(), { consentDraftDatabase: database })
+    await assertIsolatedContractApp(app)
   })
 
   it.each(['production', 'development', 'default', 'wrong-database'])('有草案表时 %s 仍拒绝三端本人读写', async mode => {
@@ -178,7 +181,15 @@ describe('仅本次测试库加载协议草案', () => {
     expect(pc.statusCode, pc.body).toBe(200)
     expect((await read(staff, '/ops')).json().data.records).toMatchObject([{ source: 'admin' }])
     expect((await read(secondStaff, '/ops')).json().data.records).toEqual([])
-    expect((await write(secondStaff, privacy, 9104, '/ops')).json().data.records).toMatchObject([{ source: 'ops' }])
+    const prior = (await read(customer)).json().data.records
+    expect((await write(customer, privacy, 9104, '/ops')).statusCode).toBe(403)
+    expect((await read(customer)).json().data.records).toEqual(prior)
+    const confirmed = await write(secondStaff, privacy, 9104, '/ops')
+    expect(confirmed.statusCode, confirmed.body).toBe(200)
+    expect(confirmed.json().data.records).toMatchObject([{ businessType: privacy, version: 9104, source: 'ops', action: 'confirm' }])
+    const own = await read(secondStaff, '/ops')
+    expect(own.statusCode).toBe(200)
+    expect(own.json().data.records).toEqual(confirmed.json().data.records)
     expect((await read(secondStaff, '/admin')).json().data.records).toMatchObject([{ source: 'ops' }])
     expect((await app.inject({ url: `${route('/admin')}?accountId=${ids[3]}`, headers: headers(staff) })).statusCode).toBe(400)
   })

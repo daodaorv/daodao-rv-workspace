@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { hashPassword } from '../src/lib/auth.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -303,6 +304,7 @@ async function ensureAlternateCustomer() {
 
 beforeAll(async () => {
   app = await createApp()
+  await assertIsolatedContractApp(app)
   await app.ready()
 
   const customer = await prisma.account.findUnique({
@@ -418,6 +420,19 @@ describe('admin hosting operations contract', () => {
     expect(response.json()).toMatchObject({
       code: 403
     })
+  })
+
+  it('移动托管绑定拒绝顾客代办，总部创建后车辆唯一归属指定车主', async () => {
+    const url = '/api/ops/v1/hosting/vehicle-bindings'
+    const payload = { accountId: customerId, vehicleId: 'vehicle_002', sourceType: BINDING_SOURCE, plateNumber: '沪A-HOST2', revenueSharePercent: 30, reason: '核对托管资料' }
+    const create = (token: string) => app.inject({ method: 'POST', url, headers: { authorization: 'Bearer ' + token }, payload })
+    const where = { vehicleId: payload.vehicleId }
+    expect(await prisma.hostingVehicleBinding.count({ where })).toBe(0)
+    expect((await create(customerToken)).statusCode).toBe(403)
+    expect(await prisma.hostingVehicleBinding.count({ where })).toBe(0)
+    const created = await create(adminToken)
+    expect(created.statusCode, created.body).toBe(200)
+    expect(await prisma.hostingVehicleBinding.findMany({ where })).toMatchObject([{ id: created.json().data.id, accountId: customerId, vehicleId: payload.vehicleId }])
   })
 
   it('shares binding creation, versioned edits and ownership protections with mobile staff', async () => {
@@ -1096,6 +1111,16 @@ describe('owner-confirmed hosting costs', () => {
       const finance = { authorization: 'Bearer ' + adminToken }
       const listPending = (prefix: string, headers = finance) => app.inject({ url: prefix + pendingUrl, headers })
       expect((await listPending('/api/ops', token(staff))).statusCode).toBe(403)
+      const regular = await prisma.hostingCostCharge.create({ data: {
+        chargeNo: ORDER_NO_PREFIX + 'REGULAR', bindingId: binding.id, ownerId: owner.id, vehicleId: vehicle.id,
+        amount: 3200, costType: '维修', reason: '常规费用', ownerConfirmationRequired: false
+      } })
+      const listUrl = ops + '/cost-charges?ownerId=' + owner.id
+      expect((await app.inject({ url: listUrl, headers: token(staff) })).statusCode).toBe(403)
+      const mobileCosts = await app.inject({ url: listUrl, headers: finance })
+      expect(mobileCosts.statusCode, mobileCosts.body).toBe(200)
+      expect(mobileCosts.json().data.items).toContainEqual(expect.objectContaining({ id: regular.id, vehicleId: vehicle.id, ownerId: owner.id, amountCents: 3200 }))
+      expect(mobileCosts.json().data.items).not.toContainEqual(expect.objectContaining({ id: charge.id }))
       for (const prefix of ['/api/admin', '/api/ops']) {
         const pending = await listPending(prefix)
         expect(pending.statusCode, pending.body).toBe(200)

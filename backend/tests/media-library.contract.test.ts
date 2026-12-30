@@ -267,6 +267,7 @@ describe('media library API contract', () => {
       expect(response.statusCode, response.body).toBe(200)
       assetId = response.json().data.id
       const moved = await app.inject({ method: 'PATCH', url: base + '/assets/' + assetId + '/folder', headers, payload: { folderId } })
+      expect(moved.statusCode, moved.body).toBe(200)
       expect(moved.json().data).toMatchObject({ relativePath: 'folder/asset.jpg', folderId })
       const pc = await app.inject({ url: '/api/admin/v1/media-library/directories?prefix=folder', headers: { authorization: 'Bearer ' + adminToken } })
       expect(pc.json().data.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: assetId, folderId })]))
@@ -274,6 +275,9 @@ describe('media library API contract', () => {
       expect((await app.inject({ url: base + '/assets?visibility=private', headers })).statusCode).toBe(403)
       expect((await app.inject({ url: base + '/promotions', headers })).statusCode).toBe(403)
       await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      const deniedMove = await app.inject({ method: 'PATCH', url: base + '/assets/' + assetId + '/folder', headers, payload: { folderId: null } })
+      expect(deniedMove.statusCode).toBe(403)
+      expect(await prisma.fileAsset.findUniqueOrThrow({ where: { id: assetId } })).toMatchObject({ folderId, relativePath: 'folder/asset.jpg' })
       expect((await app.inject({ method: 'DELETE', url: base + '/assets/' + assetId, headers })).statusCode).toBe(403)
       expect((await app.inject({ method: 'POST', url: base + '/cleanup', headers, payload: { dryRun: false } })).statusCode).toBe(403)
     } finally {

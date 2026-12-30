@@ -1435,7 +1435,9 @@ describe('admin system rbac audit contract', () => {
     await prisma.adminRolePermission.update({ where: { roleCode: role.code }, data: { permissions: ['system.accounts.manage'] } })
     expect((await app.inject({ url: base + 'roles', headers })).statusCode).toBe(403)
     const options = await app.inject({ url: base + 'account-role-options', headers })
-    expect(options.json().data.roles.some((row: {code: string}) => row.code === 'mobile_admin')).toBe(true)
+    expect(options.statusCode, options.body).toBe(200)
+    expect(options.json().data.roles).toContainEqual(expect.objectContaining({ code: 'mobile_admin', type: 'admin', userTypes: ['staff'] }))
+    expect((await app.inject({ url: base + 'account-role-options', headers: { authorization: 'Bearer ' + customerToken } })).statusCode).toBe(403)
     const list = await app.inject({ url: base + 'accounts?keyword=' + mobileAdminId, headers })
     expect(list.json().data.accounts[0].id).toBe(mobileAdminId)
     const url = base + 'accounts/' + mobileAdminId + '/status'

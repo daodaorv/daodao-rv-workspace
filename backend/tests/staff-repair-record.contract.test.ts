@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { hashPassword } from '../src/lib/auth.js'
@@ -7,8 +8,7 @@ vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-co
 it.each(['technician', 'partner'] as const)('%s 代录保留每轮结果，验收关联最后一次完工记录', async subjectType => {
   const app = await createApp()
   try {
-    const ready = await app.inject({ url: '/ready/identity', headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN } })
-    expect(ready.json().data.databaseName).toMatch(/^daodao_test_run_/)
+    await assertIsolatedContractApp(app)
     const store = await app.prisma.store.findFirstOrThrow()
     const phone = '135' + Date.now().toString().slice(-8)
     const role = { id: 20, code: `record_test_${subjectType}`, name: '测试工单登记', type: 'admin' }
@@ -56,6 +56,9 @@ it.each(['technician', 'partner'] as const)('%s 代录保留每轮结果，验�
     const approved = await app.inject({ method: 'POST', url: base + '/approve', headers, payload: { note: '已核验完工资料' } })
     expect(approved.statusCode, approved.body).toBe(200)
     const timeline = await app.inject({ url: base + '/timeline', headers })
+    expect(timeline.statusCode, timeline.body).toBe(200)
+    await app.prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+    expect((await app.inject({ url: base + '/timeline', headers })).statusCode).toBe(403)
     const records = timeline.json().data.operations.filter((op: { action: string }) => op.action === 'service_work_order.proxy_complete')
     expect(records.map((op: { recording: { result: string } }) => op.recording.result)).toEqual(['更换零件', '复测通过'])
     expect(approved.json().data.acceptanceSnapshot.completionRecordId).toBe(records[1].id)

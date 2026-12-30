@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyWalletTourBookingPayment } from '../src/services/wallet-service.js'
 import { creditWalletFunding, FUNDING_TYPES } from '../src/services/wallet-funding-service.js'
@@ -152,6 +153,7 @@ async function seedPaidTourBooking() {
 
 beforeAll(async () => {
   app = await createApp()
+  await assertIsolatedContractApp(app)
   await app.ready()
   adminToken = await login('13900000000')
 })
@@ -209,7 +211,10 @@ describe('admin tours contract', () => {
       const calendar = await app.inject({ method: 'PUT', url: batchUrl + '/calendar', headers, payload: { items: [{ date: '2026-12-01', adultPrice: 99, childPrice: 45, stock: 10 }] } })
       expect(calendar.statusCode, calendar.body).toBe(200)
       const dates = await app.inject({ url: batchUrl + '/calendar?startDate=2026-12-01&endDate=2026-12-01', headers })
-      expect(dates.json().data.items).toMatchObject([{ date: '2026-12-01', adultPrice: 99, stock: 10 }])
+      expect(dates.statusCode, dates.body).toBe(200)
+      const deniedCalendar = await app.inject({ url: batchUrl + '/calendar?startDate=2026-12-01&endDate=2026-12-01', headers: { authorization: 'Bearer ' + ownerToken } })
+      expect(deniedCalendar.statusCode).toBe(403)
+      expect(dates.json().data.items).toMatchObject([{ date: '2026-12-01', adultPrice: 99, childPrice: 45, stock: 10 }])
       expect((await app.inject({ method: 'PATCH', url: batchUrl, headers, payload: { status: 'confirmed' } })).statusCode).toBe(200)
       const advance = () => app.inject({ method: 'PATCH', url: '/api/ops/v1/tours/bookings/' + REFUND_BOOKING_ORDER_NO + '/status', headers, payload: { status: 'confirmed' } })
       const results = await Promise.all([advance(), advance()])

@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { hashPassword } from '../src/lib/auth.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -18,6 +19,7 @@ function get(path = '', userType = 'staff') {
 describe('微信员工车辆档案', () => {
   beforeAll(async () => {
     app = await createApp()
+    await assertIsolatedContractApp(app)
     await prisma.adminRolePermission.create({ data: { roleCode: role.code, roleName: role.name, permissions: ['vehicles.manage'] } })
     await prisma.account.create({ data: { id: staffId, phone: '13900889943', nickname: '车辆管理员', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', roles: [role], staffScope: 'store', staffStores: { create: { storeId: 'store_sh_001' } } } })
     const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900889943', password: 'Passw0rd!' } })
@@ -101,7 +103,13 @@ describe('微信员工车辆档案', () => {
       const created = await app.inject({ method: 'POST', url, headers, payload })
       expect(created.statusCode, created.body).toBe(200)
       const itemUrl = `${url}/${created.json().data.id}`
-      expect((await app.inject({ method: 'PATCH', url: itemUrl, headers, payload: { status: 'disabled' } })).json().data).toMatchObject({ ...payload, status: 'disabled' })
+      const disabled = await app.inject({ method: 'PATCH', url: itemUrl, headers, payload: { status: 'disabled' } })
+      expect(disabled.statusCode, disabled.body).toBe(200)
+      expect(disabled.json().data).toMatchObject({ id: created.json().data.id, ...payload, status: 'disabled' })
+      await prisma.account.update({ where: { id: staffId }, data: { roles: [] } })
+      expect((await app.inject({ method: 'PATCH', url: itemUrl, headers, payload: { status: 'active' } })).statusCode).toBe(403)
+      expect(await prisma.brandModelProfile.findUniqueOrThrow({ where: { id: created.json().data.id } })).toMatchObject({ status: 'disabled' })
+      await prisma.account.update({ where: { id: staffId }, data: { roles: [platform] } })
       expect((await app.inject({ method: 'DELETE', url: itemUrl, headers })).statusCode).toBe(200)
       await prisma.account.update({ where: { id: staffId }, data: { roles: [] } })
       expect((await app.inject({ method: 'POST', url: `/api/v1/media-upload-sessions/${session.json().data.sessionId}/assets`, headers })).statusCode).toBe(403)

@@ -57,6 +57,34 @@ afterAll(async () => {
 })
 
 describe('sales transaction orders', () => {
+  it('移动财务独立登记模拟收款，销售独立交付，各生成一笔对应流水', async () => {
+    const order = await app.prisma.salesTransactionOrder.create({ data: {
+      orderNo: 'MOBILE-' + randomUUID(), businessType: 'new_vehicle_sale', buyerAccountId, status: 'pending_payment',
+      resourceSnapshot: {}, feeSnapshot: [], totalAmountCents: 10000, createdById: 'test'
+    } })
+    const base = '/api/ops/v1/sales-orders/' + order.id
+    const where = { orderId: order.id }
+    try {
+      const payment = await app.inject({ method: 'POST', url: base + '/payment', headers: { authorization: finance.payment },
+        payload: { reference: 'MOBILE-PAY-01', amountCents: 10000, evidence: { source: 'isolated_test' } } })
+      expect(payment.statusCode, payment.body).toBe(200)
+      expect(payment.json().data).toMatchObject({ id: order.id, status: 'paid', paidAmountCents: 10000 })
+      expect(await app.prisma.salesTransactionFinancialEvent.findMany({ where })).toMatchObject([
+        { eventType: 'payment', reference: 'MOBILE-PAY-01', amountCents: 10000 }
+      ])
+      const delivery = await app.inject({ method: 'POST', url: base + '/delivery', headers: { authorization: 'Bearer ' + token }, payload: { reference: 'MOBILE-HANDOFF-01' } })
+      expect(delivery.statusCode, delivery.body).toBe(200)
+      expect(delivery.json().data).toMatchObject({ id: order.id, status: 'delivered' })
+      expect(await app.prisma.salesTransactionFinancialEvent.findMany({ where: { ...where, eventType: 'delivery' } })).toMatchObject([
+        { reference: 'MOBILE-HANDOFF-01', amountCents: 0 }
+      ])
+    } finally {
+      await app.prisma.adminAuditLog.deleteMany({ where: { targetId: order.id } })
+      await app.prisma.salesTransactionFinancialEvent.deleteMany({ where })
+      await app.prisma.salesTransactionOrder.delete({ where: { id: order.id } })
+    }
+  })
+
   it('uploads and registers mobile transfer proof, then completes delivery with one cross-client write', async () => {
     const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
     const staff = await app.prisma.account.create({ data: { phone: `sales-transfer-${randomUUID()}`, passwordHash: 'unused', nickname: '微信销售交付员工', roles, userType: 'staff', staffScope: 'headquarters' } })
@@ -146,6 +174,7 @@ describe('sales transaction orders', () => {
       expect(JSON.stringify(buyerAudit)).not.toContain('13800000000')
       expect((await app.inject({ method: 'POST', url: `${base}/buyer`, headers, payload: { phone: '138000' } })).statusCode).toBe(400)
       const profiles = await app.inject({ url: `${base}/options?kind=profile&keyword=${encodeURIComponent(profile.model)}`, headers })
+      expect(profiles.statusCode, profiles.body).toBe(200)
       expect(profiles.json().data.items).toEqual([expect.objectContaining({ id: profile.id })])
       const payload = { kind: 'profile', selectedId: profile.id, buyerAccountId, amountCents: 20000 }
       expect((await app.inject({ method: 'POST', url: base, headers, payload: { ...payload, buyerAccountId: staff.id } })).statusCode).toBe(400)
@@ -159,6 +188,7 @@ describe('sales transaction orders', () => {
       expect((await link()).statusCode).toBe(400)
       await app.prisma.vehicle.update({ where: { id: saleVehicleId }, data: { brandModelProfileId: profile.id, businessForms: ['new_vehicle_sale'] } })
       const candidates = await app.inject({ url: `${base}/options?kind=vehicle&orderId=${order.id}`, headers })
+      expect(candidates.statusCode, candidates.body).toBe(200)
       expect(candidates.json().data.items).toEqual([expect.objectContaining({ id: saleVehicleId })])
       const linked = await Promise.all([link(), link()])
       for (const response of linked) {
