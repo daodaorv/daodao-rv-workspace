@@ -199,7 +199,10 @@ it('跨店服务单只向门店提供本站任务及门店价', async () => {
   expect(options.json().data.partners.map((p:{id:string})=>p.id)).not.toContain(remotePartner.id)
   expect(options.json().data.projects).toContainEqual({code:codes[0],version:1,name:'交接',trigger:'on_demand'})
   const base={requestKey:'cross-store-order-test',externalOrderNo:'CROSS',vehiclePlate:'测试C',payer:{type:'temporary',name:'委托人',contact:'测试联系方式'},lines:codes.map((code,i)=>({code,version:1,storeId:i?b.id:a.id}))}
-  const mobileOptions=await app.inject({url:'/api/ops/v1/handoff-services/order-options',headers})
+  const customerHeaders = await login('13800000000')
+  const optionsUrl = '/api/ops/v1/handoff-services/order-options'
+  expect((await app.inject({url:optionsUrl,headers:customerHeaders})).statusCode).toBe(403)
+  const mobileOptions=await app.inject({url:optionsUrl,headers})
   expect(mobileOptions.statusCode,mobileOptions.body).toBe(200)
   expect(mobileOptions.json().data).toEqual(options.json().data)
   const pilotOptions = async () => {
@@ -220,7 +223,17 @@ it('跨店服务单只向门店提供本站任务及门店价', async () => {
     expect(await pilotOptions()).toEqual(emptyOptions)
   } finally { vi.unstubAllEnvs() }
   const mobilePayload={...base,requestKey:'mobile-local-order-test',externalOrderNo:'MOBILE',lines:base.lines.slice(0,1)}
-  const submitMobile=()=>app.inject({method:'POST',url:'/api/ops/v1/handoff-services/orders',headers,payload:mobilePayload})
+  const expectCustomerDenied = async (url: string, payload: object, snapshot: () => Promise<unknown>) => {
+    const before = await snapshot()
+    const denied = await app.inject({method:'POST',url,headers:customerHeaders,payload})
+    expect(denied.statusCode, url).toBe(403)
+    expect(await snapshot(), url).toEqual(before)
+  }
+  const createUrl = '/api/ops/v1/handoff-services/orders'
+  await expectCustomerDenied(createUrl, mobilePayload, () => app.prisma.handoffServiceOrder.findMany({
+    where:{requestKey:mobilePayload.requestKey},include:{lines:true}
+  }))
+  const submitMobile=()=>app.inject({method:'POST',url:createUrl,headers,payload:mobilePayload})
   const mobileOrder=await submitMobile()
   expect(mobileOrder.statusCode,mobileOrder.body).toBe(200)
   expect((await submitMobile()).json().data.id).toBe(mobileOrder.json().data.id)
@@ -240,22 +253,35 @@ it('跨店服务单只向门店提供本站任务及门店价', async () => {
   const extras='/api/ops/v1/handoff-services/orders/'+opened.json().data.id+'/extra-projects'
   const choices=await app.inject({url:extras,headers})
   expect(choices.statusCode, choices.body).toBe(200)
-  const customerHeaders = await login('13800000000')
   expect((await app.inject({ url: extras, headers: customerHeaders })).statusCode).toBe(403)
   expect(choices.json().data).toContainEqual(expect.objectContaining({code:extraCode,storeCents:6000}))
-  const append=()=>app.inject({method:'POST',url:extras,headers,payload:{code:extraCode,version:2,requestKey:'special-clean-occurrence-001'}})
+  const orderSnapshot = () => app.prisma.handoffServiceOrder.findUniqueOrThrow({
+    where:{id:opened.json().data.id},
+    include:{lines:{orderBy:{id:'asc'},include:{discountRequests:true,financeEntries:true}}}
+  })
+  const extraPayload = {code:extraCode,version:2,requestKey:'special-clean-occurrence-001'}
+  await expectCustomerDenied(extras, extraPayload, orderSnapshot)
+  const append=()=>app.inject({method:'POST',url:extras,headers,payload:extraPayload})
   const extra=await append()
   expect(extra.statusCode,extra.body).toBe(200)
   expect((await append()).json().data.id).toBe(extra.json().data.id)
   expect((await app.prisma.handoffServiceLine.findUniqueOrThrow({where:{id:extra.json().data.id}})).status).toBe('pending')
   const lineUrl = '/api/ops/v1/handoff-services/lines/'+localLine
-  const started = await app.inject({method:'POST',url:lineUrl+'/start',headers,payload:{version:page.json().data.lines[0].version}})
+  const startPayload = {version:page.json().data.lines[0].version}
+  await expectCustomerDenied(lineUrl+'/start', startPayload, orderSnapshot)
+  const started = await app.inject({method:'POST',url:lineUrl+'/start',headers,payload:startPayload})
   expect(started.statusCode,started.body).toBe(200)
-  const finish = (assetIds:string[])=>app.inject({method:'POST',url:lineUrl+'/complete',headers,payload:{version:started.json().data.version,note:'现场查验完成',assetIds}})
+  const finishPayload = (assetIds:string[]) => ({version:started.json().data.version,note:'现场查验完成',assetIds})
+  const finish = (assetIds:string[])=>app.inject({method:'POST',url:lineUrl+'/complete',headers,payload:finishPayload(assetIds)})
   expect((await finish(['unrelated-evidence'])).statusCode).toBe(400)
   const {resolveOssConfig}=await import('../src/services/oss-config-service.js')
   const prefix=(await resolveOssConfig(app.prisma)).pathPrefix
   const asset=await app.prisma.fileAsset.create({data:{kind:'handoff-evidence',filename:'proof.jpg',mimeType:'image/jpeg',size:3,uploadedBy:employee.id,storageProvider:'oss',url:'',path:'',objectKey:[prefix,'private/fulfillment/handoff-'+localLine+'/evidence/proof.jpg'].filter(Boolean).join('/')}})
+  await expectCustomerDenied(lineUrl+'/complete', finishPayload([asset.id]), async () => ({
+    order:await orderSnapshot(),
+    references:await app.prisma.fileAssetReference.findMany({where:{assetId:asset.id}}),
+    audits:await app.prisma.adminAuditLog.count({where:{targetId:localLine,action:'handoff.line.complete'}})
+  }))
   const completed=await finish([asset.id])
   expect(completed.statusCode,completed.body).toBe(200)
   const replayed=await finish([asset.id])
@@ -266,7 +292,9 @@ it('跨店服务单只向门店提供本站任务及门店价', async () => {
   expect(await app.prisma.fileAssetReference.count({where:{ownerId:localLine,assetId:asset.id,visibility:'private'}})).toBe(1)
   const remoteLine = await app.prisma.handoffServiceLine.findFirstOrThrow({where:{serviceOrderId:opened.json().data.id,storeId:b.id}})
   const mobileDiscountPath='/api/ops/v1/handoff-services/lines/'+localLine+'/discount-requests'
-  const submitted=await app.inject({method:'POST',url:mobileDiscountPath,headers,payload:{reason:'测试全免后撤回',requestKey:'mobile-discount-withdraw',discountBps:0}})
+  const discountPayload = {reason:'测试全免后撤回',requestKey:'mobile-discount-withdraw',discountBps:0}
+  await expectCustomerDenied(mobileDiscountPath, discountPayload, orderSnapshot)
+  const submitted=await app.inject({method:'POST',url:mobileDiscountPath,headers,payload:discountPayload})
   expect(submitted.statusCode,submitted.body).toBe(200)
   const mobileDecision='/api/ops/v1/handoff-services/discount-requests/'+submitted.json().data.id+'/decision'
   expect((await app.inject({method:'POST',url:mobileDecision,headers,payload:{action:'approve',reason:'不能自行批准'}})).statusCode).toBe(403)

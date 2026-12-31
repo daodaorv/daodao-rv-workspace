@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -101,6 +102,7 @@ async function resetSpecialOfferFixture() {
 
 beforeAll(async () => {
   app = await createApp()
+  await assertIsolatedContractApp(app)
   await app.ready()
   adminToken = await login('13900000000')
   customerToken = await login('13800000000')
@@ -329,8 +331,12 @@ describe('admin special offers contract', () => {
     const base = '/api/ops/v1/special-offers'
     try {
       const headers = { authorization: 'Bearer ' + await login(employee.phone) }
+      const list = await app.inject({ url: `${base}?status=active&keyword=${TEST_OFFER_ID}&page=1&pageSize=10`, headers })
+      expect(list.statusCode, list.body).toBe(200)
+      expect(list.json().data.offers).toContainEqual(expect.objectContaining({ id: TEST_OFFER_ID, active: true, packagePrice: 1680, rentalDays: 3, totalQuota: 6 }))
+      const options = (kind: string) => app.inject({ url: base + '/options?kind=' + kind + '&pickupStoreId=store_hz_001', headers })
       for (const kind of ['vehicles','stores']) {
-        const response = await app.inject({ url: base + '/options?kind=' + kind + '&pickupStoreId=store_hz_001', headers })
+        const response = await options(kind)
         expect(response.statusCode, response.body).toBe(200)
         expect(response.json().data.items.length).toBeGreaterThan(0)
       }
@@ -342,6 +348,9 @@ describe('admin special offers contract', () => {
         payload: { expectedUpdatedAt: pc.json().data.updatedAt, referenceIds: [] } })
       expect((await discard()).statusCode).toBe(200)
       await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+      for (const kind of ['vehicles', 'stores']) {
+        expect((await options(kind)).statusCode).toBe(403)
+      }
       expect((await discard()).statusCode).toBe(403)
       expect((await app.inject(change)).statusCode).toBe(403)
       expect((await app.inject({ url: base, headers })).statusCode).toBe(403)

@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import {afterAll,beforeAll,expect,it,vi} from 'vitest'
 import {createApp} from '../src/app.js'
 import {hashPassword} from '../src/lib/auth.js'
@@ -9,6 +10,7 @@ beforeAll(async () => {
   vi.stubEnv('HANDOFF_SERVICES_ENABLED','true')
   app = await createApp()
   app.addHook('onError', async (_req, _reply, error) => { if ((error.statusCode ?? 500) >= 500) console.error(error) })
+  await assertIsolatedContractApp(app)
 })
 afterAll(async () => {await app?.close(); vi.unstubAllEnvs()})
 
@@ -92,12 +94,20 @@ it('入场可现场选双价日租项目、同车只能开启一段；实际交�
   expect(free.statusCode,free.body).toBe(200)
   const id = free.json().data.id
   const ops='/api/ops/v1/handoff-services'
-  const mobileRecords=await app.inject({url:ops+'/orders/'+order.json().data.id+'/parking',headers:staff})
+  const customer = await login('13800000000')
+  const recordsUrl = ops+'/orders/'+order.json().data.id+'/parking'
+  expect((await app.inject({url:recordsUrl,headers:customer})).statusCode).toBe(403)
+  const mobileRecords=await app.inject({url:recordsUrl,headers:staff})
   expect(mobileRecords.statusCode,mobileRecords.body).toBe(200)
   const mobileFree=mobileRecords.json().data.find((row:{id:string})=>row.id===id)
   expect(mobileFree).toMatchObject({billable:false,storeCents:0,exitedAt:null})
   expect(mobileFree).not.toHaveProperty('externalCents')
-  const mobileExit=await app.inject({method:'POST',url:ops+'/parking/'+id+'/exit',headers:staff,payload:{requestKey:'exit-free-test-001',reason:'departure'}})
+  const exitMobile = (staffHeaders: typeof staff) => app.inject({method:'POST',url:ops+'/parking/'+id+'/exit',headers:staffHeaders,payload:{requestKey:'exit-free-test-001',reason:'departure'}})
+  const parkingSnapshot = () => app.prisma.handoffParkingInterval.findUniqueOrThrow({where:{id},include:{parkingLine:true}})
+  const beforeExit = await parkingSnapshot()
+  expect((await exitMobile(customer)).statusCode).toBe(403)
+  expect(await parkingSnapshot()).toEqual(beforeExit)
+  const mobileExit = await exitMobile(staff)
   expect(mobileExit.statusCode,mobileExit.body).toBe(200)
   const exit = () => app.inject({method:'POST',url:base+'/parking/'+id+'/exit',headers:staff,payload:{requestKey:'exit-free-test-001',reason:'departure'}})
   expect((await exit()).json().data).toMatchObject({storeCents:0,billable:false,exitReason:'departure'})

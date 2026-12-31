@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { salesFinance } from './fixtures/sales-staff.js'
 import { vi } from 'vitest'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
@@ -27,8 +28,31 @@ function proofUpload(url: string, authorization: string, filename: string, mimeT
     payload: Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: ${mimeType}\r\n\r\n`), bytes, Buffer.from(`\r\n--${boundary}--\r\n`)]) })
 }
 
+async function expectDeniedWithoutRoles(accountId: string, request: () => PromiseLike<{ statusCode: number; body: string }>, state: () => Promise<unknown>) {
+  const { roles } = await app.prisma.account.findUniqueOrThrow({ where: { id: accountId } })
+  await app.prisma.account.update({ where: { id: accountId }, data: { roles: [] } })
+  try {
+    const before = await state()
+    const denied = await request()
+    expect(denied.statusCode, denied.body).toBe(403)
+    expect(await state()).toEqual(before)
+  } finally {
+    await app.prisma.account.update({ where: { id: accountId }, data: { roles: JSON.parse(JSON.stringify(roles)) } })
+  }
+}
+
+async function mandateState(id: string) {
+  return {
+    mandate: await app.prisma.consignmentMandate.findUniqueOrThrow({ where: { id } }),
+    references: await app.prisma.fileAssetReference.count({ where: { ownerId: id } }),
+    assets: await app.prisma.fileAsset.count({ where: { kind: { in: ['mall-consignment-authorization-' + id, 'mall-consignment-settlement-' + id] } } }),
+  }
+}
+
 beforeAll(async () => {
   app = await createApp()
+  await app.ready()
+  await assertIsolatedContractApp(app)
   finance = await salesFinance(app)
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   token = login.json().data.token
@@ -209,8 +233,11 @@ describe('mall public contracts', () => {
       expect((await uploadProof()).statusCode).toBe(409)
       const selfReview = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement/review`, headers: { authorization: `Bearer ${token}` }, payload: { expectedVersion: 1, approved: true, reason: '申请人不得复核' } })
       expect(selfReview.statusCode).toBe(403)
-      const review = await app.inject({ method: 'POST', url: `/api/ops/v1/mall/consignment-mandates/${mandate.id}/settlement/review`, headers, payload: { expectedVersion: 1, approved: true, reason: '已核对成交、佣金和费用' } })
+      const reviewSettlement = () => app.inject({ method: 'POST', url: `/api/ops/v1/mall/consignment-mandates/${mandate.id}/settlement/review`, headers, payload: { expectedVersion: 1, approved: true, reason: '已核对成交、佣金和费用' } })
+      await expectDeniedWithoutRoles(employee.id, reviewSettlement, () => mandateState(mandate.id))
+      const review = await reviewSettlement()
       expect(review.statusCode, review.body).toBe(200)
+      await expectDeniedWithoutRoles(payer.id, uploadProof, () => mandateState(mandate.id))
       const upload = await uploadProof()
       expect(upload.statusCode, upload.body).toBe(200)
       const { assetId } = upload.json().data
@@ -363,9 +390,11 @@ describe('mall public contracts', () => {
       expect(candidates.statusCode, candidates.body).toBe(200)
       const profile = candidates.json().data.items[0]
       expect(profile).toMatchObject({ id: expect.any(String), label: expect.any(String) })
-      const draft = await app.inject({ method: 'POST', url: ops, headers, payload: {
+      const createDraft = () => app.inject({ method: 'POST', url: ops, headers, payload: {
         listingType: 'new_preorder', title: '微信预售建档', brandModelProfileId: profile.id
       } })
+      await expectDeniedWithoutRoles(staff.id, createDraft, () => app.prisma.salesListing.count())
+      const draft = await createDraft()
       expect(draft.statusCode, draft.body).toBe(200)
       expect(draft.json().data).toMatchObject({ status: 'draft', brandModelProfileId: profile.id })
       await app.prisma.salesListing.delete({ where: { id: draft.json().data.id } })
@@ -375,10 +404,17 @@ describe('mall public contracts', () => {
       expect((await publish()).statusCode).toBe(409)
       const selfReview = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/revisions/${revisionId}/review`, headers: { authorization: `Bearer ${token}` }, payload: { decision: 'approved', reason: '自行审核' } })
       expect(selfReview.statusCode).toBe(403)
+      const revisionState = async () => ({
+        listing: await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } }),
+        revision: await app.prisma.salesListingRevision.findUniqueOrThrow({ where: { id: revisionId } }),
+      })
+      await expectDeniedWithoutRoles(staff.id, () => app.inject({ url: ops, headers }), revisionState)
       const listed = await app.inject({ url: ops, headers })
       expect(listed.statusCode, listed.body).toBe(200)
       expect(listed.json().data.items.find((item: { id: string }) => item.id === listingId)?.pendingRevision).toMatchObject({ id: revisionId, quote: { amountCents: 12000000 } })
-      const review = await app.inject({ method: 'POST', url: `${ops}/${listingId}/revisions/${revisionId}/review`, headers, payload: { decision: 'approved', reason: '资料核对通过' } })
+      const reviewRevision = () => app.inject({ method: 'POST', url: `${ops}/${listingId}/revisions/${revisionId}/review`, headers, payload: { decision: 'approved', reason: '资料核对通过' } })
+      await expectDeniedWithoutRoles(staff.id, reviewRevision, revisionState)
+      const review = await reviewRevision()
       expect(review.statusCode, review.body).toBe(200)
       expect((await read()).json().data.title).toBe(listing.title)
       const publishMobile = () => app.inject({ method: 'POST', url: `${ops}/${listingId}/publish`, headers, payload: { revisionId, reason: '发布核对资料' } })
@@ -387,6 +423,21 @@ describe('mall public contracts', () => {
       expect((await read()).json().data.title).toBe('新版已核验车况')
       expect((await read()).json().data.publicSnapshot.description).toBe('新版描述')
       expect((await read()).json().data.quote.amountCents).toBe(12000000)
+      const current = await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } })
+      const next = await app.inject({ method: 'POST', url: '/api/admin/v1/mall/listings/' + listingId + '/revisions', headers: { authorization: 'Bearer ' + token }, payload: { title: '移动端独立发布车况', expectedVersion: current.updatedAt.toISOString(), reason: '更新核验记录' } })
+      expect(next.statusCode, next.body).toBe(200)
+      const nextId = next.json().data.id
+      const approved = await app.inject({ method: 'POST', url: ops + '/' + listingId + '/revisions/' + nextId + '/review', headers, payload: { decision: 'approved', reason: '再次核验通过' } })
+      expect(approved.statusCode, approved.body).toBe(200)
+      const publishNext = () => app.inject({ method: 'POST', url: ops + '/' + listingId + '/publish', headers, payload: { revisionId: nextId, reason: '发布最新核验记录' } })
+      await expectDeniedWithoutRoles(staff.id, publishNext, async () => ({
+        listing: await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } }),
+        revision: await app.prisma.salesListingRevision.findUniqueOrThrow({ where: { id: nextId } }),
+      }))
+      const published = await publishNext()
+      expect(published.statusCode, published.body).toBe(200)
+      expect(published.json().data).toMatchObject({ status: 'published', publishedRevisionId: nextId, pendingRevisionId: null })
+      expect((await read()).json().data.title).toBe('移动端独立发布车况')
       await app.prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
       expect((await app.inject({ url: ops + '/options?kind=vehicle', headers })).statusCode).toBe(403)
       expect((await publishMobile()).statusCode).toBe(403)
@@ -486,7 +537,9 @@ describe('mall public contracts', () => {
       expect((await authorize()).statusCode).toBe(400)
       const response = await authorize({ method: 'manual_document', reference: 'TEST-MANDATE', evidenceAssetId: evidence.id, validUntil: new Date(Date.now() + 86400000).toISOString(), scope: '展示及销售接待' })
       expect(response.statusCode, response.body).toBe(403)
-      const uploaded = await proofUpload(mandateUrl + '/authorization-asset', mobileBearer, 'contract.pdf', 'application/pdf', Buffer.from('%PDF-1.4\n%%EOF\n'))
+      const uploadAuthorization = () => proofUpload(mandateUrl + '/authorization-asset', mobileBearer, 'contract.pdf', 'application/pdf', Buffer.from('%PDF-1.4\n%%EOF\n'))
+      await expectDeniedWithoutRoles(reviewer.id, uploadAuthorization, () => mandateState(mandate.id))
+      const uploaded = await uploadAuthorization()
       expect(uploaded.statusCode, uploaded.body).toBe(200)
       const { assetId } = uploaded.json().data
       expect(await app.prisma.fileAssetReference.findFirst({ where: { assetId, ownerId: mandate.id, purpose: 'authorization', visibility: 'private' } })).toBeTruthy()

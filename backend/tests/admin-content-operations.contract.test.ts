@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { createApp } from '../src/app.js'
@@ -151,6 +152,7 @@ async function resetContentOperationsFixture() {
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  await assertIsolatedContractApp(app)
 
   const [customer, admin] = await Promise.all([
     prisma.account.findUnique({ where: { phone: '13800000000' } }),
@@ -269,6 +271,16 @@ describe('admin content page decoration contracts', () => {
       }
     })
 
+    if (prefix === 'ops') {
+      const headers = { authorization: 'Bearer ' + staffToken }
+      const pages = await app.inject({ method: 'GET', url: '/api/ops/v1/content/pages?keyword=' + TEST_DECORATION_PAGE_KEY, headers })
+      expect(pages.statusCode, pages.body).toBe(200)
+      expect(pages.json().data).toMatchObject({
+        pagination: { total: 1 },
+        pages: [{ key: TEST_DECORATION_PAGE_KEY, title: '首页装修契约', status: 'draft', createdById: staffId }],
+      })
+    }
+
     const saveDraftResponse = await app.inject({
       method: 'PUT',
       url: `/api/${prefix}/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
@@ -321,6 +333,15 @@ describe('admin content page decoration contracts', () => {
         ]
       }
     })
+
+    if (prefix === 'ops') {
+      const detail = await app.inject({ method: 'GET', url: '/api/ops/v1/content/pages/' + TEST_DECORATION_PAGE_KEY, headers: { authorization: 'Bearer ' + staffToken } })
+      expect(detail.statusCode, detail.body).toBe(200)
+      expect(detail.json().data).toMatchObject({
+        key: TEST_DECORATION_PAGE_KEY, status: 'draft', updatedById: staffId, publishedVersionNo: null,
+        blocks: saveDraftResponse.json().data.blocks,
+      })
+    }
 
     const invalidPublish = await app.inject({
       method: 'PUT',
@@ -500,6 +521,12 @@ describe('admin content page decoration contracts', () => {
     })
     expect(archived.statusCode).toBe(200)
     expect(archived.json().data.status).toBe('archived')
+    if (prefix === 'ops') {
+      for (const response of [createResponse, saveDraftResponse, publishResponse, secondPublishResponse, rollbackResponse, offlineResponse, archived]) {
+        expect(response.json().data.updatedById).toBe(staffId)
+      }
+      expect(previewResponse.json().data.blocks.map((block: { id: string }) => block.id)).toEqual(['hero-banner', 'activity-entry'])
+    }
 
     await expect(
       prisma.adminAuditLog.findMany({
@@ -538,6 +565,13 @@ describe('admin content page decoration contracts', () => {
     })
 
     expect(uploadResponse.statusCode).toBe(200)
+    if (prefix === 'ops') {
+      const { assetId, url } = uploadResponse.json().data
+      expect(assetId).toEqual(expect.any(String))
+      expect(await prisma.fileAsset.findUniqueOrThrow({ where: { id: assetId } })).toMatchObject({
+        uploadedBy: staffId, url, kind: 'content-pages', filename: TEST_CONTENT_UPLOAD_FILENAME,
+      })
+    }
     expect(uploadResponse.json()).toMatchObject({
       code: 0,
       data: {

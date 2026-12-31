@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -741,6 +742,7 @@ async function createGuaranteeRefundFixture(suffix: string, guaranteeType = 'ren
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  await assertIsolatedContractApp(app)
 
   const [customer, invitedCustomer] = await Promise.all([
     prisma.account.findUnique({
@@ -769,7 +771,7 @@ afterEach(async () => {
 })
 
 afterAll(async () => {
-  await cleanupFinanceFixture()
+  if (customerId) await cleanupFinanceFixture()
   await app.close()
 })
 
@@ -1981,7 +1983,19 @@ describe('admin finance contract', () => {
       const sync = () => app.inject({ method: 'POST', url: `${url}/${id}/query`, headers })
       expect((await review()).statusCode).toBe(403)
       expect((await sync()).statusCode).toBe(403)
+      const listPayments = () => app.inject({
+        method: 'GET', url: '/api/ops/v1/finance/payments?orderNo=' + ORDER_NO + '&page=1&pageSize=1', headers
+      })
+      const deniedPayments = await listPayments()
+      expect(deniedPayments.statusCode, deniedPayments.body).toBe(403)
+      expect(deniedPayments.json().message).toBe('当前账号没有平台操作权限')
       await grant('finance.view', true, false, false)
+      const payments = await listPayments()
+      expect(payments.statusCode, payments.body).toBe(200)
+      expect(payments.json().data).toMatchObject({
+        payments: [{ paymentNo, orderNo: ORDER_NO, orderId, paymentMethod: 'wechat', status: 'success', amount: 2400, customer: { id: customerId } }],
+        pagination: { current: 1, pageSize: 1, total: 1, pages: 1 }
+      })
       expect((await create()).statusCode).toBe(403)
       expect((await review()).statusCode).toBe(403)
       expect((await sync()).statusCode).toBe(403)
@@ -2016,7 +2030,13 @@ describe('admin finance contract', () => {
     const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, userType: 'staff', sessionId: session.id, phone: staff.phone, roles: [] })}` }
     const url = '/api/ops/v1/finance/refunds'
     try {
-      const capabilities = await app.inject({ method: 'GET', url: `${url}/capabilities`, headers })
+      const capabilityUrl = url + '/capabilities'
+      const customerToken = await login('13800000000')
+      const denied = await app.inject({ method: 'GET', url: capabilityUrl, headers: { authorization: 'Bearer ' + customerToken } })
+      expect(denied.statusCode, denied.body).toBe(403)
+      expect(denied.json().message).toBe('请使用移动管理端员工账号')
+      const capabilities = await app.inject({ method: 'GET', url: capabilityUrl, headers })
+      expect(capabilities.statusCode, capabilities.body).toBe(200)
       expect(capabilities.json().data).toMatchObject({ canView: true, canCreate: true, canReview: true })
       const list = await app.inject({ method: 'GET', url, headers })
       expect(list.statusCode, list.body).toBe(200)
@@ -2027,7 +2047,8 @@ describe('admin finance contract', () => {
       await prisma.account.update({ where: { id: staff.id }, data: { staffScope: 'store', staffStores: { create: { storeId: 'store_hz_001' } } } })
       await prisma.staffStoreRoleGrant.create({ data: { accountId: staff.id, storeId: 'store_hz_001', roleCode: 'finance_admin' } })
       await prisma.account.update({ where: { id: staff.id }, data: { staffScope: 'headquarters', usesScopedRoleGrants: true } })
-      const scoped = await app.inject({ method: 'GET', url: url + '/capabilities', headers })
+      const scoped = await app.inject({ method: 'GET', url: capabilityUrl, headers })
+      expect(scoped.statusCode, scoped.body).toBe(200)
       expect(scoped.json().data).toMatchObject({ canView: false, canCreate: false, canReview: false })
       expect((await app.inject({ method: 'PATCH', url: url + '/test/review', headers })).statusCode).toBe(403)
       await prisma.account.update({ where: { id: staff.id }, data: { staffScope: 'store', usesScopedRoleGrants: false } })

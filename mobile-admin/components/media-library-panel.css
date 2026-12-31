@@ -104,12 +104,6 @@
 }
 
 
-.media-panel .media-button--warning {
-  color: var(--dd-warning);
-  border-color: var(--dd-warning);
-  background: var(--dd-warning-soft);
-}
-
 .media-panel .media-button[disabled] {
   color: var(--dd-text-secondary);
   background: var(--dd-line-soft);

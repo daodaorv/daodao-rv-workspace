@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { vi } from 'vitest'
@@ -343,6 +344,7 @@ async function seedHostingIncomeFixtures() {
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  await assertIsolatedContractApp(app)
   const customer = await prisma.account.findUnique({
     where: {
       phone: '13800000000'
@@ -382,7 +384,7 @@ beforeEach(async () => {
 })
 
 afterAll(async () => {
-  await cleanupHostingArtifacts()
+  if (customerAccountId) await cleanupHostingArtifacts()
   await app.close()
 })
 
@@ -565,19 +567,28 @@ describe('hosting contract', () => {
     const mobileHeaders = { authorization: `Bearer ${mobileAdminToken}` }
     const mobileList = () => app.inject({ method: 'GET', url: `${mobileBase}?status=pending`, headers: mobileHeaders })
     const applicationId = applyResponse.json().data.id
+    const reviewPurchase = () => app.inject({
+      method: 'POST', url: `${mobileBase}/${applicationId}/review`, headers: mobileHeaders,
+      payload: { action: 'approve', remark: approvedRemark }
+    })
     try {
       await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
       expect((await mobileList()).statusCode).toBe(403)
+      const purchaseState = async () => ({
+        application: await prisma.hostingPurchaseApplication.findUniqueOrThrow({ where: { id: applicationId } }),
+        audits: await prisma.adminAuditLog.count({ where: { targetId: applicationId, action: { not: 'system.permission.denied' } } })
+      })
+      const beforeReview = await purchaseState()
+      expect(beforeReview.application.status).toBe('pending')
+      expect((await reviewPurchase()).statusCode).toBe(403)
+      expect(await purchaseState()).toEqual(beforeReview)
       await prisma.account.update({ where: { id: employee.id }, data: {
         staffScope: 'headquarters', roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
       } })
       const authorized = await mobileList()
       expect(authorized.statusCode, authorized.body).toBe(200)
       expect(authorized.json().data.applications).toContainEqual(expect.objectContaining({ id: applicationId, status: 'pending' }))
-      const reviews = await Promise.all([0, 1].map(() => app.inject({
-        method: 'POST', url: `${mobileBase}/${applicationId}/review`, headers: mobileHeaders,
-        payload: { action: 'approve', remark: approvedRemark }
-      })))
+      const reviews = await Promise.all([reviewPurchase(), reviewPurchase()])
       expect(reviews.map(response => response.statusCode).sort()).toEqual([200, 409])
       expect(await prisma.hostingPurchaseApplication.findUnique({ where: { id: applicationId } })).toMatchObject({
         status: 'approved', reviewedById: employee.id, reviewRemark: approvedRemark
@@ -989,7 +1000,18 @@ describe('hosting contract', () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
     const uploadTaskAsset = async (filename: string, taskId = reviewPayload.fulfillmentTaskId) => {
       const boundary = `hosting-asset-${filename}`
-      const response = await app.inject({ method: 'POST', url: `/api/ops/v1/tasks/${taskId}/evidence/upload`, headers: { authorization: `Bearer ${mobileAdminToken}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"${filename}\"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${boundary}--\r\n`)]) })
+      const upload = (token: string) => app.inject({ method: 'POST', url: `/api/ops/v1/tasks/${taskId}/evidence/upload`, headers: { authorization: `Bearer ${token}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"${filename}\"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${boundary}--\r\n`)]) })
+      const snapshot = async () => ({
+        task: await prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: taskId }, include: { logs: true } }),
+        assets: await prisma.fileAsset.count(), objects: memoryOss.keys()
+      })
+      const before = await snapshot()
+      expect(before.task.assigneeId).toBe(mobileAdminId)
+      const denied = await upload(adminToken)
+      expect(denied.statusCode, denied.body).toBe(403)
+      expect(denied.json().message).toBe('当前账号无权办理此任务')
+      expect(await snapshot()).toEqual(before)
+      const response = await upload(mobileAdminToken)
       expect(response.statusCode, response.body).toBe(200)
       return response.json().data.id as string
     }

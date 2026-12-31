@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { sealSystemConfig } from '../src/services/system-settings-service.js'
 import { checkRentalWindowOccupancy } from '../src/services/rental-inventory.js'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
@@ -384,7 +385,7 @@ async function getCustomerOrders() {
   return Array.isArray(payload.data.orders) ? payload.data.orders : []
 }
 
-async function signHandoff(taskId: string, staffToken: string, staffId: string) {
+async function signHandoff(taskId: string, staffToken: string, staffId: string, otherStoreToken?: string) {
   const content = legacyAcceptanceContent()
   content.mileage = 100
   content.conclusion = 'normal'
@@ -405,10 +406,21 @@ async function signHandoff(taskId: string, staffToken: string, staffId: string) 
       headers: { authorization: `Bearer ${customerToken}` }, payload
     })
     expect(customer.statusCode, customer.body).toBe(200)
-    return await app.inject({
-      method: 'POST', url: `/api/ops/v1/tasks/${taskId}/acceptance/sign`,
-      headers: { authorization: `Bearer ${staffToken}` }, payload
+    const signAsStaff = (token: string) => app.inject({
+      method: 'POST', url: '/api/ops/v1/tasks/' + taskId + '/acceptance/sign',
+      headers: { authorization: 'Bearer ' + token }, payload
     })
+    if (otherStoreToken) {
+      const snapshot = () => prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: taskId }, include: {
+        order: true, logs: { orderBy: { id: 'asc' } }, acceptance: { include: { signatures: true } }, completionResult: true
+      } })
+      const before = await snapshot()
+      const denied = await signAsStaff(otherStoreToken)
+      expect(denied.statusCode, denied.body).toBe(404)
+      expect(denied.json().message).toBe('未找到可验收的订单执行节点')
+      expect(await snapshot()).toEqual(before)
+    }
+    return await signAsStaff(staffToken)
   } finally {
     process.env.UNIFIED_ACCEPTANCE_ENABLED = 'false'
   }
@@ -646,14 +658,7 @@ beforeAll(async () => {
   vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'false')
   app = await createApp()
   await app.ready()
-  const databaseName = new URL(process.env.TEST_DATABASE_URL ?? 'mysql://localhost/').pathname.slice(1)
-  expect(databaseName).toMatch(/^daodao_test_run_/)
-  const identity = await app.inject({
-    method: 'GET', url: '/ready/identity',
-    headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN ?? '' }
-  })
-  expect(identity.statusCode).toBe(200)
-  expect(identity.json().data.databaseName).toBe(databaseName)
+  await assertIsolatedContractApp(app)
   await prisma.vehicleRentalPriceRule.deleteMany({ where: { OR: [{ id: { startsWith: 'orders-' } }, { id: { startsWith: 'payments-' } }, { id: { startsWith: 'fulfillment-' } }, { id: { startsWith: 'pub-' } }] } })
 
   const customer = await prisma.account.findUnique({
@@ -724,6 +729,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   vi.unstubAllEnvs()
+  if (!customerAccountId) return app?.close()
   if (originalVehicle) await prisma.vehicle.update({ where: { id: 'vehicle_001' }, data: originalVehicle })
   if (mobileAdminId) await prisma.account.update({ where: { id: mobileAdminId }, data: { adminStoreId: originalMobileAdminStoreId } })
   await cleanupTestOrders()
@@ -739,11 +745,12 @@ describe('fulfillment contract', () => {
   it('取车门店可撤销普通待付费用，特惠还车结算费用不可撤销', async () => {
     const { orderId } = await createConfirmedOrderWithPickupTask()
     const roleCode = 'contract_store_charge_cancel'
+    const chargeRoles = [{ code: roleCode, name: '费用办理', type: 'admin', id: 906 }]
     const account = await prisma.account.findUniqueOrThrow({ where: { id: mobileAdminId } })
     const headers = { authorization: `Bearer ${mobileAdminToken}` }
     await prisma.adminRolePermission.create({ data: { roleCode, roleName: '费用办理', permissions: ['orders.amount.adjust'] } })
     try {
-      await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [{ code: roleCode, name: '费用办理', type: 'admin', id: 906 }] } })
+      await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: chargeRoles } })
       const fixture = { orderId, amount: 1200, createdById: mobileAdminId, status: 'pending_payment' }
       const protectedCharge = await prisma.rentalAdditionalCharge.create({ data: { ...fixture, reason: '特惠还车' } })
       const ordinary = await prisma.rentalAdditionalCharge.create({ data: { ...fixture, reason: '交车附加费' } })
@@ -754,8 +761,22 @@ describe('fulfillment contract', () => {
       expect(response.json().data.additionalCharges).toEqual(expect.arrayContaining([
         expect.objectContaining({ id: protectedCharge.id, canCancel: false }), expect.objectContaining({ id: ordinary.id, canCancel: true })
       ]))
+      const cancelCharge = (charge: string) => app.inject({ method: 'POST', url: `/api/ops/v1/orders/${orderId}/additional-charges/${charge}/cancel`, headers })
+      const snapshot = async () => ({
+        order: await prisma.order.findUniqueOrThrow({ where: { id: orderId } }),
+        charges: await prisma.rentalAdditionalCharge.findMany({ where: { orderId }, orderBy: { id: 'asc' } }),
+        logs: await prisma.orderStatusLog.count({ where: { orderId } }),
+        wallet: await prisma.walletTransaction.count({ where: { relatedType: 'rental_additional_charge', relatedId: ordinary.id } })
+      })
+      const before = await snapshot()
+      await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [] } })
+      const denied = await cancelCharge(ordinary.id)
+      expect(denied.statusCode, denied.body).toBe(403)
+      expect(denied.json().message).toBe('当前账号没有对应订单操作权限')
+      expect(await snapshot()).toEqual(before)
+      await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: chargeRoles } })
       for (const [charge, status] of [[protectedCharge.id, 409], [ordinary.id, 200]] as const) {
-        const cancel = await app.inject({ method: 'POST', url: `/api/ops/v1/orders/${orderId}/additional-charges/${charge}/cancel`, headers })
+        const cancel = await cancelCharge(charge)
         expect(cancel.statusCode, cancel.body).toBe(status)
       }
       const customerHeaders = { authorization: `Bearer ${customerToken}` }
@@ -1107,13 +1128,17 @@ describe('fulfillment contract', () => {
       tokens.set(account.id, token)
     }
     const headers = (id: string) => ({ authorization: 'Bearer ' + tokens.get(id) })
+    const listUrl = '/api/ops/v1/rental-orders?pageSize=50'
     const list = async (id: string) => {
-      const response = await app.inject({ method: 'GET', url: '/api/ops/v1/rental-orders?pageSize=50', headers: headers(id) })
+      const response = await app.inject({ method: 'GET', url: listUrl, headers: headers(id) })
       expect(response.statusCode, response.body).toBe(200)
       return response.json().data.orders.find((row: { orderNo: string }) => row.orderNo === orderNo)
     }
     const noticeWhere = { storeId: 'store_hz_002', type: 'rental_cross_store_pickup_completed', metadata: { path: '$.orderId', equals: orderId } }
     try {
+      const deniedList = await app.inject({ url: listUrl, headers: { authorization: 'Bearer ' + customerToken } })
+      expect(deniedList.statusCode).toBe(403)
+      expect(deniedList.json().message).toBe('当前账号未绑定门店')
       expect(await list(mobileAdminId)).toMatchObject({ id: orderId, storeRole: 'pickup', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_002' })
       expect(await list(returnStaff.id)).toMatchObject({ id: orderId, storeRole: 'return', handoffs: [{ id: pickupTaskId, status: 'pending', statusName: '待接单' }] })
       expect(await list(otherStaff.id)).toBeUndefined()
@@ -1146,7 +1171,9 @@ describe('fulfillment contract', () => {
         expect(result.statusCode).toBe(404)
       }
       expect(await prisma.notificationMessage.count({ where: noticeWhere })).toBe(0)
-      const result = await signHandoff(pickupTaskId, mobileAdminToken, mobileAdminId)
+      const otherStoreToken = tokens.get(otherStaff.id)
+      expect(otherStoreToken).toBeTruthy()
+      const result = await signHandoff(pickupTaskId, mobileAdminToken, mobileAdminId, otherStoreToken)
       expect(result.statusCode, result.body).toBe(200)
       const returnTask = await prisma.fulfillmentTask.findFirstOrThrow({ where: { orderId, taskType: 'return' } })
       expect(returnTask.assigneeId).toBeNull()
@@ -1221,7 +1248,11 @@ describe('fulfillment contract', () => {
   it('向门店提供待取车记录并允许直接开始办理', async () => {
     const { orderNo, pickupTaskId } = await createConfirmedOrderWithPickupTask()
     const headers = { authorization: `Bearer ${mobileAdminToken}` }
-    const response = await app.inject({ method: 'GET', url: '/api/ops/v1/tasks?orderNo=' + orderNo, headers })
+    const tasksUrl = '/api/ops/v1/tasks?orderNo=' + orderNo
+    const denied = await app.inject({ url: tasksUrl, headers: { authorization: 'Bearer ' + customerToken } })
+    expect(denied.statusCode).toBe(403)
+    expect(denied.json().message).toBe('请使用员工账号')
+    const response = await app.inject({ method: 'GET', url: tasksUrl, headers })
     expect(response.statusCode, response.body).toBe(200)
     expect(response.json().data.tasks).toMatchObject([{ id: pickupTaskId, taskType: 'pickup', pickupStoreId: 'store_hz_001' }])
     const workbench = await getOpsWorkbenchData()

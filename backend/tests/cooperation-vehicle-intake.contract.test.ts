@@ -14,6 +14,7 @@ beforeAll(async () => {
   expect(name).toMatch(/^daodao_test_run_/)
   expect(identity.statusCode).toBe(200)
   expect(identity.json().data.databaseName).toBe(name)
+  console.info('契约测试写前身份已核对', name)
 })
 
 afterAll(async () => {
@@ -65,7 +66,9 @@ it('核验车辆入库权限、版本及车牌，在车辆库登记事务内完�
   await selectStore('store_hz_001')
   expect((await pending()).statusCode).toBe(404)
   await selectStore(storeId)
-  expect((await pending()).json().data).toMatchObject({ id, storeId, status: 'pending_intake' })
+  const intake = await pending()
+  expect(intake.statusCode, intake.body).toBe(200)
+  expect(intake.json().data).toMatchObject({ id, storeId, status: 'pending_intake' })
   const body = {
     id: `vehicle-${id}`, storeId, name: '真实车辆档案', brandModelProfileId: profile.id,
     brand: profile.brand, model: profile.model, vehicleType: profile.vehicleType, licensePlate: plate,

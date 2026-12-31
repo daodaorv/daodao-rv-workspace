@@ -16,10 +16,11 @@ let alternateCustomerId = ''
 const BINDING_SOURCE = 'admin_ops_test'
 const ORDER_NO_PREFIX = 'AHOP'
 
-async function login(phone: string) {
+async function login(phone: string, remoteAddress?: string) {
   const response = await app.inject({
     method: 'POST',
     url: '/api/v1/auth/login',
+    remoteAddress,
     payload: {
       phone,
       password: 'Passw0rd!'
@@ -444,11 +445,19 @@ describe('admin hosting operations contract', () => {
     const data = { revenueSharePercent: 30, vehicleId: 'vehicle_002', sourceType: BINDING_SOURCE, plateNumber: '沪A-HOST2', reason: '核对托管资料' }
     try {
       const owner = await prisma.account.findUniqueOrThrow({ where: { id: customerId } })
-      const lookup = await app.inject({ method: 'POST', url: `/api/ops${base}/owner-lookup`, headers: opsHeaders, payload: { phone: owner.phone } })
+      const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: data.vehicleId } })
+      const lookupOwner = () => app.inject({ method: 'POST', url: `/api/ops${base}/owner-lookup`, headers: opsHeaders, payload: { phone: owner.phone } })
+      const listVehicles = () => app.inject({ url: `/api/ops${base}/vehicle-options?keyword=${encodeURIComponent(vehicle.name)}`, headers: opsHeaders })
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      const bindings = await prisma.hostingVehicleBinding.findMany({ where: { vehicleId: vehicle.id }, orderBy: { id: 'asc' } })
+      expect((await lookupOwner()).statusCode).toBe(403)
+      expect(await prisma.hostingVehicleBinding.findMany({ where: { vehicleId: vehicle.id }, orderBy: { id: 'asc' } })).toEqual(bindings)
+      expect((await listVehicles()).statusCode).toBe(403)
+      await prisma.account.update({ where: { id: staff.id }, data: { roles } })
+      const lookup = await lookupOwner()
       expect(lookup.statusCode, lookup.body).toBe(200)
       expect(lookup.json().data).toEqual({ id: owner.id, nickname: owner.nickname })
-      const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: data.vehicleId } })
-      const options = await app.inject({ url: `/api/ops${base}/vehicle-options?keyword=${encodeURIComponent(vehicle.name)}`, headers: opsHeaders })
+      const options = await listVehicles()
       expect(options.statusCode, options.body).toBe(200)
       expect(options.json().data).toContainEqual(expect.objectContaining({ id: vehicle.id }))
       const create = (mobile: boolean, accountId: string) => app.inject({ method: 'POST', url: `/api/${mobile ? 'ops' : 'admin'}${base}`, headers: mobile ? opsHeaders : pcHeaders, payload: { ...data, accountId } })
@@ -477,6 +486,25 @@ describe('admin hosting operations contract', () => {
       expect(await prisma.hostingCostCharge.findUnique({ where: { id: charge.id } })).toMatchObject({ ownerId: binding.accountId })
       await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
       expect((await edit({ contractNo: '撤权操作', expectedUpdatedAt: latest.updatedAt })).statusCode).toBe(403)
+    } finally {
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
+  it('总部员工从移动端终止有效托管并暂停分账', async () => {
+    const { id } = await createAdminBinding()
+    const binding = await prisma.hostingVehicleBinding.findUniqueOrThrow({ where: { id } })
+    const roles = [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    const staff = await prisma.account.create({ data: { phone: '13800008794', userType: 'staff', staffScope: 'headquarters', nickname: '托管终止', passwordHash: await hashPassword('Passw0rd!'), roles } })
+    try {
+      const headers = { authorization: 'Bearer ' + await login(staff.phone, '127.0.0.14') }
+      const reason = '隔离测试托管终止'
+      const result = await app.inject({ method: 'POST', url: `/api/ops/v1/hosting/bindings/${id}/terminate`, headers, payload: { reason, expectedUpdatedAt: binding.updatedAt.toISOString() } })
+      expect(result.statusCode, result.body).toBe(200)
+      const expected = { id, status: 'terminated', contractStatus: 'terminated', incomePayoutPaused: true }
+      expect(result.json().data).toMatchObject({ ...expected, reason, terminatedAt: expect.any(String) })
+      expect(await prisma.hostingVehicleBinding.findUniqueOrThrow({ where: { id } })).toMatchObject({ ...expected, terminatedAt: expect.any(Date) })
+      expect(await prisma.adminAuditLog.count({ where: { actorId: staff.id, targetId: id, action: 'terminate', reason } })).toBe(1)
     } finally {
       await prisma.account.delete({ where: { id: staff.id } })
     }
@@ -1076,6 +1104,7 @@ describe('owner-confirmed hosting costs', () => {
       const switchStore = (storeId: string) => app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: token(staff), payload: { storeId } })
       expect((await switchStore(otherStore.id)).statusCode).toBe(200)
       expect((await services(staff)).statusCode).toBe(403)
+      expect((await app.inject({ method: 'GET', url: operations + '/bindings', headers: token(staff) })).statusCode).toBe(403)
       expect((await switchStore(vehicle.storeId)).statusCode).toBe(200)
       const staffBindings = await app.inject({ method: 'GET', url: operations + '/bindings', headers: token(staff) })
       expect(staffBindings.statusCode).toBe(200)
@@ -1145,7 +1174,10 @@ describe('owner-confirmed hosting costs', () => {
       expect(await prisma.account.findUniqueOrThrow({ where: { id: owner.id }, select: { balance: true } })).toEqual({ balance: 3966 })
 
       expect((await listPending('/api/admin')).json().data.items).not.toContainEqual(expect.objectContaining({ id: charge.id }))
-      const paidServices = (await services(staff)).json().data.items
+      const serviceList = await services(staff)
+      expect(serviceList.statusCode).toBe(200)
+      expect(serviceList.json().data.hasStore).toBe(true)
+      const paidServices = serviceList.json().data.items
       expect(paidServices).toEqual([expect.objectContaining({ id: charge.id, serviceStatus: 'pending', paymentMethod: 'balance' })])
       expect((await services(wrongStoreStaff)).json().data.items).toEqual([])
       expect((await progress(wrongStoreStaff, paidServices[0].updatedAt)).statusCode).toBe(403)

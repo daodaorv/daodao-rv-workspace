@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -174,6 +175,7 @@ async function resetMembershipFixture() {
 
 beforeAll(async () => {
   app = await createApp()
+  await assertIsolatedContractApp(app)
   await app.ready()
   adminToken = await login('13900000000')
   customerToken = await login('13800000000')
@@ -200,6 +202,8 @@ describe('admin membership contract', () => {
     const role = { id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }
     const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
     const employee = await prisma.account.create({ data: { phone: '13900176542', passwordHash, nickname: '会员目录测试', userType: 'staff', staffScope: 'headquarters', roles: [role] } })
+    const benefitId = 'ops_contract_benefit'
+    const packageId = 'ops_contract_package'
     try {
       const token = (await login(employee.phone))
       const headers = { authorization: `Bearer ${token}` }
@@ -212,9 +216,30 @@ describe('admin membership contract', () => {
         expect(mobile.json().data[key].length).toBeGreaterThan(0)
         expect(mobile.json().data).toEqual(pc.json().data)
       }
+      const benefit = { id: benefitId, name: '微信优先预订', description: '优先预订测试', icon: 'star', type: 'PRIORITY_BOOKING' }
+      const createdBenefit = await app.inject({ method: 'POST', url: '/api/ops/v1/membership/benefits', headers, payload: benefit })
+      expect(createdBenefit.statusCode, createdBenefit.body).toBe(200)
+      expect(createdBenefit.json().data).toMatchObject({ id: benefitId, name: benefit.name })
+      expect(await prisma.membershipBenefit.findUniqueOrThrow({ where: { id: benefitId } })).toMatchObject(benefit)
+      const plan = { id: packageId, name: '微信月卡', price: 990, originalPrice: 1200, durationMonths: 1, autoRenewDescription: '测试续费', benefitIds: [benefitId] }
+      const createdPlan = await app.inject({ method: 'POST', url: '/api/ops/v1/membership/packages', headers, payload: plan })
+      expect(createdPlan.statusCode, createdPlan.body).toBe(200)
+      expect(createdPlan.json().data).toMatchObject({ id: packageId, name: plan.name })
+      expect(await prisma.membershipPackage.findUniqueOrThrow({ where: { id: packageId }, include: { packageBenefits: true } }))
+        .toMatchObject({ price: plan.price, durationMonths: 1, packageBenefits: [{ benefitId }] })
       for (const [resource, id] of [['packages', TEST_PACKAGE_ID], ['benefits', TEST_BENEFIT_IDS[0]]]) {
         const url = `/api/ops/v1/membership/${resource}/${id}`
-        const result = await app.inject({ method: 'PATCH', url, headers, payload: { name: '微信维护测试' } })
+        const read = () => resource === 'packages' ? prisma.membershipPackage.findUniqueOrThrow({ where: { id } }) : prisma.membershipBenefit.findUniqueOrThrow({ where: { id } })
+        const before = await read()
+        expect(before.name).not.toBe('微信维护测试')
+        const patch = () => app.inject({ method: 'PATCH', url, headers, payload: { name: '微信维护测试' } })
+        await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+        expect((await patch()).statusCode).toBe(403)
+        expect(await read()).toEqual(before)
+        expect(await prisma.adminAuditLog.count({ where: { actorId: employee.id, targetId: id } })).toBe(0)
+        await prisma.account.update({ where: { id: employee.id }, data: { roles: [role] } })
+        const result = await patch()
+        expect(result.json().data).toMatchObject({ id, name: '微信维护测试' })
         expect(result.statusCode, result.body).toBe(200)
         expect(await prisma.adminAuditLog.count({ where: { actorId: employee.id, targetId: id } })).toBe(1)
       }
@@ -224,6 +249,9 @@ describe('admin membership contract', () => {
         expect((await app.inject({ method: 'POST', url: `/api/ops/v1/membership/${key}`, headers, payload: {} })).statusCode).toBe(403)
       }
     } finally {
+      await prisma.adminAuditLog.deleteMany({ where: { actorId: employee.id, targetId: { in: [packageId, benefitId] } } })
+      await prisma.membershipPackage.deleteMany({ where: { id: packageId } })
+      await prisma.membershipBenefit.deleteMany({ where: { id: benefitId } })
       await prisma.session.deleteMany({ where: { accountId: employee.id } })
       await prisma.account.delete({ where: { id: employee.id } })
     }
