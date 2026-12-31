@@ -1,3 +1,7 @@
+import { vi } from 'vitest'
+import { memoryOss } from './fixtures/oss-config-mock.js'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { hashPassword } from '../src/lib/auth.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -126,6 +130,7 @@ async function cleanupCrudStoreFixture() {
 
 beforeAll(async () => {
   app = await createApp()
+  await assertIsolatedContractApp(app)
   await app.ready()
   adminToken = await login('13900000000')
 })
@@ -193,28 +198,82 @@ describe('admin stores contract', () => {
   })
   it('微信平台员工维护城市和建店后可回读，关联门店阻止删除城市', async () => {
     const actorId = 'test-mobile-store-platform', cityId = 'test-mobile-store-city', storeId = 'test-mobile-store-create'
-    await prisma.account.create({ data: { id: actorId, phone: '13980000002', nickname: '平台测试员工', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', staffScope: 'headquarters', roles: [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
+    const roles = [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+    await prisma.account.create({ data: { id: actorId, phone: '13980000002', nickname: '平台测试员工', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', staffScope: 'headquarters', roles } })
     const headers = { authorization: 'Bearer ' + await login('13980000002') }
     const path = '/api/ops/v1/stores'
     try {
+      const access = async (enabled: boolean) => {
+        await prisma.account.update({ where: { id: actorId }, data: { roles: enabled ? roles : [] } })
+      }
+      const state = async () => ({
+        city: await prisma.city.findUniqueOrThrow({ where: { id: cityId } }),
+        store: await prisma.store.findUnique({ where: { id: storeId } }),
+        logs: await prisma.storeOperationLog.count({ where: { storeId } }),
+        businessAudits: await prisma.adminAuditLog.count({ where: { actorId, action: { not: 'system.permission.denied' } } })
+      })
+      const checkDenied = async (request: () => PromiseLike<{ statusCode: number }>) => {
+        await access(false)
+        const before = await state()
+        expect((await request()).statusCode).toBe(403)
+        expect(await state()).toEqual(before)
+        await access(true)
+      }
       const createdCity = await app.inject({ method: 'POST', url: `${path}/cities`, headers, payload: { id: cityId, name: '测试城市' } })
       expect(createdCity.statusCode, createdCity.body).toBe(200)
-      const edited = await app.inject({ method: 'PATCH', url: `${path}/cities/${cityId}`, headers, payload: { name: '修改城市' } })
+      const renameCity = () => app.inject({ method: 'PATCH', url: `${path}/cities/${cityId}`, headers, payload: { name: '修改城市' } })
+      await checkDenied(renameCity)
+      const edited = await renameCity()
+      expect(edited.statusCode, edited.body).toBe(200)
       expect(edited.json().data.name).toBe('修改城市')
       const created = await app.inject({ method: 'POST', url: path, headers, payload: { id: storeId, cityId, name: '直营测试门店', address: '测试地址', phone: '10086', latitude: 31, longitude: 120, businessHours: '全天' } })
       expect(created.statusCode, created.body).toBe(200)
       const config = { mallViewingCapacity: 4, previousUpdatedAt: created.json().data.updatedAt, reason: '更新看车容量' }
-      const updated = await app.inject({ method: 'PATCH', url: `${path}/${storeId}/configuration`, headers, payload: config })
+      const configure = () => app.inject({ method: 'PATCH', url: `${path}/${storeId}/configuration`, headers, payload: config })
+      await checkDenied(configure)
+      const updated = await configure()
       expect(updated.statusCode, updated.body).toBe(200)
       expect(updated.json().data.mallViewingCapacity).toBe(4)
       expect((await app.inject({ method: 'PATCH', url: `${path}/${storeId}/configuration`, headers, payload: config })).statusCode).toBe(409)
+      await access(false)
+      for (const url of [path, `${path}/cities`]) {
+        expect((await app.inject({ url, headers })).statusCode).toBe(403)
+      }
+      await access(true)
+      const stores = await app.inject({ url: path, headers })
+      expect(stores.statusCode, stores.body).toBe(200)
+      expect(stores.json().data.stores).toContainEqual(expect.objectContaining({ id: storeId, name: '直营测试门店' }))
+      const upload = await app.inject({
+        method: 'POST', url: `${path}/${storeId}/images/upload?purpose=cover`,
+        headers: { ...headers, 'content-type': 'multipart/form-data; boundary=store-test' },
+        payload: Buffer.concat([
+          Buffer.from('--store-test\r\nContent-Disposition: form-data; name="file"; filename="store.png"\r\nContent-Type: image/png\r\n\r\n'),
+          Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'),
+          Buffer.from('\r\n--store-test--\r\n')
+        ])
+      })
+      expect(upload.statusCode, upload.body).toBe(200)
+      const { assetId, url, store } = upload.json().data
+      expect(url).toMatch(/^https:\/\/media\.test\//)
+      expect(store).toMatchObject({ id: storeId, images: [url] })
+      expect((await state()).store?.images).toEqual([url])
+      const asset = await prisma.fileAsset.findUniqueOrThrow({ where: { id: assetId }, include: { references: true } })
+      expect(asset).toMatchObject({ url, references: [{ ownerType: 'store', ownerId: storeId, field: 'images', purpose: 'cover' }] })
+      expect(memoryOss.has(asset.objectKey!)).toBe(true)
       const cities = await app.inject({ method: 'GET', url: `${path}/cities`, headers })
+      expect(cities.statusCode, cities.body).toBe(200)
       expect(cities.json().data.cities).toContainEqual({ id: cityId, name: '修改城市', storeCount: 1 })
       expect((await app.inject({ method: 'DELETE', url: `${path}/cities/${cityId}`, headers })).statusCode).toBe(409)
       await prisma.storeOperationLog.deleteMany({ where: { storeId } })
       await prisma.store.delete({ where: { id: storeId } })
-      expect((await app.inject({ method: 'DELETE', url: `${path}/cities/${cityId}`, headers })).statusCode).toBe(200)
+      const removeCity = () => app.inject({ method: 'DELETE', url: `${path}/cities/${cityId}`, headers })
+      await checkDenied(removeCity)
+      expect((await removeCity()).statusCode).toBe(200)
+      expect(await prisma.city.findUnique({ where: { id: cityId } })).toBeNull()
     } finally {
+      await prisma.fileAssetReference.deleteMany({ where: { ownerType: 'store', ownerId: storeId } })
+      await prisma.fileAsset.deleteMany({ where: { uploadedBy: actorId } })
+      memoryOss.clear()
       await prisma.storeOperationLog.deleteMany({ where: { storeId } })
       await prisma.store.deleteMany({ where: { id: storeId } })
       await prisma.city.deleteMany({ where: { id: cityId } })

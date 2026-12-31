@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { Agent, get, type IncomingHttpHeaders } from 'node:http'
 import { setImmediate } from 'node:timers/promises'
 import { afterAll, beforeAll, expect, it } from 'vitest'
@@ -13,6 +14,7 @@ const base = '/api/ops/v1/finance/'
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  await assertIsolatedContractApp(app)
   const { passwordHash } = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { passwordHash: true } })
   const staff = await prisma.account.create({
     data: {
@@ -58,17 +60,42 @@ it('员工充值、幂等重试和原交易冲正均记入操作审计', async (
       idempotencyKey: 'ops-finance-test-create'
     }
   }
-  const first = await app.inject(recharge)
+  const submitRecharge = () => app.inject(recharge)
+  const snapshot = async () => ({
+    customer: await prisma.account.findUniqueOrThrow({ where: { id: customerId }, select: { balance: true } }),
+    transactions: await prisma.walletTransaction.findMany({ where: { accountId: customerId }, orderBy: { id: 'asc' } }),
+    lots: await prisma.walletFundingLot.findMany({ where: { accountId: customerId }, orderBy: { id: 'asc' },
+      include: { movements: { orderBy: { id: 'asc' } } } }),
+    audits: await prisma.adminAuditLog.count({ where: { actorId: staffId, module: 'wallet' } })
+  })
+  const expectDenied = async (send: () => ReturnType<typeof submitRecharge>) => {
+    const before = await snapshot()
+    await prisma.account.update({ where: { id: staffId }, data: { roles: [] } })
+    try {
+      const denied = await send()
+      expect(denied.statusCode, denied.body).toBe(403)
+      expect(denied.json().message).toBe('当前账号没有平台操作权限')
+      expect(await snapshot()).toEqual(before)
+    } finally {
+      await prisma.account.update({ where: { id: staffId }, data: { roles } })
+    }
+  }
+  await expectDenied(submitRecharge)
+  const first = await submitRecharge()
   expect(first.statusCode, first.body).toBe(200)
+  expect(first.json().data).toMatchObject({ source: 'RECHARGE_ADMIN', amount: 10, balance: 10, status: 'success' })
   const transactionId = first.json().data.id
   expect((await app.inject(recharge)).json().data.id).toBe(transactionId)
-  const reversal = await app.inject({
+  const submitReversal = () => app.inject({
     method: 'POST',
     url: base + 'wallet/reversals',
     headers,
     payload: { transactionId, reason: '余额冲正', idempotencyKey: 'ops-finance-test-reverse' }
   })
+  await expectDenied(submitReversal)
+  const reversal = await submitReversal()
   expect(reversal.statusCode, reversal.body).toBe(200)
+  expect(reversal.json().data).toMatchObject({ source: 'RECHARGE_REVERSAL', relatedId: transactionId, amount: 10, balance: 0, status: 'success' })
   expect(await prisma.adminAuditLog.count({ where: { actorId: staffId, module: 'wallet' } })).toBe(2)
   expect((await prisma.account.findUniqueOrThrow({ where: { id: customerId } })).balance).toBe(0)
 })

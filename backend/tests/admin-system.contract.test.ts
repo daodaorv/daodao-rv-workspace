@@ -11,6 +11,8 @@ import { generateKeyPairSync } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { deleteWechatPem } from '../src/services/wechat-key-material.js'
 
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
+
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let customerToken = ''
@@ -145,6 +147,7 @@ beforeAll(async () => {
   })
   expect(identity.statusCode).toBe(200)
   expect(identity.json().data.databaseName).toBe(databaseName)
+  console.info('契约测试写前身份已核对', databaseName)
 
   const mobileAdmin = await prisma.account.findUnique({
     where: { phone: '13700000000' }
@@ -272,7 +275,12 @@ describe('admin system rbac audit contract', () => {
     const health = await app.inject({ url: root + '/settings/map/health', headers })
     expect(health.statusCode).toBe(200)
     expect(health.json().data).toMatchObject({ availableCount: 0, keys: [] })
-    expect((await app.inject({ url: root + '/settings', headers })).body).not.toContain(secret)
+    const settings = await app.inject({ url: root + '/settings', headers })
+    expect(settings.statusCode).toBe(200)
+    expect(settings.body).not.toContain(secret)
+    expect(settings.json().data.settings).toContainEqual(expect.objectContaining({
+      category: 'payment', label: '支付中心', config: expect.objectContaining({ bankAccountNo: '[REDACTED]' })
+    }))
     expect((await save(saved.json().data.config)).statusCode).toBe(200)
     const storedPayment = (await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'payment' } })).value
     expect(storedPayment).not.toMatchObject({ bankAccountNo: secret })
@@ -1415,7 +1423,28 @@ describe('admin system rbac audit contract', () => {
       const published = await app.inject({ method: 'GET', url: `/api/v1/rules/rental?productType=${productType}` })
       expect(published.json().data).toEqual(saved.json().data)
       const managed = await app.inject({ method: 'GET', url: `${url}?productType=${productType}`, headers })
+      expect(managed.statusCode, managed.body).toBe(200)
+      expect(managed.json().data).toMatchObject(payload)
       expect(managed.json().data).toEqual(published.json().data)
+      const upload = await app.inject({
+        method: 'POST', url: url + '/assets/upload?productType=special-offer&sectionId=mobile-rule',
+        headers: { ...headers, 'content-type': 'multipart/form-data; boundary=rule-image' },
+        payload: Buffer.concat([
+          Buffer.from('--rule-image\r\nContent-Disposition: form-data; name="file"; filename="rule.png"\r\nContent-Type: image/png\r\n\r\n'),
+          Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64'),
+          Buffer.from('\r\n--rule-image--\r\n'),
+        ]),
+      })
+      expect(upload.statusCode, upload.body).toBe(200)
+      const asset = upload.json().data
+      try {
+        expect(asset).toMatchObject({ assetId: expect.any(String), purpose: 'gallery', url: expect.stringMatching(/^https:\/\/media\.test\//) })
+        expect(await prisma.fileAsset.findUniqueOrThrow({ where: { id: asset.assetId } })).toMatchObject({
+          kind: 'rental-rule-special-offer-mobile-rule', uploadedBy: mobileAdminId, url: asset.url, mimeType: 'image/png',
+        })
+      } finally {
+        await prisma.fileAsset.delete({ where: { id: asset.assetId } })
+      }
       const missingSection = await app.inject({ method: 'POST', url: `${url}/assets/upload?productType=special-offer&sectionId=missing-section`, headers })
       expect(missingSection.statusCode).toBe(404)
       await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [] } })
@@ -1439,6 +1468,7 @@ describe('admin system rbac audit contract', () => {
     expect(options.json().data.roles).toContainEqual(expect.objectContaining({ code: 'mobile_admin', type: 'admin', userTypes: ['staff'] }))
     expect((await app.inject({ url: base + 'account-role-options', headers: { authorization: 'Bearer ' + customerToken } })).statusCode).toBe(403)
     const list = await app.inject({ url: base + 'accounts?keyword=' + mobileAdminId, headers })
+    expect(list.statusCode).toBe(200)
     expect(list.json().data.accounts[0].id).toBe(mobileAdminId)
     const url = base + 'accounts/' + mobileAdminId + '/status'
     const result = await app.inject({ method: 'PATCH', url, headers, payload: { status: 'disabled', reason: '微信停用专项' } })
@@ -1450,6 +1480,9 @@ describe('admin system rbac audit contract', () => {
     await prisma.adminRolePermission.update({ where: { roleCode: role.code }, data: { permissions: ['system.roles.manage'] } })
     expect((await app.inject({ url: base + 'accounts', headers })).statusCode).toBe(403)
     expect((await app.inject({ method: 'PATCH', url, headers, payload: { status: 'disabled', reason: '微信停用专项' } })).statusCode).toBe(403)
+    const roleList = await app.inject({ url: base + 'roles', headers })
+    expect(roleList.statusCode).toBe(200)
+    expect(roleList.json().data.roles).toContainEqual(expect.objectContaining({ code: role.code, permissions: ['system.roles.manage'] }))
     const changePermissions = () => app.inject({ method: 'PATCH', url: base + 'roles/pc_admin/permissions', headers, payload: { permissions: ['dashboard.view'], reason: '微信撤回角色配置权限' } })
     const changed = await changePermissions()
     expect(changed.statusCode).toBe(200)

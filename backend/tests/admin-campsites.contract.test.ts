@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyWalletCampsiteBookingPayment } from '../src/services/wallet-service.js'
 import { creditWalletFunding, FUNDING_TYPES } from '../src/services/wallet-funding-service.js'
@@ -151,6 +152,7 @@ async function seedPaidCampsiteBooking() {
 
 beforeAll(async () => {
   app = await createApp()
+  await assertIsolatedContractApp(app)
   await app.ready()
   adminToken = await login('13900000000')
 })
@@ -206,8 +208,24 @@ describe('admin campsites contract', () => {
       const responsibleStoreId = body.data[0].id
       const form = { id, name: '隔离营地', type: '湖畔', address: '湖边路', latitude: 31, longitude: 121, coverImage: 'https://example.com/camp.jpg', minPrice: 200, description: '营地说明' }
       expect((await app.inject({ method: 'POST', url: base, headers, payload: form })).statusCode).toBe(400)
-      expect((await app.inject({ method: 'POST', url: base, headers, payload: { ...form, responsibleStoreId } })).statusCode).toBe(200)
-      const site = await app.inject({ method: 'POST', url: base + '/' + id + '/site-types', headers, payload: { name: '标准营位', description: '临湖', area: 25, capacity: 2, price: 220, totalStock: 4 } })
+      const readState = async () => ({
+        camp: await prisma.campsite.findUnique({ where: { id }, include: { siteTypes: true } }),
+        businessAudits: await prisma.adminAuditLog.count({ where: { actorId: staff.id, action: { not: 'system.permission.denied' } } })
+      })
+      const checkDenied = async (request: () => PromiseLike<{ statusCode: number }>) => {
+        await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+        const before = await readState()
+        expect((await request()).statusCode).toBe(403)
+        expect(await readState()).toEqual(before)
+        await prisma.account.update({ where: { id: staff.id }, data: { roles: [role] } })
+      }
+      const addCamp = () => app.inject({ method: 'POST', url: base, headers, payload: { ...form, responsibleStoreId } })
+      await checkDenied(addCamp)
+      expect((await addCamp()).statusCode).toBe(200)
+      expect((await readState()).camp).toMatchObject({ id, responsibleStoreId, siteTypes: [] })
+      const addSite = () => app.inject({ method: 'POST', url: base + '/' + id + '/site-types', headers, payload: { name: '标准营位', description: '临湖', area: 25, capacity: 2, price: 220, totalStock: 4 } })
+      await checkDenied(addSite)
+      const site = await addSite()
       expect(site.statusCode, site.body).toBe(200)
       const pc = await app.inject({ url: '/api/admin/v1/campsites/' + id, headers: { authorization: 'Bearer ' + adminToken } })
       expect(pc.json().data).toMatchObject({ responsibleStoreId, siteTypes: [{ id: site.json().data.id, totalStock: 4, price: 220 }] })

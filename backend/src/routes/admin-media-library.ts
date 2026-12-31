@@ -263,8 +263,8 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
   app.post('/v1/media-library/cleanup', { preHandler: [app.authenticate] }, async (request, reply) => {
     const isPlatform = await authorize(request)
     const body = z.object({ dryRun: z.boolean().default(true), limit: z.number().int().min(1).max(500).default(100) }).strict().parse(request.body ?? {})
-    const canManagePrivate = isPlatform
-    if (!canManagePrivate) return reply.status(403).send({ code: 403, message: '只有平台管理员可以检查或执行媒体清理', data: null })
+    if (!isPlatform) return reply.status(403).send({ code: 403, message: '只有平台管理员可以检查或执行媒体清理', data: null })
+    if (mobile && !body.dryRun) throw createHttpError(403, '请在电脑管理端执行过期草稿清理')
     const result = await runMediaUploadSessionCleanup(app, body)
     if (!body.dryRun) {
       await app.prisma.adminAuditLog.create({
@@ -316,6 +316,7 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
 
   app.delete('/v1/media-library/assets/:id', { preHandler: [app.authenticate] }, async request => {
     const platform = await authorize(request)
+    if (mobile) throw createHttpError(403, '请在电脑管理端删除素材')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const asset = await app.prisma.fileAsset.findUnique({ where: { id } })
     if (!asset) throw createHttpError(404, '媒体资产不存在')

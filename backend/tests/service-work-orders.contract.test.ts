@@ -3,6 +3,7 @@ vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-co
 import { beforeAll, afterAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { randomUUID } from 'node:crypto'
 
 let app: Awaited<ReturnType<typeof createApp>>, admin = '', executor = '', workOrderId = '', commissionPlanId = '', executorDirectoryId = '', packageId = ''
@@ -13,6 +14,8 @@ async function sessionFor(accountId: string, currentStoreId: string | null = 'st
 }
 beforeAll(async () => {
   app = await createApp()
+  await app.ready()
+  await assertIsolatedContractApp(app)
   const roles = [{ id: 2, code: 'pc_admin', name: '平台管理', type: 'admin' }]
   const dispatcher = await prisma.account.create({ data: { phone: `dispatch-${randomUUID()}`, passwordHash: 'unused', nickname: '微信调度', roles, userType: 'staff', staffScope: 'headquarters' } })
   dispatcherId = dispatcher.id
@@ -116,16 +119,37 @@ describe('整备维修服务工单', () => {
         expect((await app.inject({ method: 'GET', url: base + path, headers })).statusCode).toBe(403)
       }
       const payload = { serviceType: 'cleaning', packageId, publishedAmountCents: 6000, executorAmountCents: 6000 }
+      const vehicles = await app.inject({ method: 'GET', url: `${base}/vehicle-options?storeId=store_hz_001`, headers })
+      expect(vehicles.statusCode, vehicles.body).toBe(200)
+      expect(vehicles.json().data.items).toContainEqual(expect.objectContaining({ id: 'vehicle_001', storeId: 'store_hz_001' }))
+      await prisma.adminRolePermission.update({ where: { roleCode }, data: { permissions: [] } })
+      const deniedStores = await app.inject({ method: 'GET', url: `${base}/store-options`, headers })
+      expect(deniedStores.statusCode, deniedStores.body).toBe(403)
+      const beforeCreate = await prisma.serviceWorkOrder.count()
+      const deniedCreate = await app.inject({ method: 'POST', url: base, headers, payload })
+      expect(deniedCreate.statusCode, deniedCreate.body).toBe(403)
+      expect(await prisma.serviceWorkOrder.count()).toBe(beforeCreate)
+      await prisma.adminRolePermission.update({ where: { roleCode }, data: { permissions: ['fulfillment.dispatch'] } })
       const response = await app.inject({ method: 'POST', url: base, headers, payload })
       expect(response.statusCode, response.body).toBe(200)
       id = response.json().data.id
       expect(response.json().data.storeId).toBe('store_hz_001')
+      const orders = await app.inject({ method: 'GET', url: `${base}?storeId=store_hz_001&sourceNo=${response.json().data.workOrderNo}`, headers })
+      expect(orders.statusCode, orders.body).toBe(200)
+      expect(orders.json().data).toMatchObject({ total: 1, items: [{ id, storeId: 'store_hz_001', status: 'published' }] })
       const timeline = await app.inject({ method: 'GET', url: `/api/admin/v1/service-work-orders/${id}/timeline`, headers: { authorization: `Bearer ${admin}` } })
       expect(timeline.json().data.workOrder.id).toBe(id)
       await prisma.adminRolePermission.update({ where: { roleCode }, data: { permissions: [] } })
+      const beforeCancel = await prisma.serviceWorkOrder.findUniqueOrThrow({ where: { id } })
       const denied = await app.inject({ method: 'POST', url: `${base}/${id}/cancel`, headers, payload: { note: '撤权后禁止取消' } })
       expect(denied.statusCode, denied.body).toBe(403)
       expect((await prisma.serviceWorkOrder.findUniqueOrThrow({ where: { id } })).status).toBe('published')
+      expect(await prisma.serviceWorkOrder.findUniqueOrThrow({ where: { id } })).toEqual(beforeCancel)
+      await prisma.adminRolePermission.update({ where: { roleCode }, data: { permissions: ['fulfillment.dispatch'] } })
+      const cancelled = await app.inject({ method: 'POST', url: `${base}/${id}/cancel`, headers, payload: { note: '撤权后禁止取消' } })
+      expect(cancelled.statusCode, cancelled.body).toBe(200)
+      expect(cancelled.json().data).toMatchObject({ id, status: 'cancelled' })
+      expect((await prisma.serviceWorkOrder.findUniqueOrThrow({ where: { id } })).status).toBe('cancelled')
     } finally {
       if (id) await prisma.serviceWorkOrder.delete({ where: { id } })
       await prisma.account.delete({ where: { id: staff.id } })
@@ -368,15 +392,36 @@ describe('整备维修服务工单', () => {
     expect(completed.json().data.status).toBe('pending_acceptance')
     expect(await activeLocks()).toBe(1)
     const dispatchHeaders = { authorization: `Bearer ${dispatchToken}` }
+    const base = '/api/ops/v1/service-work-orders'
+    const options = await app.inject({ method: 'GET', url: `${base}/executor-options?serviceCode=cleaning&storeId=store_hz_001`, headers: dispatchHeaders })
+    expect(options.statusCode, options.body).toBe(200)
+    expect(options.json().data.items).toContainEqual({ id: executorDirectory.id, name: executorDirectory.name, subjectType: 'account' })
+    const state = async () => ({
+      order: await prisma.serviceWorkOrder.findUniqueOrThrow({ where: { id: workOrderId } }),
+      locks: await activeLocks(),
+      settlements: await prisma.supplierSettlement.count({ where: { sourceId: workOrderId } }),
+      allocations: await prisma.commissionAllocation.count({ where: { orderId: workOrderId } }),
+      audits: await prisma.adminAuditLog.count({ where: { targetId: workOrderId } }),
+    })
+    const expectDenied = async (action: 'return' | 'approve' | 'rework-accept', actor: typeof headers, note?: string) => {
+      const before = await state()
+      const result = await app.inject({ method: 'POST', url: `${base}/${workOrderId}/${action}`, headers: actor, ...(note ? { payload: { note } } : {}) })
+      expect(result.statusCode, result.body).toBe(403)
+      expect(await state()).toEqual(before)
+    }
+    await expectDenied('return', headers, '请补充车内清洁照片并重新处理')
     const returned = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/return`, headers: dispatchHeaders, payload: { note: '请补充车内清洁照片并重新处理' } })
     expect(returned.statusCode).toBe(200)
     expect(returned.json().data.status).toBe('returned_for_rework')
+    await expectDenied('rework-accept', dispatchHeaders)
     const reaccepted = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/rework-accept`, headers })
     expect(reaccepted.statusCode).toBe(200)
     const recompleted = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/complete`, headers, payload: { assetIds: [evidenceAssetId] } })
     expect(recompleted.statusCode).toBe(200)
     expect(recompleted.json().data.status).toBe('pending_acceptance')
     expect(await activeLocks()).toBe(1)
+    const deniedContent = await app.inject({ method: 'GET', url: `${base}/${workOrderId}/evidence/${evidenceAssetId}/content`, headers })
+    expect(deniedContent.statusCode).toBe(403)
     const evidenceRead = await app.inject({ method: 'GET', url: `/api/ops/v1/service-work-orders/${workOrderId}/evidence/${evidenceAssetId}/content`, headers: dispatchHeaders })
     expect(evidenceRead.statusCode, evidenceRead.body).toBe(200)
     expect(evidenceRead.headers['cache-control']).toBe('private, no-store')
@@ -385,6 +430,7 @@ describe('整备维修服务工单', () => {
     expect(deniedEvidence.statusCode).toBe(403)
     const alienEvidence = await app.inject({ method: 'GET', url: `/api/admin/v1/service-work-orders/${workOrderId}/evidence/not-this-order/content`, headers: adminHeaders })
     expect(alienEvidence.statusCode).toBe(404)
+    await expectDenied('approve', headers, '已核验整备照片和结果')
     const approved = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/approve`, headers: dispatchHeaders, payload: { note: '已核验整备照片和结果' } })
     expect(approved.statusCode).toBe(200)
     expect(approved.json().data.status).toBe('completed')

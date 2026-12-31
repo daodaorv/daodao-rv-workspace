@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -13,6 +14,8 @@ async function sessionFor(accountId: string, currentStoreId: string | null = 'st
 describe('PC 与移动费用中心权限一致性', () => {
   beforeAll(async () => {
     app = await createApp()
+    await app.ready()
+    await assertIsolatedContractApp(app)
     const pc = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
     const mobile = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
     expect(pc.statusCode).toBe(200)
@@ -89,6 +92,22 @@ describe('PC 与移动费用中心权限一致性', () => {
       expect((await app.inject({ method: 'PATCH', url, headers, payload: { ...ownBody, name: '变更后名称', version: 1 } })).json().data.version).toBe(2)
       expect((await app.inject({ method: 'POST', url: `${url}/disable`, headers, payload: { version: 2, reason: '门店停用' } })).json().data.status).toBe('inactive')
       expect((await app.inject({ method: 'POST', url: `${url}/enable`, headers, payload: { version: 2 } })).statusCode).toBe(409)
+      const detail = await app.inject({ method: 'GET', url, headers })
+      expect(detail.statusCode, detail.body).toBe(200)
+      expect(detail.json().data).toMatchObject({ id, name: '变更后名称', version: 3, status: 'inactive', scope: { storeIds: ['store_sh_001'] } })
+      const feeState = async () => ({
+        fee: await prisma.valueFee.findUniqueOrThrow({ where: { id } }),
+        audits: await prisma.adminAuditLog.count({ where: { targetId: id, module: 'value-fees' } }),
+      })
+      const beforeEnable = await feeState()
+      await prisma.account.update({ where: { id: account.id }, data: { roles: [] } })
+      try {
+        const deniedEnable = await app.inject({ method: 'POST', url: url + '/enable', headers, payload: { version: 3 } })
+        expect(deniedEnable.statusCode, deniedEnable.body).toBe(403)
+        expect(await feeState()).toEqual(beforeEnable)
+      } finally {
+        await prisma.account.update({ where: { id: account.id }, data: { roles: JSON.parse(JSON.stringify(account.roles)) } })
+      }
       expect((await app.inject({ method: 'POST', url: `${url}/enable`, headers, payload: { version: 3 } })).json().data.status).toBe('active')
       expect((await app.inject({ method: 'DELETE', url, headers, payload: { version: 4 } })).statusCode).toBe(403)
       expect((await app.inject({ method: 'DELETE', url, headers: { authorization: `Bearer ${pcToken}` }, payload: { version: 3 } })).statusCode).toBe(409)

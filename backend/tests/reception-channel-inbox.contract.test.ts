@@ -20,6 +20,7 @@ beforeAll(async () => {
   const target = new URL(process.env.DATABASE_URL!).pathname.slice(1)
   expect(target).toMatch(/^daodao_test_run_/)
   expect(identity.json().data.databaseName).toBe(target)
+  console.info('契约测试写前身份已核对', target)
   admin = await login('13900000000')
   customer = await login('13800000000')
 })
@@ -31,12 +32,28 @@ it('微信渠道配置复用版本校验和脱敏响应，撤权后旧凭证无�
   const url = '/api/ops/v1/reception-channels'
   try {
     const auth = headers(await login(employee.phone))
-    const created = await app.inject({ method: 'POST', url, headers: auth, payload: { channel: 'wechat', appId: randomUUID(), environment: 'test', displayName: '微信渠道测试', mode: 'inbox' } })
+    const payload = { channel: 'wechat', appId: randomUUID(), environment: 'test', displayName: '微信渠道测试', mode: 'inbox' }
+    const create = () => app.inject({ method: 'POST', url, headers: auth, payload })
+    const state = async () => ({
+      channels: await app.prisma.receptionChannelAccount.count({ where: { appId: payload.appId } }),
+      audits: await app.prisma.adminAuditLog.count({ where: { actorId: employee.id, action: { not: 'system.permission.denied' } } })
+    })
+    await app.prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+    const before = await state()
+    expect(before.channels).toBe(0)
+    expect((await create()).statusCode).toBe(403)
+    expect(await state()).toEqual(before)
+    await app.prisma.account.update({ where: { id: employee.id }, data: { roles: [role] } })
+    const created = await create()
     expect(created.statusCode, created.body).toBe(200)
     const row = created.json().data
     const verify = () => app.inject({ method: 'POST', url: `${url}/${row.id}/verify`, headers: auth, payload: { version: row.version } })
     expect((await verify()).statusCode).toBe(200)
     expect((await verify()).statusCode).toBe(409)
+    const list = await app.inject({ url, headers: auth })
+    expect(list.statusCode).toBe(200)
+    expect(list.json().data.items).toContainEqual(expect.objectContaining({ id: row.id, displayName: payload.displayName, mode: 'inbox', verifiedAt: expect.any(String) }))
+    expect(list.body).not.toContain('encryptedAppSecret')
     const pc = await app.inject({ url: adminBase, headers: headers(admin) })
     expect(pc.json().data.items.find((item: { id: string }) => item.id === row.id).verifiedAt).toBeTruthy()
     expect(pc.body).not.toContain('encryptedAppSecret')

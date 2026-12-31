@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { scheduleRentalReturnSms, scheduledReturnSmsPrefix } from '../src/services/rental-return-sms-service.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -337,14 +338,7 @@ async function createAftersaleFixture() {
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
-  const databaseName = new URL(process.env.TEST_DATABASE_URL ?? 'mysql://localhost/').pathname.slice(1)
-  expect(databaseName).toMatch(/^daodao_test_run_/)
-  const identity = await app.inject({
-    method: 'GET', url: '/ready/identity',
-    headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN ?? '' }
-  })
-  expect(identity.statusCode).toBe(200)
-  expect(identity.json().data.databaseName).toBe(databaseName)
+  await assertIsolatedContractApp(app)
 
   // Renewal and open-ended repair locks must not overlap bookings from other suites.
   const template = await prisma.vehicle.findUniqueOrThrow({
@@ -385,6 +379,7 @@ afterEach(async () => {
 })
 
 afterAll(async () => {
+  if (!customerId) return app?.close()
   await cleanupAftersaleFixture()
   await prisma.vehicle.deleteMany({ where: { id: AFTERSALE_VEHICLE_ID } })
   await app.close()
@@ -3390,6 +3385,7 @@ it('微信售后费用从登记、税验到应付确认，付款必须使用正�
       expect(outside.statusCode).toBe(404)
       await prisma.session.update({ where: { id: session.id }, data: { currentStoreId: 'store_hz_001' } })
       const own = await app.inject({ method: 'GET', url: `${base}/expenses?orderNo=${ORDER_NO}`, headers })
+      expect(own.statusCode, own.body).toBe(200)
       expect(own.json().data.expenses).toHaveLength(1)
       expect(await canPreview()).toBe(true)
       const storeReview = await app.inject({ method: 'PATCH', url: expenseUrl + '/review', headers, payload: { action: 'approve' } })
@@ -3400,21 +3396,82 @@ it('微信售后费用从登记、税验到应付确认，付款必须使用正�
     }
     const review = await app.inject({ method: 'PATCH', url: expenseUrl + '/review', headers, payload: { action: 'approve' } })
     expect(review.statusCode, review.body).toBe(200)
-    const tax = await app.inject({ method: 'PATCH', url: expenseUrl + '/tax-validation', headers, payload: { status: 'valid' } })
+    const financeSnapshot = async () => ({
+      postings: await prisma.financialPostingLedger.count({ where: { orderNo: ORDER_NO } }),
+      wallet: await prisma.walletTransaction.count({ where: { accountId: customerId } }),
+      refunds: await prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })
+    })
+    const expenseSnapshot = async () => ({
+      expense: await prisma.orderIncidentExpenseReview.findUniqueOrThrow({ where: { id: expenseId }, include: { vendorSettlement: true } }),
+      finance: await financeSnapshot(),
+      audits: await prisma.adminAuditLog.count({ where: { module: 'orders', actorId: staff.id } })
+    })
+    const checkAccess = async (action: string, method: 'GET' | 'PATCH' | 'POST', url: string, payload?: object) => {
+      const send = () => app.inject({ method, url, headers, payload })
+      const before = await expenseSnapshot()
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      try {
+        const denied = await send()
+        expect(denied.statusCode, denied.body).toBe(403)
+        expect(await prisma.adminAuditLog.count({ where: {
+          actorId: staff.id, action: 'system.permission.denied', targetType: 'admin_action', targetId: action
+        } })).toBe(1)
+        expect(await expenseSnapshot()).toEqual(before)
+      } finally {
+        await prisma.account.update({ where: { id: staff.id }, data: { roles } })
+      }
+      return send()
+    }
+    const listed = await checkAccess('orders.aftersale.view', 'GET', base + '/expenses?orderNo=' + ORDER_NO)
+    expect(listed.statusCode, listed.body).toBe(200)
+    expect(listed.json().data.expenses).toEqual([expect.objectContaining({ id: expenseId, status: 'approved', amount: 100 })])
+    const tax = await checkAccess('orders.aftersale.tax_invoices.validate', 'PATCH', expenseUrl + '/tax-validation', { status: 'valid' })
     expect(tax.statusCode, tax.body).toBe(200)
-    const settlement = await app.inject({ method: 'POST', url: expenseUrl + '/vendor-settlement', headers, payload: { payableAmount: 100 } })
+    expect(tax.json().data).toMatchObject({ id: expenseId, taxValidationStatus: 'valid', taxValidatedById: staff.id })
+    const settlement = await checkAccess('orders.aftersale.vendor_settlements.create', 'POST', expenseUrl + '/vendor-settlement', { payableAmount: 100 })
     expect(settlement.statusCode, settlement.body).toBe(200)
     const settlementUrl = `${base}/vendor-settlements/${settlement.json().data.id}`
-    const confirm = await app.inject({ method: 'PATCH', url: settlementUrl + '/status', headers, payload: { status: 'confirmed' } })
+    const settlementId = settlement.json().data.id
+    expect(settlement.json().data).toMatchObject({ expenseId, status: 'pending', payableAmount: 100 })
+    const confirm = await checkAccess('orders.aftersale.vendor_settlements.manage', 'PATCH', settlementUrl + '/status', { status: 'confirmed' })
+    expect(confirm.json().data).toMatchObject({ id: settlementId, status: 'confirmed', operatedById: staff.id })
     expect(confirm.statusCode, confirm.body).toBe(200)
     const paid = await app.inject({ method: 'PATCH', url: settlementUrl + '/status', headers, payload: { status: 'paid' } })
     expect(paid.statusCode).toBe(400)
+    const asset = await prisma.fileAsset.create({ data: {
+      kind: 'aftersale-vendor-settlement-' + settlementId, uploadedBy: staff.id, storageProvider: 'oss',
+      filename: 'proof.pdf', mimeType: 'application/pdf', size: 8, url: '', path: '',
+      objectKey: [pathPrefix, 'private', 'aftersale', settlementId, 'transfer-proof', 'proof.pdf'].filter(Boolean).join('/')
+    } })
+    const recordProof = () => app.inject({ method: 'PATCH', url: settlementUrl + '/payment-proof', headers, payload: {
+      paidAmount: 100, paymentMethod: 'bank_transfer', paymentReferenceNo: 'PAY-01', paymentProofAssetIds: [asset.id]
+    } })
+    const beforeProof = await expenseSnapshot()
     await prisma.account.update({ where: { id: staff.id }, data: { status: 'disabled' } })
-    const denied = await app.inject({ method: 'PATCH', url: settlementUrl + '/payment-proof', headers, payload: { paidAmount: 100, paymentMethod: 'bank_transfer', paymentReferenceNo: 'PAY-01' } })
+    const denied = await recordProof()
     expect(await canPreview()).toBe(false)
     expect(denied.statusCode).toBe(401)
     expect((await prisma.orderIncidentVendorSettlementLedger.findUniqueOrThrow({ where: { id: settlement.json().data.id } })).status).toBe('confirmed')
+    expect(await expenseSnapshot()).toEqual(beforeProof)
+    expect(await prisma.fileAssetReference.count({ where: { assetId: asset.id } })).toBe(0)
+    await prisma.account.update({ where: { id: staff.id }, data: { status: 'active' } })
+    const recorded = await recordProof()
+    expect(recorded.statusCode, recorded.body).toBe(200)
+    expect(recorded.json().data).toMatchObject({
+      id: settlementId, status: 'paid', paidAmount: 100, paidById: staff.id, paymentMethod: 'bank_transfer',
+      paymentReferenceNo: 'PAY-01', paymentProofAssetIds: [asset.id], paidAt: expect.any(String)
+    })
+    expect(await prisma.orderIncidentVendorSettlementLedger.findUniqueOrThrow({ where: { id: settlementId } })).toMatchObject({
+      status: 'paid', paidAmount: 10000, paidById: staff.id, paymentProofAttachments: [asset.id], paymentReferenceNo: 'PAY-01'
+    })
+    expect(await prisma.fileAssetReference.findMany({ where: { assetId: asset.id } })).toEqual([expect.objectContaining({
+      ownerType: 'order_incident_vendor_settlement', ownerId: settlementId, field: 'paymentProofAssetIds', purpose: 'transfer-proof', visibility: 'private'
+    })])
+    expect(await prisma.adminAuditLog.count({ where: {
+      actorId: staff.id, targetId: settlementId, action: 'orders.incident.vendor_settlement.payment_proof.update'
+    } })).toBe(1)
+    expect(await financeSnapshot()).toEqual(beforeProof.finance)
   } finally {
-    await prisma.account.update({ where: { id: staff.id }, data: { phone: 'used-' + staff.id } })
+    await prisma.account.update({ where: { id: staff.id }, data: { phone: 'used-' + staff.id, status: 'disabled' } })
   }
 })

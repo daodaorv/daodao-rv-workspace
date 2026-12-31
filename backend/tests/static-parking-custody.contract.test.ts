@@ -1,3 +1,5 @@
+import { hasPlatformStaffPermission } from '../src/routes/admin-helpers.js'
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { vi } from 'vitest'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
@@ -24,8 +26,27 @@ async function staffToken(id: string, phone: string, currentStoreId: string | nu
   const session = await prisma.session.create({ data: { accountId: id, currentStoreId, refreshTokenHash: randomUUID(), expiresAt: new Date(Date.now() + 600000) } })
   return app.jwt.sign({ sub: id, phone, sessionId: session.id, userType: 'staff', roles: [] })
 }
+async function expectParkingDenied(request: () => PromiseLike<{ statusCode: number }>) {
+  const account = await prisma.account.findUniqueOrThrow({ where: { id: workerId } })
+  const state = async () => ({
+    application: await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: applicationId } }),
+    records: await prisma.staticParkingRecord.findMany({ where: { vehicle: { applicationId } }, include: { updates: true }, orderBy: { id: 'asc' } }),
+    assets: await prisma.fileAsset.count({ where: { uploadedBy: workerId } }),
+    objects: memoryOss.keys(),
+    audits: await prisma.adminAuditLog.count({ where: { actorId: workerId, action: { not: 'system.permission.denied' } } })
+  })
+  try {
+    await prisma.account.update({ where: { id: workerId }, data: { roles: [] } })
+    const before = await state()
+    expect((await request()).statusCode).toBe(403)
+    expect(await state()).toEqual(before)
+  } finally {
+    await prisma.account.update({ where: { id: workerId }, data: { roles: account.roles ?? [] } })
+  }
+}
 beforeAll(async () => {
   app = await createApp()
+  await assertIsolatedContractApp(app)
   const manager = await prisma.account.findFirstOrThrow({ where: { phone: '13900000000', userType: 'staff', staffScope: 'headquarters' } })
   admin = await staffToken(manager.id, manager.phone, null)
   const template = await prisma.store.findFirstOrThrow()
@@ -184,7 +205,9 @@ it('allows actual in-scope operators without assignment and enforces paid status
   expect(await prisma.staticParkingVehicle.count({ where: { applicationId } })).toBe(0)
   await prisma.vehicle.update({ where: { id: libraryVehicleId }, data: { businessForms: [] } })
   await prisma.account.update({ where: { id: workerId }, data: { staffScope: 'headquarters' } })
-  const vehicles = await app.inject({ url: `${ops}/workbench/vehicles?applicationId=${applicationId}`, headers: headers(worker) })
+  const candidates = () => app.inject({ url: `${ops}/workbench/vehicles?applicationId=${applicationId}`, headers: headers(worker) })
+  await expectParkingDenied(candidates)
+  const vehicles = await candidates()
   expect(vehicles.statusCode, vehicles.body).toBe(200)
   expect(vehicles.json().data).toContainEqual(expect.objectContaining({ id: libraryVehicleId }))
   const officeIntake = await submitIntake()
@@ -226,6 +249,28 @@ it('rejects another business refund at both parking review entries and allows a 
     expect((await review(ops, worker, wrong.refundNo)).statusCode).toBe(409)
     expect((await prisma.businessOnlineRefund.findUniqueOrThrow({ where: { id: wrong.id } })).status).toBe('PENDING_REVIEW')
     expect((await review(ops, worker, parking.refundNo, '')).statusCode).toBe(400)
+    const refundState = async () => ({
+      refund: await prisma.businessOnlineRefund.findUniqueOrThrow({ where: { id: parking.id } }),
+      payment: await prisma.businessOnlinePayment.findUniqueOrThrow({ where: { id: payment.id } }),
+      submissions: vi.mocked(submitOnlineRefund).mock.calls.length
+    })
+    for (const permission of ['hosting.operations.manage', 'finance.refunds.review']) {
+      const role = { id: 9881, code: 'parking_review_contract', name: '单项审批测试', type: 'admin' }
+      await prisma.adminRolePermission.create({ data: { roleCode: role.code, roleName: role.name, roleType: role.type, permissions: [permission] } })
+      try {
+        await prisma.account.update({ where: { id: workerId }, data: { roles: [role] } })
+        expect(await hasPlatformStaffPermission(prisma, workerId, permission)).toBe(true)
+        const missing = permission === 'hosting.operations.manage' ? 'finance.refunds.review' : 'hosting.operations.manage'
+        expect(await hasPlatformStaffPermission(prisma, workerId, missing)).toBe(false)
+        const before = await refundState()
+        expect(before.refund.status).toBe('PENDING_REVIEW')
+        expect((await review(ops, worker, parking.refundNo)).statusCode).toBe(403)
+        expect(await refundState()).toEqual(before)
+      } finally {
+        await prisma.adminRolePermission.delete({ where: { roleCode: role.code } })
+      }
+    }
+    await prisma.account.update({ where: { id: workerId }, data: { roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }] } })
     const reviewed = await review(ops, worker, parking.refundNo)
     expect(reviewed.statusCode, reviewed.body).toBe(200)
     expect(reviewed.json().data.status).toBe('REJECTED')
@@ -236,14 +281,26 @@ it('rejects another business refund at both parking review entries and allows a 
   }
 })
 it('shares maintenance evidence only with the owner and appends incident resolution history', async () => {
-  const video = await upload('video/mp4', Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(12)]))
+  const uploadVideo = () => upload('video/mp4', Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(12)]))
+  await expectParkingDenied(uploadVideo)
+  const video = await uploadVideo()
   expect(video.statusCode).toBe(200)
+  expect(video.json().data.id).toBeTruthy()
   const maintenance = { kind: 'maintenance', category: 'battery', description: '电瓶检查及充电', occurredAt: new Date().toISOString(), mediaIds: [video.json().data.id] }
-  expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/records`, headers: headers(worker), payload: maintenance })).statusCode).toBe(200)
+  const addRecord = () => app.inject({ method: 'POST', url: `${ops}/${applicationId}/records`, headers: headers(worker), payload: maintenance })
+  await expectParkingDenied(addRecord)
+  const saved = await addRecord()
+  expect(saved.statusCode).toBe(200)
+  expect(await prisma.staticParkingRecord.findUniqueOrThrow({ where: { id: saved.json().data.id } })).toMatchObject({ vehicleId, authorId: workerId, kind: 'maintenance', description: maintenance.description })
   const incident = await app.inject({ method: 'POST', url: `${pc}/${applicationId}/records`, headers: headers(admin), payload: { ...maintenance, kind: 'incident', category: 'weather', description: '强降雨检查', mediaIds: [] } })
   expect(incident.statusCode).toBe(200)
   const recordId = incident.json().data.id
-  for (const status of ['processing', 'resolved']) expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/records/${recordId}/updates`, headers: headers(worker), payload: { status, description: status === 'processing' ? '进行防水检查' : '确认无渗漏，处理完成', mediaIds: [] } })).statusCode).toBe(200)
+  for (const status of ['processing', 'resolved']) {
+    const update = () => app.inject({ method: 'POST', url: `${ops}/${applicationId}/records/${recordId}/updates`, headers: headers(worker), payload: { status, description: status === 'processing' ? '进行防水检查' : '确认无渗漏，处理完成', mediaIds: [] } })
+    await expectParkingDenied(update)
+    expect((await update()).statusCode).toBe(200)
+    expect((await prisma.staticParkingRecord.findUniqueOrThrow({ where: { id: recordId } })).status).toBe(status)
+  }
   expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/records/${recordId}/updates`, headers: headers(worker), payload: { status: 'processing', description: '再次处理' } })).statusCode).toBe(409)
   expect((await app.inject({ url: `${api}/vehicles/${vehicleId}/records`, headers: headers(worker) })).statusCode).toBe(404)
   const timeline = await app.inject({ url: `${api}/vehicles/${vehicleId}/records`, headers: headers(owner) })

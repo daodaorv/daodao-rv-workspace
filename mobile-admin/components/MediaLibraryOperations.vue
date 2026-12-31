@@ -31,15 +31,11 @@
         更多任务
       </button>
       <view class="media-panel__actions">
-        <button class="media-button" size="mini" :disabled="busy" @tap="cleanup(true)">检查过期草稿</button>
-        <button class="media-button media-button--warning" size="mini" :disabled="busy" @tap="cleanup(false)">
-          执行清理
-        </button>
+        <button class="media-button" size="mini" :disabled="busy" @tap="cleanup">检查过期草稿</button>
         <button class="media-button" size="mini" :disabled="busy" @tap="audit">清理审计</button>
       </view>
       <view v-if="result" class="media-panel__item">
-        {{ result.dryRun ? '检查结果' : '清理结果' }} · 检查 {{ result.inspected }} 个会话，清理
-        {{ result.cleanedAssets }} 个资产、{{ result.cleanedSessions }} 个会话，待重试 {{ result.retryable }} 项
+        检查结果 · 检查 {{ result.inspected }} 个会话，待重试 {{ result.retryable }} 项
         <view v-for="row in result.failed" :key="row.sessionId + row.assetId">
           {{ row.sessionId }} · {{ row.assetId }} · {{ row.error }}
         </view>
@@ -82,7 +78,11 @@ let appliedStatus = ''
 async function fetchJobs(n) { if (n === 1) appliedStatus = states[status.value].value; const response = await request(base + '/promotions', { data: { ...(appliedStatus ? { status: appliedStatus } : {}), page: n, pageSize: 20 } }); items.value = [...(n === 1 ? [] : items.value), ...response.items]; page.value = n; pages.value = response.pagination.pages; if (!items.value.length) notice.value = '暂无处理任务' }
 function jobs(n) { return run(() => fetchJobs(n)) }
 function retry(job) { return run(async () => { const reason = reasons.value[job.id] || ''; if (reason.length < 2) throw Error('请填写至少两个字的重试原因'); if (await confirm('确认重新处理该任务？')) { await request(base + '/promotions/' + encodeURIComponent(job.id) + '/retry', { method: 'POST', data: { reason } }); await fetchJobs(1) } }) }
-function cleanup(dryRun) { return run(async () => { if (!dryRun && !await confirm('将删除过期且未被引用的草稿媒体对象，确认执行？')) return; result.value = await request(base + '/cleanup', { method: 'POST', data: { dryRun, limit: 100 } }); if (!dryRun) audits.value = await request(base + '/cleanup/audit') }) }
+function cleanup() {
+  return run(async () => {
+    result.value = await request(base + '/cleanup', { method: 'POST', data: { dryRun: true, limit: 100 } })
+  })
+}
 function audit() { return run(async () => { audits.value = await request(base + '/cleanup/audit'); if (!audits.value.length) notice.value = '暂无清理记录' }) }
 </script>
 

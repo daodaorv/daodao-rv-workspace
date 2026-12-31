@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { hashPassword } from '../src/lib/auth.js'
@@ -69,6 +70,7 @@ async function cleanupNotificationFixture() {
 
 beforeAll(async () => {
   app = await createApp()
+  await assertIsolatedContractApp(app)
   await app.ready()
 
   const customer = await prisma.account.findUnique({ where: { phone: '13800000000' } })
@@ -102,7 +104,18 @@ describe('admin notifications contract', () => {
     try {
       const token = await login(employee.phone)
       const headers = { authorization: `Bearer ${token}` }
-      const response = await app.inject({ method: 'POST', url: base + '/templates', headers, payload: { id: TEST_TEMPLATE_ID, name: '微信模板', code: 'mobile_notice_fixture', type: 'general', title: '提醒', content: '请核对通知', reason: '隔离验收' } })
+      const createTemplate = () => app.inject({ method: 'POST', url: base + '/templates', headers, payload: { id: TEST_TEMPLATE_ID, channel: 'in_app', name: '微信模板', code: 'mobile_notice_fixture', type: 'general', title: '提醒', content: '请核对通知', reason: '隔离验收' } })
+      const templateState = async () => ({
+        template: await prisma.notificationTemplate.findUnique({ where: { id: TEST_TEMPLATE_ID } }),
+        audits: await prisma.adminAuditLog.count({ where: { actorId: employee.id, module: 'notifications' } })
+      })
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
+      const before = await templateState()
+      expect(before.template).toBeNull()
+      expect((await createTemplate()).statusCode).toBe(403)
+      expect(await templateState()).toEqual(before)
+      await prisma.account.update({ where: { id: employee.id }, data: { roles: [role] } })
+      const response = await createTemplate()
       expect(response.statusCode, response.body).toBe(200)
       const previewTemplate = () => app.inject({ method: 'POST', url: `${base}/templates/${TEST_TEMPLATE_ID}/preview`, headers, payload: { variables: {} } })
       const preview = await previewTemplate()
@@ -110,6 +123,16 @@ describe('admin notifications contract', () => {
       expect(preview.json().data.rendered.content).toBe('请核对通知')
       const pc = await app.inject({ url: '/api/admin/v1/notifications/templates', headers: { authorization: `Bearer ${adminToken}` } })
       expect(pc.json().data.templates).toEqual(expect.arrayContaining([expect.objectContaining({ id: TEST_TEMPLATE_ID, name: '微信模板' })]))
+      const sent = await app.inject({ method: 'POST', url: base + '/messages/send', headers,
+        payload: { templateId: TEST_TEMPLATE_ID, recipientAccountId: customerAccountId, channel: 'in_app', reason: '隔离站内通知' } })
+      expect(sent.statusCode).toBe(200)
+      const expected = { templateId: TEST_TEMPLATE_ID, recipientAccountId: customerAccountId, channel: 'in_app', title: '提醒', content: '请核对通知', status: 'sent' }
+      expect(sent.json().data).toMatchObject(expected)
+      const id = sent.json().data.id
+      expect(await prisma.notificationMessage.findUniqueOrThrow({ where: { id } })).toMatchObject({ ...expected, sentAt: expect.any(Date) })
+      const messages = await app.inject({ url: base + '/messages?status=sent&keyword=请核对通知', headers })
+      expect(messages.statusCode).toBe(200)
+      expect(messages.json().data.messages).toContainEqual(expect.objectContaining({ ...expected, id }))
       await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
       expect((await previewTemplate()).statusCode).toBe(403)
       expect((await app.inject({ url: base + '/messages', headers })).statusCode).toBe(403)
