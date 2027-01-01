@@ -1,3 +1,4 @@
+import { exportDates } from './helpers/contract-dates.js'
 import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -762,7 +763,14 @@ beforeAll(async () => {
   adminToken = await login('13900000000')
 })
 
+let fixtureStart: number
+
+function reconciliationQuery(...times: number[]) {
+  return new URLSearchParams(exportDates(fixtureStart, Date.now(), ...times)).toString()
+}
+
 beforeEach(async () => {
+  fixtureStart = Date.now()
   await createFinanceFixture()
 })
 
@@ -1152,7 +1160,7 @@ describe('admin finance contract', () => {
 
     const exportResponse = await app.inject({
       method: 'GET',
-      url: '/api/admin/v1/finance/reconciliation/export?from=2026-01-01&to=2026-12-31',
+      url: `/api/admin/v1/finance/reconciliation/export?${reconciliationQuery()}`,
       headers: {
         authorization: `Bearer ${adminToken}`
       }
@@ -1248,7 +1256,7 @@ describe('admin finance contract', () => {
 
     const exportResponse = await app.inject({
       method: 'GET',
-      url: `/api/admin/v1/finance/reconciliation/export?from=2026-01-01&to=2026-12-31&orderNo=${ORDER_NO}`,
+      url: `/api/admin/v1/finance/reconciliation/export?${reconciliationQuery()}&orderNo=${ORDER_NO}`,
       headers: {
         authorization: `Bearer ${adminToken}`
       }
@@ -2390,7 +2398,18 @@ describe('admin finance contract', () => {
     }
   })
 
+  it.each([
+    ['2026-12-31T23:59:59.999Z', '2026-12-31', '2027-01-01'],
+    ['2040-12-31T15:59:59.999Z', '2040-12-31', '2040-12-31']
+  ])('bounds the reconciliation window around %s', (start, from, to) => {
+    const paidAt = Date.parse(start)
+    expect(exportDates(paidAt, paidAt + 1)).toEqual({ from, to })
+  })
+
   it('exports reconciliation rows for payments, refunds, and wallet transactions', async () => {
+    const payment = await prisma.payment.update({
+      where: { paymentNo: 'PMADMIN001' }, data: { paidAt: new Date(fixtureStart) }
+    })
     const createRefundResponse = await app.inject({
       method: 'POST',
       url: '/api/admin/v1/finance/refunds',
@@ -2423,9 +2442,19 @@ describe('admin finance contract', () => {
 
     expect(approveResponse.statusCode).toBe(200)
 
+    const { from, to } = exportDates(fixtureStart, Date.now())
+    expect(Date.parse(to) - Date.parse(from)).toBeLessThanOrEqual(86_400_000)
+    const outsidePaymentNo = 'PMADMIN_OUTSIDE'
+    await prisma.payment.create({
+      data: {
+        paymentNo: outsidePaymentNo, orderId: payment.orderId, orderNo: ORDER_NO,
+        paymentMethod: payment.paymentMethod, amount: payment.amount, status: payment.status,
+        paidAt: new Date(Date.parse(from) - 1)
+      }
+    })
     const response = await app.inject({
       method: 'GET',
-      url: '/api/admin/v1/finance/reconciliation/export?from=2026-01-01&to=2026-12-31',
+      url: `/api/admin/v1/finance/reconciliation/export?from=${from}&to=${to}`,
       headers: {
         authorization: `Bearer ${adminToken}`
       }
@@ -2462,6 +2491,8 @@ describe('admin finance contract', () => {
         csvText: expect.stringContaining('PMADMIN001')
       }
     })
+    expect(response.json().data.rows).not.toContainEqual(expect.objectContaining({ paymentNo: outsidePaymentNo }))
+    expect(response.json().data.csvText).not.toContain(outsidePaymentNo)
   })
 
   it('exports reconciliation rows even when legacy financial postings contain null posting type', async () => {
@@ -2477,9 +2508,12 @@ describe('admin finance contract', () => {
         "\n          INSERT INTO `FinancialPostingLedger` (\n            `id`, `postingNo`, `postingType`, `direction`, `status`, `amount`,\n            `accountId`, `orderId`, `orderNo`, `relatedType`, `relatedId`,\n            `channel`, `channelTransactionNo`, `idempotencyKey`,\n            `debitAccountCode`, `debitAccountName`, `creditAccountCode`, `creditAccountName`,\n            `description`, `postedAt`, `createdAt`, `updatedAt`\n          ) VALUES (\n            ?, ?, NULL, 'legacy_outbound', 'posted', 1200,\n            ?, ?, ?, 'legacy_fixture', ?,\n            NULL, NULL, ?,\n            NULL, NULL, NULL, NULL,\n            'legacy posting row', NOW(3), NOW(3), NOW(3)\n          )\n        ", legacyPostingId, legacyPostingNo, customerId, orderId, ORDER_NO, legacyPostingId, `legacy-idempotency-${legacyPostingId}`
       )
 
+      const posting = await prisma.financialPostingLedger.findUniqueOrThrow({
+        where: { id: legacyPostingId }, select: { postedAt: true }
+      })
       const response = await app.inject({
         method: 'GET',
-        url: '/api/admin/v1/finance/reconciliation/export?from=2026-01-01&to=2026-12-31',
+        url: `/api/admin/v1/finance/reconciliation/export?${reconciliationQuery(posting.postedAt.getTime())}`,
         headers: {
           authorization: `Bearer ${adminToken}`
         }

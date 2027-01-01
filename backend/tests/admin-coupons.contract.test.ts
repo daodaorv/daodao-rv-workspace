@@ -1,3 +1,4 @@
+import { couponValidity } from './helpers/contract-dates.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { hashPassword } from '../src/lib/auth.js'
@@ -86,8 +87,7 @@ async function createCouponFixture() {
       stock: 50,
       limitPerUser: 1,
       claimedCount: 1,
-      validFrom: new Date('2026-05-01T00:00:00.000Z'),
-      validTo: new Date('2026-12-31T23:59:59.000Z'),
+      ...couponValidity(),
       badge: '热销',
       isNew: true,
       isVip: false,
@@ -104,7 +104,7 @@ async function createCouponFixture() {
       accountId: customerId,
       couponId: COUPON_ID,
       status: 'available',
-      claimedAt: new Date('2026-05-02T09:00:00.000Z')
+      claimedAt: new Date()
     }
   })
 }

@@ -1,7 +1,11 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { couponValidity } from './helpers/contract-dates.js'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
+import { resolveCouponStatus } from '../src/services/coupon-service.js'
+
+const validity = couponValidity()
 let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
 let isolatedCustomerToken = ''
@@ -60,8 +64,7 @@ async function resetCouponFixtures() {
         stock: 200,
         limitPerUser: 1,
         claimedCount: 1,
-        validFrom: new Date('2026-05-01T00:00:00.000Z'),
-        validTo: new Date('2026-12-31T23:59:59.000Z'),
+        ...validity,
         badge: '热门',
         isNew: true,
         isVip: false,
@@ -85,8 +88,7 @@ async function resetCouponFixtures() {
         stock: 120,
         limitPerUser: 1,
         claimedCount: 1,
-        validFrom: new Date('2026-05-01T00:00:00.000Z'),
-        validTo: new Date('2026-11-30T23:59:59.000Z'),
+        ...validity,
         badge: '日租',
         isNew: false,
         isVip: false,
@@ -110,8 +112,7 @@ async function resetCouponFixtures() {
         stock: 80,
         limitPerUser: 1,
         claimedCount: 0,
-        validFrom: new Date('2026-05-01T00:00:00.000Z'),
-        validTo: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        ...validity,
         badge: '',
         isNew: false,
         isVip: true,
@@ -135,8 +136,7 @@ async function resetCouponFixtures() {
         stock: 50,
         limitPerUser: 1,
         claimedCount: 0,
-        validFrom: new Date('2026-05-01T00:00:00.000Z'),
-        validTo: new Date('2026-09-30T23:59:59.000Z'),
+        ...validity,
         badge: '新客',
         isNew: true,
         isVip: false,
@@ -155,14 +155,14 @@ async function resetCouponFixtures() {
         accountId: customerId,
         couponId: 'coupon_vehicle_discount_50',
         status: 'available',
-        claimedAt: new Date('2026-05-02T09:00:00.000Z')
+        claimedAt: new Date()
       },
       {
         accountId: isolatedCustomerId,
         couponId: 'coupon_vehicle_daily_80',
         status: 'used',
-        claimedAt: new Date('2026-05-01T08:00:00.000Z'),
-        usedAt: new Date('2026-05-02T10:00:00.000Z'),
+        claimedAt: new Date(Date.now() - 60_000),
+        usedAt: new Date(),
         orderId: 'seed-order-id',
         orderNo: 'ORDSEEDCOUPONUSED'
       }
@@ -199,6 +199,19 @@ afterAll(async () => {
 })
 
 describe('coupon contract', () => {
+  it.each(['2026-12-31T16:00:00.000Z', '2027-01-01T00:00:00.000Z'])('expires only after the year boundary at %s', (iso) => {
+    const validTo = new Date(iso)
+    const clock = vi.spyOn(Date, 'now')
+    try {
+      for (const offset of [-1, 0, 1]) {
+        clock.mockReturnValue(validTo.getTime() + offset)
+        expect(resolveCouponStatus({ validTo })).toBe(offset > 0 ? 'expired' : 'available')
+      }
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('returns coupon mall list and categories compatible with miniprogram normalization', async () => {
     const listResponse = await app.inject({
       method: 'GET',
@@ -219,8 +232,8 @@ describe('coupon contract', () => {
             condition: '满500元可用',
             scope: '适用于房车租赁订单',
             validity: expect.any(String),
-            validFrom: '2026-05-01',
-            validTo: '2026-12-31',
+            validFrom: validity.validFrom.toISOString().slice(0, 10),
+            validTo: validity.validTo.toISOString().slice(0, 10),
             claimed: false,
             soldOut: false,
             applicableProducts: ['vehicle']

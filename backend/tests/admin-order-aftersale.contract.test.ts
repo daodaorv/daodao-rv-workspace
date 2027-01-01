@@ -1,3 +1,4 @@
+import { exportDates } from './helpers/contract-dates.js'
 import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { issueTestCustomerToken } from './helpers/customer-session.js'
 import { scheduleRentalReturnSms, scheduledReturnSmsPrefix } from '../src/services/rental-return-sms-service.js'
@@ -3208,6 +3209,7 @@ describe('admin order aftersale contract', () => {
   })
 
   it('exports incident expense and vendor settlement reconciliation rows', async () => {
+    const startedAt = Date.now()
     const createExpenseResponse = await app.inject({
       method: 'POST',
       url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/expenses`,
@@ -3257,9 +3259,10 @@ describe('admin order aftersale contract', () => {
     expect(createSettlementResponse.statusCode).toBe(200)
     const settlementId = createSettlementResponse.json().data.id as string
 
+    const { from, to } = exportDates(startedAt, Date.now())
     const exportResponse = await app.inject({
       method: 'GET',
-      url: `/api/admin/v1/orders/incidents/reconciliation/export?from=2026-01-01&to=2026-12-31&expenseType=repair_invoice&vendorName=${encodeURIComponent('Repair vendor Export')}&orderNo=${ORDER_NO}`,
+      url: `/api/admin/v1/orders/incidents/reconciliation/export?from=${from}&to=${to}&expenseType=repair_invoice&vendorName=${encodeURIComponent('Repair vendor Export')}&orderNo=${ORDER_NO}`,
       headers: {
         authorization: `Bearer ${adminToken}`
       }
@@ -3336,8 +3339,8 @@ describe('admin order aftersale contract', () => {
     })
     expect(auditLog?.metadata).toMatchObject({
       query: {
-        from: '2026-01-01',
-        to: '2026-12-31',
+        from,
+        to,
         expenseType: 'repair_invoice',
         vendorName: 'Repair vendor Export',
         orderNo: ORDER_NO

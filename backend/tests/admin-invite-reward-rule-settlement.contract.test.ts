@@ -1,3 +1,4 @@
+import { couponValidity } from './helpers/contract-dates.js'
 import { randomUUID } from 'node:crypto'
 import { hashPassword } from '../src/lib/auth.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -434,8 +435,7 @@ describe('admin invite reward rule settlement contract', () => {
         stock: 10,
         claimedCount: 0,
         limitPerUser: 1,
-        validFrom: new Date('2026-05-01T00:00:00.000Z'),
-        validTo: new Date('2026-12-31T23:59:59.000Z'),
+        ...couponValidity(),
         badge: 'invite',
         isNew: false,
         isVip: false,

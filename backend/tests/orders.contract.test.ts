@@ -1,3 +1,4 @@
+import { couponValidity } from './helpers/contract-dates.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -123,6 +124,20 @@ async function withTestTimeout<T>(promise: Promise<T>, message: string, timeoutM
     if (timeoutId) {
       clearTimeout(timeoutId)
     }
+  }
+}
+
+const discountCoupon = { id: 'coupon_vehicle_discount_50' }
+const couponDates = { validFrom: true, validTo: true, updatedAt: true }
+
+async function withActiveDiscountCoupon(run: () => Promise<void>) {
+  const original = await prisma.coupon.findUniqueOrThrow({ where: discountCoupon, select: couponDates })
+  try {
+    await prisma.coupon.update({ where: discountCoupon, data: couponValidity() })
+    await run()
+  } finally {
+    const restored = await prisma.coupon.update({ where: discountCoupon, data: original, select: couponDates })
+    expect(restored).toEqual(original)
   }
 }
 
@@ -260,6 +275,7 @@ async function cleanupOrdersForAccount(accountId: string) {
     },
     update: {
       status: 'available',
+      claimedAt: new Date(),
       usedAt: null,
       orderId: null,
       orderNo: null
@@ -268,7 +284,7 @@ async function cleanupOrdersForAccount(accountId: string) {
       accountId,
       couponId: 'coupon_vehicle_discount_50',
       status: 'available',
-      claimedAt: new Date('2026-05-02T09:00:00.000Z')
+      claimedAt: new Date()
     }
   })
 
@@ -784,7 +800,14 @@ describe('orders contract', () => {
     expect(snapshot.filter(item => item.feeType === 'service_fee')).toHaveLength(1)
   })
 
-  it('applies a claimed coupon during price calculation', async () => {
+  it('restores shared coupon dates when the order scenario fails', async () => {
+    const original = await prisma.coupon.findUniqueOrThrow({ where: discountCoupon, select: couponDates })
+    const failure = new Error('模拟下单失败')
+    await expect(withActiveDiscountCoupon(async () => { throw failure })).rejects.toBe(failure)
+    expect(await prisma.coupon.findUniqueOrThrow({ where: discountCoupon, select: couponDates })).toEqual(original)
+  })
+
+  it('applies a claimed coupon during price calculation', () => withActiveDiscountCoupon(async () => {
     const response = await app.inject({
       method: 'POST',
       url: '/api/v1/orders/calculate-price',
@@ -810,9 +833,9 @@ describe('orders contract', () => {
         actualAmount: expect.any(Number)
       }
     })
-  })
+  }))
 
-  it('concurrent orders reserve a claimed coupon once and roll back the rejected order', async () => {
+  it('concurrent orders reserve a claimed coupon once and roll back the rejected order', () => withActiveDiscountCoupon(async () => {
     const submit = (ocrToken: string, index: number) => app.inject({
       method: 'POST',
       url: '/api/v1/orders',
@@ -874,7 +897,7 @@ describe('orders contract', () => {
       status: 'used',
       orderNo
     })
-  })
+  }))
 
   it('creates an unpaid unconfirmed order without a vehicle lock and returns list/detail/status dictionaries', async () => {
     const createdOrder = await createPendingOrder()
