@@ -770,6 +770,9 @@ onShow(() => {
 	}
 
 	.purchase-btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
 		padding: $uni-spacing-lg $uni-spacing-xl;
 		background: var(--dd-action-primary);
 		color: var(--dd-surface);
