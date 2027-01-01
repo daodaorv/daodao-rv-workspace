@@ -1,3 +1,4 @@
+import { couponValidity } from './helpers/contract-dates.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -58,9 +59,11 @@ async function resetCouponFixtures() {
     }
   })
 
+  const validity = couponValidity()
   await prisma.coupon.upsert({
     where: { id: 'coupon_campsite_discount_80' },
     update: {
+      ...validity,
       status: 'active',
       claimedCount: 1
     },
@@ -78,8 +81,7 @@ async function resetCouponFixtures() {
       stock: 200,
       limitPerUser: 1,
       claimedCount: 1,
-      validFrom: new Date('2026-05-01T00:00:00.000Z'),
-      validTo: new Date('2026-12-31T23:59:59.000Z'),
+      ...validity,
       badge: '营地',
       isNew: false,
       isVip: false,
@@ -96,7 +98,7 @@ async function resetCouponFixtures() {
       accountId: customerId,
       couponId: 'coupon_campsite_discount_80',
       status: 'available',
-      claimedAt: new Date('2026-05-02T09:00:00.000Z')
+      claimedAt: new Date()
     }
   })
 }
