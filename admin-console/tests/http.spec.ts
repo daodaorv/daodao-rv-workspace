@@ -1,3 +1,4 @@
+import { setAccessToken, accessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -12,14 +13,7 @@ function createResponse<T>(payload: T, options?: { ok?: boolean; status?: number
   } as Response
 }
 
-function storeToken(token: unknown) {
-  localStorage.setItem(
-    'daodao-admin-auth',
-    JSON.stringify({
-      token
-    })
-  )
-}
+const storeToken = setAccessToken
 
 describe('http request', () => {
   beforeEach(() => {
@@ -138,17 +132,17 @@ describe('http request', () => {
 
   it('does not treat a failed login request as an expired authenticated session', async () => {
     const { request } = await import('@/api/http')
-    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'expired', refreshToken: 'refresh-1', profile: null }))
+    setAccessToken('expired')
     fetchMock.mockResolvedValueOnce(createResponse({ code: 401, message: 'phone or password invalid', data: null }, { ok: false, status: 401 }))
 
     await expect(request('/v1/auth/login', { method: 'POST', body: JSON.stringify({ phone: '13900000000', password: 'wrong' }) })).rejects.toThrow('phone or password invalid')
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(localStorage.getItem('daodao-admin-auth')).not.toBeNull()
+    expect(accessToken.value).toBe('expired')
   })
 
   it('refreshes an expired access token and retries the original request', async () => {
     const { request } = await import('@/api/http')
-    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'expired', refreshToken: 'refresh-1', profile: null }))
+    setAccessToken('expired')
     fetchMock
       .mockResolvedValueOnce(createResponse({ code: 401, message: 'Authorization token expired', data: null }, { ok: false, status: 401 }))
       .mockResolvedValueOnce(createResponse({ code: 0, message: 'success', data: { token: 'fresh', refreshToken: 'refresh-2' } }))
@@ -157,12 +151,14 @@ describe('http request', () => {
     await expect(request('/v1/stores/cities')).resolves.toEqual({ ok: true })
     expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get('authorization')).toBe('Bearer fresh')
-    expect(JSON.parse(localStorage.getItem('daodao-admin-auth') || '{}').refreshToken).toBe('refresh-2')
+    expect(accessToken.value).toBe('fresh')
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ credentials: 'include', headers: { 'x-pc-session': '1' } })
+    expect(localStorage.getItem('daodao-admin-auth')).toBeNull()
   })
 
   it('clears an expired session and returns a Chinese re-login error when refresh is unavailable', async () => {
     const { request } = await import('@/api/http')
-    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'expired', profile: null }))
+    setAccessToken('expired')
     fetchMock.mockResolvedValueOnce(createResponse({ code: 401, message: 'No Authorization was found in request.headers', data: null }, { ok: false, status: 401 }))
 
     await expect(request('/admin/v1/system/settings')).rejects.toThrow('登录状态已失效，请重新登录')

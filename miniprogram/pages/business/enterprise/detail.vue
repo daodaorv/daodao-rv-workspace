@@ -14,13 +14,13 @@
       <view v-if="!quoteExpired" class="amount">{{ yuan(order.actualAmount) }}</view>
       <text class="muted">创建于 {{ formatDate(order.createdAt) }}</text>
       <view class="muted">支付状态：{{ enterpriseRentalStatusLabel('payment', order.paymentStatus) }}</view>
-      <button v-if="canPay" class="primary-btn" :loading="paying" :disabled="paying || loading || !!loadError" @tap="payByWallet">余额支付</button>
+      <button v-if="canPay" class="primary-btn" :loading="paying" :disabled="guaranteeBusy || paying || loading || !!loadError" @tap="payByWallet">余额支付</button>
       <view v-else-if="order.paymentStatus === 'proof_pending'" class="muted">对公凭证待审核，余额支付已暂停</view>
       <view v-else-if="order.canPay === undefined && order.paymentStatus !== 'paid'" class="muted">暂无法核实余额支付资格</view>
     </view>
     <view v-if="paymentReceipt" class="panel" role="status">{{ paymentReceipt }}</view>
     <view v-if="order?.settlementMethod === 'offline_bank_transfer'" class="panel">
-      <EnterpriseTransferProofFlow :key="order.id" :order-id="order.id" :actual-amount="order.actualAmount" :can-submit="order.canSubmitProof === true && !loading && !loadError && !quoteExpired && !paying" :proofs="order.transferProofs || []" :upload-proof="uploadEnterpriseTransferProof" :submit-proof="submitEnterpriseTransferProof" @refresh="refreshProofOrder" />
+      <EnterpriseTransferProofFlow :key="order.id" :order-id="order.id" :actual-amount="order.actualAmount" :can-submit="order.canSubmitProof === true && !loading && !loadError && !quoteExpired && !paying && !guaranteeBusy" :proofs="order.transferProofs || []" :upload-proof="uploadEnterpriseTransferProof" :submit-proof="submitEnterpriseTransferProof" @refresh="refreshProofOrder" />
     </view>
     <view v-if="order && !quoteExpired" class="panel">
       <view class="section-title">订单金额</view>
@@ -39,10 +39,14 @@
     </view>
     <view v-if="order" class="panel">
       <view class="section-title">保证金记录</view>
-      <view v-for="item in order.guaranteeLedgers" :key="item.id" class="row">
-        <text>{{ enterpriseGuaranteeTypeLabel(item.guaranteeType) }}</text><text>{{ enterpriseRentalStatusLabel('guarantee', item.status) }} {{ yuan(item.amount) }}</text>
+      <view class="muted">仅主单归属账号本人可支付或授权本单代付。本人自付无需复核。实际充值本金一次实扣，余额按原批次退回。实际还车后 30 日进行违章终查。</view>
+      <view v-for="item in order.guaranteeLedgers" :key="item.id">
+        <view class="row">
+          <text>{{ enterpriseGuaranteeTypeLabel(item.guaranteeType) }}</text><text>{{ enterpriseRentalStatusLabel('guarantee', item.status) }} {{ yuan(item.amount) }}</text>
+        </view>
+        <enterprise-guarantee :pool="item" :account-id="order.accountId" :busy="guaranteeBusy || loading || paying || !!loadError" @pending="guaranteeBusy = $event" @refresh="load(true)" />
       </view>
-      <view v-if="!order.guaranteeLedgers.length" class="muted">暂无保证金记录</view>
+      <view v-if="!order.guaranteeLedgers?.length" class="muted">暂无保证金记录</view>
     </view>
     <view v-if="order?.invoices?.length" class="panel">
       <view class="section-title">发票</view>
@@ -67,6 +71,7 @@ type OrderDetailView = Omit<EnterpriseMasterOrderRecord, 'subOrders'> & {
   transferProofs?: { id: string; reviewStatus: string; remark?: string | null; reviewRemark?: string | null }[]
 }
 const order = ref<OrderDetailView | null>(null)
+const guaranteeBusy = ref(false)
 const paying = ref(false)
 const loading = ref(false)
 const loadError = ref('')
@@ -77,7 +82,11 @@ const refreshing = computed(() => loading.value)
 let pageVersion = 0
 let detailRevision = 0
 const canPay = computed(() => !quoteExpired.value && order.value?.canPay === true && !['proof_pending', 'paid'].includes(order.value.paymentStatus))
-const yuan = (cents: number) => Number.isFinite(cents) ? `¥${(cents / 100).toFixed(2)}` : '待核查'
+function yuan(cents: number) {
+  if (!Number.isSafeInteger(cents) || cents < 0) return '待核查'
+  const digits = String(cents).padStart(3, '0')
+  return '¥' + digits.slice(0, -2) + '.' + digits.slice(-2)
+}
 const formatDate = (value: string) => new Date(value).toLocaleString()
 
 async function load(force = false) {
@@ -125,7 +134,7 @@ function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && /[\u3400-\u9fff]/.test(error.message) ? error.message : fallback
 }
 async function payByWallet() {
-  if (!order.value || !canPay.value || paying.value || loading.value || loadError.value) return
+  if (guaranteeBusy.value || !order.value || !canPay.value || paying.value || loading.value || loadError.value) return
   const { id, actualAmount: confirmedAmount } = order.value
   if (!id || id !== orderId.value || !Number.isSafeInteger(confirmedAmount) || confirmedAmount <= 0) {
     uni.showToast({ title: '订单金额异常，请刷新后重新确认金额', icon: 'none' })
@@ -188,6 +197,7 @@ onUnload(() => { pageVersion++ })
 
 <style scoped>
 .page {
+  font-variant-numeric: tabular-nums;
   box-sizing: border-box;
   min-height: 100vh;
   padding: 24rpx;
@@ -242,7 +252,12 @@ onUnload(() => { pageVersion++ })
   margin-top: 24rpx;
   border-radius: var(--dd-radius);
   background: var(--dd-action-primary);
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
+}
+.primary-btn:not([disabled]):hover,
+.primary-btn:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 .primary-btn::after { border: 0; }
 .retry-btn { margin-top: 16rpx; background: var(--dd-surface); color: var(--dd-nav); }

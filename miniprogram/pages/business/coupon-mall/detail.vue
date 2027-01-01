@@ -735,7 +735,7 @@ onLoad(async (options) => {
 	height: 88rpx;
 	line-height: 88rpx;
 	background: var(--dd-action-primary);
-	color: var(--dd-surface);
+	color: var(--dd-action-primary-text);
 	font-size: $uni-font-size-lg;
 	font-weight: 500;
 	border-radius: $uni-radius-btn;
@@ -757,5 +757,10 @@ onLoad(async (options) => {
 	&::after {
 		border: none;
 	}
+}
+.action-btn:not([disabled]):hover,
+.action-btn:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

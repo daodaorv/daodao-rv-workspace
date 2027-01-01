@@ -1,10 +1,10 @@
+import { mockSessionRestore } from './session-restore'
 import { expect, test, type Page } from '@playwright/test'
 
 const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3201/api'
 const ADMIN_PHONE = '13900000000'
 const CUSTOMER_PHONE = '13800000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
-const AUTH_STORAGE_KEY = 'daodao-admin-auth'
 
 interface LoginPayload {
   token: string
@@ -127,19 +127,7 @@ test('hosting purchase review page keeps approved application visible after relo
   await cleanupPendingApplications(adminSession.token)
   const application = await createPurchaseApplication(customerSession.token, modelId)
 
-  await page.addInitScript(
-    ({ session, storageKey }) => {
-      localStorage.setItem(storageKey, JSON.stringify(session))
-    },
-    {
-      storageKey: AUTH_STORAGE_KEY,
-      session: {
-        token: adminSession.token,
-        refreshToken: adminSession.refreshToken,
-        profile: adminSession.user
-      }
-    }
-  )
+  await mockSessionRestore(page, adminSession.token)
 
   try {
     await page.goto('/hosting/purchase-applications')
@@ -200,19 +188,7 @@ test('hosting purchase review page rejects a pending application and keeps the r
   await cleanupPendingApplications(adminSession.token)
   const application = await createPurchaseApplication(customerSession.token, modelId)
 
-  await page.addInitScript(
-    ({ session, storageKey }) => {
-      localStorage.setItem(storageKey, JSON.stringify(session))
-    },
-    {
-      storageKey: AUTH_STORAGE_KEY,
-      session: {
-        token: adminSession.token,
-        refreshToken: adminSession.refreshToken,
-        profile: adminSession.user
-      }
-    }
-  )
+  await mockSessionRestore(page, adminSession.token)
 
   try {
     await page.goto('/hosting/purchase-applications')

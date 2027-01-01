@@ -27,11 +27,12 @@ async function api(path: string, options: any = {}) {
 }
 try {
   await page.goto('http://localhost:5174/login')
-  await page.getByPlaceholder('13900000000').fill('13900000000')
+  await page.getByPlaceholder('请输入手机号').fill('13900000000')
   await page.getByPlaceholder('请输入密码').fill('Passw0rd!')
+  const login = page.waitForResponse((response: any) => response.url().endsWith('/v1/auth/login') && response.request().method() === 'POST')
   await page.getByRole('button', { name: '进入工作台' }).click()
   await expect(page.locator('.sidebar')).toBeVisible()
-  headers = { authorization: `Bearer ${await page.evaluate(() => JSON.parse(localStorage.getItem('daodao-admin-auth')!).token)}`, 'content-type': 'application/json' }
+  headers = { authorization: `Bearer ${(await (await login).json()).data.token}`, 'content-type': 'application/json' }
   // Only the external map response is simulated; all store writes and reads use the running backend.
   await page.route('**/v1/location/geocode?**', (route: any) => route.fulfill({ json: { code: 0, data: { status: 0, result: { location: { lat: 30.25, lng: 120.16 } } } } }))
   await page.goto('http://localhost:5174/stores')

@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -20,12 +21,7 @@ describe('hosting api', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
-    localStorage.setItem(
-      'daodao-admin-auth',
-      JSON.stringify({
-        token: 'token-hosting'
-      })
-    )
+    setAccessToken('token-hosting')
   })
 
   it('总部财务的车主待付、授权收款和钱包收款均使用管理端完整路径', async () => {

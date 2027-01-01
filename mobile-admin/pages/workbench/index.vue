@@ -81,7 +81,7 @@
           <button v-if="identity?.isPlatformStaff && identity.permissions.includes('finance.view')" class="action" @tap="openFinanceCenter">财务中心</button>
           <button v-if="identity?.isPlatformStaff && ['finance.view','payment.review','wallet.withdrawals.view'].some(code => identity.permissions.includes(code))" class="action" @tap="openFinanceOperations">充值运营与资金审核</button>
           <button v-if="identity?.hasStore && identity.permissions.includes('payment.review')" class="action" @tap="openFinanceOperations">本店转账凭证审核</button>
-          <button v-if="identity?.isPlatformStaff && identity.permissions.includes('finance.reconciliation.export')" class="action" @tap="openReconciliation">对账与结算</button>
+          <button v-if="canOpenReconciliation" class="action" @tap="openReconciliation">对账与结算</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('community.operations.manage')" class="action" @tap="openCommunityOperations">社区运营</button>
           <button v-if="canModerate" class="action" @tap="openModeration">内容审核</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('system.settings.manage')" class="action" @tap="openSystemSettings">系统配置</button>
@@ -93,7 +93,7 @@
           <button v-if="identity?.permissions.includes('mall.appointments.manage')" class="action" @tap="openMallAppointments">商城预约管理</button>
           <button v-if="identity?.permissions.includes('mall.listings.view')" class="action" @tap="openMallListings">商城车源管理</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('mall.consignments.view')" class="action" @tap="openConsignments">商城寄售与结算</button>
-          <button v-if="identity?.isPlatform && identity.permissions.includes('finance.view')" class="action" @tap="openMallSales">商城销售交易</button>
+          <button v-if="salesPermissions(identity).read" class="action" @tap="openMallSales">商城销售交易</button>
           <button v-if="acceptanceEnabled && identity?.permissions.includes('vehicles.manage')" class="action" @tap="openIntakes">车辆入场验收</button><button class="action" @tap="openHostingVerification">自有车托管核验</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.purchase.review')" class="action" @tap="openHostingPurchase">托管购车审核</button>
           <button v-if="identity?.isPlatform && identity.permissions.includes('hosting.owner_car.review')" class="action" @tap="openOwnerCarReview">自有车托管审核</button>
@@ -130,12 +130,16 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
+import { salesPermissions } from '../../utils/sales-access.mjs'
 import { useStaffIdentity, canAccessParkingCustody } from '../../utils/staff-identity.js'
 
 const acceptanceEnabled = import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 function openIntakes(){uni.navigateTo({url:'/pages/vehicles/acceptance'})}
 const summary = ref(null)
 const { identity, identityError, loadIdentity } = useStaffIdentity({ loadOnShow: false })
+const canOpenReconciliation = computed(() => Boolean(identity.value?.isPlatformStaff && [
+  'finance.view', 'finance.reconciliation.channel_diff.manage', 'finance.reconciliation.export', 'finance.reconciliation.adjust'
+].some(code => identity.value.permissions.includes(code))))
 const canModerate = computed(() => identity.value?.isPlatform && identity.value.permissions.some(code =>
   ['community.posts.review', 'community.reports.handle', 'content.ratings.review'].includes(code)))
 const notifications = ref([])
@@ -285,7 +289,9 @@ function openHostingCosts() { uni.navigateTo({ url: '/pages/finance/hosting-cost
 function openDecoration() { uni.navigateTo({ url: '/pages/content/decoration' }) }
 function openFinanceCenter() { uni.navigateTo({ url: '/pages/finance/center' }) }
 function openFinanceOperations() { uni.navigateTo({ url: '/pages/finance/operations' }) }
-function openReconciliation() { uni.navigateTo({ url: '/pages/finance/reconciliation' }) }
+function openReconciliation() {
+  if (canOpenReconciliation.value) uni.navigateTo({ url: '/pages/finance/reconciliation' })
+}
 function openHelp() { uni.navigateTo({ url: '/pages/content/help' }) }
 function openCommunityOperations() { uni.navigateTo({ url: '/pages/content/community-operations' }) }
 function openModeration() { uni.navigateTo({ url: '/pages/content/moderation' }) }
@@ -320,7 +326,7 @@ function openSalesLeads() { uni.navigateTo({ url: '/pages/mall/leads' }) }
 function openMallAppointments() { uni.navigateTo({ url: '/pages/mall/appointments' }) }
 function openMallListings() { uni.navigateTo({ url: '/pages/mall/listings' }) }
 function openConsignments() { uni.navigateTo({ url: '/pages/mall/consignments' }) }
-function openMallSales() { uni.navigateTo({ url: '/pages/mall/sales' }) }
+function openMallSales() { if (salesPermissions(identity.value).read) uni.navigateTo({ url: '/pages/mall/sales' }) }
 function openMallTasks() {
   uni.navigateTo({ url: '/pages/mall/onsite' })
 }

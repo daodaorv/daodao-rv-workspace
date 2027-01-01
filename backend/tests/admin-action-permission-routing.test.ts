@@ -3,6 +3,14 @@ import { resolveAdminActionCode } from '../src/routes/admin-action-permissions.j
 import { findSystemRoleDefinition, permissionCatalog } from '../src/services/system-role-service.js'
 
 describe('admin write-action permission routing', () => {
+  it('只将媒体库连接测试改为系统设置管理权限', () => {
+    const base = '/api/admin/v1/media-library'
+    expect(resolveAdminActionCode('POST', `${base}/oss/test-connection?probe=1`)).toBe('system.settings.manage')
+    for (const [method, path] of [['GET', 'oss/objects'], ['POST', 'assets/id/sync'], ['GET', 'assets'], ['POST', 'oss/test-connection-extra']]) {
+      expect(resolveAdminActionCode(method, `${base}/${path}`)).toBe('content.page_decoration.manage')
+    }
+  })
+
   it('keeps cooperation finance reads, changes and approvals separately authorized', () => {
     const bill = '/api/admin/v1/finance/cooperation/bills/bill'
     for (const [method, suffix, action] of [
@@ -83,5 +91,16 @@ describe('admin write-action permission routing', () => {
     expect(permissionCatalog.some((item) => item.actionCode === 'finance.supplier_settlements.manage')).toBe(false)
     expect(findSystemRoleDefinition('finance_admin')?.defaultPermissions)
       .not.toContain('finance.supplier_settlements.manage')
+  })
+})
+
+describe('销售交易动作权限', () => {
+  it('分离销售履约与财务操作', () => {
+    const base = '/api/admin/v1/sales-orders'
+    for (const [suffix, action] of [['', 'manage'], ['/id/status', 'manage'], ['/id/reserve', 'manage'], ['/id/vehicle', 'manage'], ['/id/transfer-evidence', 'manage'], ['/id/transfer-evidence/upload', 'manage'], ['/id/delivery', 'manage'], ['/id/payment', 'payment'], ['/id/refund', 'refund'], ['/id/complete', 'complete']]) {
+      expect(resolveAdminActionCode('POST', base + suffix)).toBe('sales_orders.' + action)
+    }
+    expect(resolveAdminActionCode('GET', base)).toBe('sales_orders.view')
+    expect(resolveAdminActionCode('GET', base + '/id')).toBe('sales_orders.view')
   })
 })

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { resolveAdminActionCode } from '../src/routes/admin-action-permissions.js'
-import { findSystemRoleDefinition, permissionCatalog } from '../src/services/system-role-service.js'
+import { findSystemRoleDefinition, permissionCatalog, resolveRolePermissions, roleDefinitions } from '../src/services/system-role-service.js'
 
 const LIMITED_PHONE = '13955550999'
 const LIMITED_ROLE_CODE = 'contract_limited_admin'
@@ -204,6 +204,38 @@ afterAll(async () => {
 })
 
 describe('admin rbac backend action enforcement contract', () => {
+  it('渠道差异管理仅两种总部角色默认拥有，持久化授权优先', async () => {
+    const action = 'finance.reconciliation.channel_diff.manage'
+    const root = '/api/admin/v1/finance/reconciliation/'
+    expect(permissionCatalog).toContainEqual(expect.objectContaining({ actionCode: action, moduleCode: 'finance', dataScopeType: 'platform' }))
+    expect(roleDefinitions.filter(role => role.defaultPermissions.includes(action)).map(role => role.code).sort()).toEqual(['finance_admin', 'pc_admin'])
+    for (const role of roleDefinitions) {
+      const stored = { adminRolePermission: { findMany: async () => [{ roleCode: role.code, permissions: ['finance.reconciliation.export'] }] } }
+      expect(await resolveRolePermissions(stored, [role])).toEqual(['finance.reconciliation.export'])
+    }
+    expect(resolveAdminActionCode('POST', root + 'channel-diffs')).toBe(action)
+    expect(resolveAdminActionCode('PATCH', root + 'channel-differences/id/review')).toBe(action)
+  })
+
+  it('仅平台管理员默认拥有充值活动专权，已保存权限覆盖默认值', async () => {
+    const action = 'finance.wallet_campaigns.manage'
+    const path = '/api/admin/v1/finance/wallet-recharge-campaigns'
+    expect(permissionCatalog).toContainEqual(expect.objectContaining({
+      actionCode: action, moduleCode: 'finance', dataScopeType: 'platform', riskLevel: 'high'
+    }))
+    expect(roleDefinitions.filter(role => role.defaultPermissions.includes(action)).map(role => role.code)).toEqual(['pc_admin'])
+    expect(resolveAdminActionCode('POST', path)).toBe(action)
+    expect(resolveAdminActionCode('PATCH', `${path}/abc/status`)).toBe(action)
+    expect(resolveAdminActionCode('GET', path)).toBe('finance.view')
+    expect(resolveAdminActionCode('POST', `${path}/abc/status`)).toBe('finance.view')
+    expect(resolveAdminActionCode('PATCH', `${path}/abc/status/extra`)).toBe('finance.view')
+    const stored = { adminRolePermission: { findMany: async () => [{ roleCode: 'pc_admin', permissions: ['finance.view'] }] } }
+    expect(await resolveRolePermissions(stored, [findSystemRoleDefinition('pc_admin')])).toEqual(['finance.view'])
+    await setLimitedPermissions([action])
+    expect(await resolveRolePermissions(prisma, [LIMITED_ROLE])).toEqual([action])
+    expect(await resolveRolePermissions(prisma, [LIMITED_ROLE], 'store')).toEqual([])
+  })
+
   it('catalogs and resolves archive actions to the dedicated order permission before generic rules', () => {
     expect(permissionCatalog).toContainEqual(expect.objectContaining({
       actionCode: 'orders.archive',

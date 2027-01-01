@@ -25,7 +25,7 @@
           tab === 'operations' && identity.isPlatform && identity.permissions.includes('system.settings.manage')
         "
       />
-      <MediaLibraryOperations v-if="tab === 'operations'" :platform="identity.isPlatform" />
+      <MediaLibraryOperations v-if="tab === 'operations'" :platform="identity.isPlatform" :can-test-connection="canTestConnection" />
       <template v-if="tab === 'assets'">
         <view class="card filter-card">
           <input v-model.trim="keyword" placeholder="文件名或路径" />
@@ -110,9 +110,6 @@
             <button class="action" size="mini" :disabled="busy || row.mirrorStatus === 'synced'" @tap="sync(row)">
               同步 OSS
             </button>
-            <button class="action" size="mini" :disabled="busy || row.references?.length > 0" @tap="remove(row)">
-              删除
-            </button>
           </view>
           <view v-if="selected === row.id" class="reference-list support">
             <view v-if="!refsList.length">暂无业务引用</view>
@@ -138,9 +135,12 @@ import MediaOssSettings from '../../components/MediaOssSettings.vue'
 import MediaLibraryUpload from '../../components/MediaLibraryUpload.vue'
 import MediaLibraryOperations from '../../components/MediaLibraryOperations.vue'
 const identity = ref(null), identityError = ref('')
+const headquarters = ref(false)
+const canTestConnection = computed(() => headquarters.value && identity.value?.permissions.includes('system.settings.manage'))
 let profileVersion = 0
 onShow(async () => {
   const version = ++profileVersion
+  headquarters.value = false
   if (identity.value?.id !== getSessionAccountId()) identity.value = null
   if (!requireSession()) return
   try {
@@ -149,6 +149,11 @@ onShow(async () => {
     const current = { id: profile.id, permissions: profile.permissions || [], isPlatform: profile.roles.some(role => role.code === 'pc_admin') }
     if (JSON.stringify(identity.value) !== JSON.stringify(current)) identity.value = current
     identityError.value = ''
+    if (current.permissions.includes('system.settings.manage')) {
+      const workspace = await request('/v1/auth/workspace').catch(() => null)
+      if (profileVersion !== version || current.id !== getSessionAccountId()) return
+      headquarters.value = workspace?.scope === 'headquarters' && workspace.currentStoreId === null
+    }
   } catch (cause) { if (profileVersion === version) { identity.value = null; identityError.value = cause.message } }
 })
 const permitted = computed(() => identity.value?.permissions.includes('content.page_decoration.manage'))
@@ -184,9 +189,8 @@ function parentDirectory() { const parts = prefix.value.split('/').filter(Boolea
 function reset() { keyword.value = ''; domain.value = 0; entityId.value = ''; purpose.value = 0; visibility.value = 0; folderIndex.value = 0; openDirectory('') }
 function createFolder() { return run(async active => { if (!folderName.value) throw Error('请填写文件夹名称'); await request(base + '/folders', { method: 'POST', data: { name: folderName.value } }); if (active()) { folderName.value = ''; await fetchPage(1,active) } }) }
 function move(row, index) { return run(async active => { const folderId = moveFolders.value[index].id; await request(path(row) + '/folder', { method: 'PATCH', data: { folderId } }); if (active()) await fetchPage(1,active) }) }
-function references(row) { return run(async active => { const items = await request(path(row) + '/references'); if (active()) { refsList.value = items; selected.value = row.id; row.references = items } }) }
+function references(row) { return run(async active => { const items = await request(path(row) + '/references'); if (active()) { refsList.value = items; selected.value = row.id } }) }
 function sync(row) { return run(async active => { await request(path(row) + '/sync', { method: 'POST' }); if (active()) await fetchPage(1,active) }) }
-function remove(row) { return run(async active => { const items = await request(path(row) + '/references'); if (!active()) return; row.references = items; if (items.length) throw Error('媒体已被业务引用，无法删除'); const yes = await new Promise(resolve => uni.showModal({ title: '删除媒体', content: `确认删除 ${row.filename} 及其存储对象？`, success: r => resolve(r.confirm), fail: () => resolve(false) })); if (!yes || !active()) return; await request(path(row), { method: 'DELETE' }); if (active()) await fetchPage(1,active) }) }
 function preview(row) { return run(async active => { let url = row.url; if (!/^https?:\/\//i.test(url)) url = (await downloadOperationMedia(row.id)).path; if (!active()) return; if (row.mimeType.startsWith('image/')) uni.previewImage({ urls: [url] }); else wx.previewMedia({ sources: [{ url, type: 'video' }] }) }) }
 </script>
 

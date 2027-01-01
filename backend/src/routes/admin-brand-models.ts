@@ -12,7 +12,7 @@ import { vehicleStaffScope } from '../services/vehicle-staff-scope.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { saveVehicleRichContentMedia } from '../services/vehicle-rich-content-media.js'
 
-const profileSchema = z.object({
+export const profileSchema = z.object({
   brand: z.string().trim().min(1).max(80),
   model: z.string().trim().min(1).max(120),
   vehicleType: vehicleTypeSchema,
@@ -34,6 +34,19 @@ const profileSchema = z.object({
   mediaUploadSessionIds: z.array(z.string().trim().min(1)).max(4).optional(),
   status: z.enum(['active', 'disabled']).default('active')
 })
+
+export const profilePatchSchema = profileSchema.extend({
+  images: profileSchema.shape.images.removeDefault(),
+  seats: profileSchema.shape.seats.removeDefault(),
+  beds: profileSchema.shape.beds.removeDefault(),
+  dimensions: profileSchema.shape.dimensions.removeDefault(),
+  fuelType: profileSchema.shape.fuelType.removeDefault(),
+  transmission: profileSchema.shape.transmission.removeDefault(),
+  features: profileSchema.shape.features.removeDefault(),
+  parameters: profileSchema.shape.parameters.removeDefault(),
+  source: profileSchema.shape.source.removeDefault(),
+  status: profileSchema.shape.status.removeDefault()
+}).partial()
 
 const listSchema = z.object({
   keyword: z.string().trim().optional(),
@@ -107,7 +120,7 @@ export async function registerAdminBrandModelRoutes(
 
   app.patch('/v1/brand-models/:id', { preHandler: [app.authenticate] }, async (request) => {
     await authorize(request, true)
-    const body = profileSchema.partial().parse(request.body)
+    const body = profilePatchSchema.parse(request.body)
     const { parameters, source, richContent, mediaUploadSessionIds, ...rest } = body
     const id = (request.params as { id: string }).id
     const before = await app.prisma.brandModelProfile.findUniqueOrThrow({ where: { id } })

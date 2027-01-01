@@ -716,7 +716,9 @@ const handleForgetPassword = () => {
 const goToRegister = () => {
 	intent.clear()
 	uni.navigateTo({
-		url: '/pages/auth/register'
+		url: buildRedirectUrl('/pages/auth/register', {
+			redirect: getRedirectUrl() === NOTIFICATIONS_URL ? NOTIFICATIONS_URL : undefined
+		})
 	})
 }
 
@@ -824,7 +826,7 @@ onUnmounted(() => {
 		width: 100%;
 		height: 96rpx;
 		background: $uni-color-primary;
-		color: $uni-text-color-inverse;
+		color: var(--dd-action-primary-text);
 		font-size: $uni-font-size-md;
 		font-weight: 600;
 		border-radius: $uni-radius-btn;
@@ -846,6 +848,11 @@ onUnmounted(() => {
 			width: 40rpx;
 			height: 40rpx;
 		}
+	}
+	.oneclick-btn:not([disabled]):hover,
+	.oneclick-btn:not([disabled]):active {
+	  color: var(--dd-action-primary-interactive-text);
+	  background: var(--dd-orange-700);
 	}
 
 	.divider {
@@ -981,7 +988,7 @@ onUnmounted(() => {
 		width: 100%;
 		height: 96rpx;
 		background: $uni-color-primary;
-		color: $uni-text-color-inverse;
+		color: var(--dd-action-primary-text);
 		font-size: $uni-font-size-md;
 		font-weight: 600;
 		border-radius: $uni-radius-btn;
@@ -999,6 +1006,11 @@ onUnmounted(() => {
 			background: $uni-border-color;
 			box-shadow: none;
 		}
+	}
+	.login-btn:not([disabled]):hover,
+	.login-btn:not([disabled]):active {
+	  color: var(--dd-action-primary-interactive-text);
+	  background: var(--dd-orange-700);
 	}
 
 	.register-tip {

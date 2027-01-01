@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import bcrypt from 'bcryptjs'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { vi } from 'vitest'
@@ -147,6 +148,7 @@ async function approveOwnerCarApplication(applicationId: string) {
 
 beforeAll(async () => {
   app = await createApp()
+  await assertIsolatedContractApp(app)
   await app.ready()
 
   const primaryMobileAdmin = await prisma.account.findUnique({
@@ -215,6 +217,26 @@ describe('owner-car hosting guard regressions', () => {
       await prisma.account.update({ where: { id: employee.id }, data: { roles: [] } })
       expect((await candidates()).statusCode).toBe(403)
       expect((await assign(primaryMobileAdminId)).statusCode).toBe(403)
+    } finally {
+      await prisma.account.update({ where: { id: employee.id }, data: { staffScope: employee.staffScope, roles: employee.roles ?? [] } })
+    }
+  })
+
+  it('总部员工移动端独立审核自有车并创建唯一验车任务', async () => {
+    const { id } = await createOwnerCarApplication()
+    const employee = await prisma.account.findUniqueOrThrow({ where: { id: primaryMobileAdminId } })
+    try {
+      await prisma.account.update({ where: { id: employee.id }, data: {
+        staffScope: 'headquarters', roles: [{ id: 2, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+      } })
+      const result = await app.inject({ method: 'POST', url: `/api/ops/v1/hosting/owner-car-applications/${id}/review`,
+        headers: { authorization: `Bearer ${mobileAdminToken}` }, payload: { action: 'approve', remark: '审核通过' } })
+      expect(result.statusCode, result.body).toBe(200)
+      const tasks = await prisma.fulfillmentTask.findMany({ where: { hostingOwnerCarApplicationId: id, taskType: 'hosting_verify' } })
+      expect(tasks).toHaveLength(1)
+      expect(result.json().data.fulfillmentTaskId).toBe(tasks[0].id)
+      expect(await prisma.hostingOwnerCarApplication.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'verify_pending', reviewedById: employee.id })
+      expect(await prisma.adminAuditLog.count({ where: { actorId: employee.id, targetId: id, action: 'hosting.owner_car.review' } })).toBe(1)
     } finally {
       await prisma.account.update({ where: { id: employee.id }, data: { staffScope: employee.staffScope, roles: employee.roles ?? [] } })
     }

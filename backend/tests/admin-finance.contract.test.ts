@@ -1,3 +1,5 @@
+import { exportDates } from './helpers/contract-dates.js'
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -741,6 +743,7 @@ async function createGuaranteeRefundFixture(suffix: string, guaranteeType = 'ren
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  await assertIsolatedContractApp(app)
 
   const [customer, invitedCustomer] = await Promise.all([
     prisma.account.findUnique({
@@ -760,7 +763,14 @@ beforeAll(async () => {
   adminToken = await login('13900000000')
 })
 
+let fixtureStart: number
+
+function reconciliationQuery(...times: number[]) {
+  return new URLSearchParams(exportDates(fixtureStart, Date.now(), ...times)).toString()
+}
+
 beforeEach(async () => {
+  fixtureStart = Date.now()
   await createFinanceFixture()
 })
 
@@ -769,7 +779,7 @@ afterEach(async () => {
 })
 
 afterAll(async () => {
-  await cleanupFinanceFixture()
+  if (customerId) await cleanupFinanceFixture()
   await app.close()
 })
 
@@ -1150,7 +1160,7 @@ describe('admin finance contract', () => {
 
     const exportResponse = await app.inject({
       method: 'GET',
-      url: '/api/admin/v1/finance/reconciliation/export?from=2026-01-01&to=2026-12-31',
+      url: `/api/admin/v1/finance/reconciliation/export?${reconciliationQuery()}`,
       headers: {
         authorization: `Bearer ${adminToken}`
       }
@@ -1178,6 +1188,7 @@ describe('admin finance contract', () => {
       }
     })
 
+    const storedFile = await prisma.reconciliationFile.findUniqueOrThrow({ where: { id: exportPayload.data.file.id } })
     const downloadResponse = await app.inject({
       method: 'GET',
       url: exportPayload.data.file.downloadUrl,
@@ -1188,6 +1199,7 @@ describe('admin finance contract', () => {
     expect(downloadResponse.statusCode).toBe(200)
     expect(downloadResponse.headers['content-type']).toContain('text/csv')
     expect(downloadResponse.headers['content-disposition']).toContain(exportPayload.data.file.fileName)
+    expect(downloadResponse.rawPayload).toEqual(Buffer.from(storedFile.csvText))
     expect(downloadResponse.body).toContain('wallet_transaction')
 
     const duplicateResponse = await app.inject({
@@ -1244,7 +1256,7 @@ describe('admin finance contract', () => {
 
     const exportResponse = await app.inject({
       method: 'GET',
-      url: `/api/admin/v1/finance/reconciliation/export?from=2026-01-01&to=2026-12-31&orderNo=${ORDER_NO}`,
+      url: `/api/admin/v1/finance/reconciliation/export?${reconciliationQuery()}&orderNo=${ORDER_NO}`,
       headers: {
         authorization: `Bearer ${adminToken}`
       }
@@ -1425,6 +1437,9 @@ describe('admin finance contract', () => {
         remark: '已核对渠道手续费差异，转入财务调整'
       }
     })
+    const imported = await prisma.channelReconciliationBatch.findUniqueOrThrow({ where: { id: importPayload.data.batch.id } })
+    expect(imported.createdById).toBeTruthy()
+    expect(resolveResponse.json().data.difference.reviewedById).toBe(imported.createdById)
     expect(resolveResponse.statusCode).toBe(200)
     expect(resolveResponse.json()).toMatchObject({
       code: 0,
@@ -1936,6 +1951,84 @@ describe('admin finance contract', () => {
     ])
   })
 
+  it('移动退款查看、创建、审核单权互斥且审核者可查列表及渠道', async () => {
+    const url = '/api/ops/v1/finance/refunds'
+    const paymentNo = 'PMADMIN001'
+    await prisma.payment.update({ where: { paymentNo }, data: { paymentMethod: 'wechat' } })
+    const roleCode = `refund_${crypto.randomUUID()}`
+    const staff = await prisma.account.create({ data: {
+      phone: '13700000181', passwordHash: 'isolated-test', nickname: '退款单权员工', status: 'active', userType: 'staff',
+      staffScope: 'headquarters', roles: [{ id: 9711, code: roleCode, name: '退款单权', type: 'admin' }]
+    } })
+    const submit = vi.spyOn(onlinePaymentGateway, 'submitOnlineRefund').mockResolvedValue({
+      provider: 'wechat', status: 'PROCESSING', channelRefundNo: 'mock-mobile-refund'
+    })
+    const query = vi.spyOn(onlinePaymentGateway, 'queryOnlineRefund').mockResolvedValue(null)
+    try {
+      const session = await prisma.session.create({ data: { accountId: staff.id, refreshTokenHash: crypto.randomUUID(), expiresAt: new Date(Date.now() + 600000) } })
+      const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, userType: 'staff', sessionId: session.id, phone: staff.phone, roles: [] })}` }
+      const grant = async (permission: string, canView: boolean, canCreate: boolean, canReview: boolean) => {
+        const permissions = [permission]
+        await prisma.adminRolePermission.upsert({ where: { roleCode }, update: { permissions }, create: { roleCode, roleName: '退款单权', permissions } })
+        const capabilities = await app.inject({ method: 'GET', url: url + '/capabilities', headers })
+        expect(capabilities.statusCode, capabilities.body).toBe(200)
+        expect(capabilities.json().data).toMatchObject({ canView, canCreate, canReview })
+        const list = await app.inject({ method: 'GET', url, headers })
+        expect(list.statusCode, list.body).toBe(canView ? 200 : 403)
+        const preview = await app.inject({ method: 'GET', url: `${url}/preview?paymentNo=${paymentNo}`, headers })
+        expect(preview.statusCode, preview.body).toBe(canCreate ? 200 : 403)
+      }
+      const create = () => app.inject({ method: 'POST', url, headers, payload: {
+        paymentNo, amount: 100, reason: '单权退款核验', secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT
+      } })
+      await grant('finance.refunds.create', false, true, false)
+      const created = await create()
+      expect(created.statusCode, created.body).toBe(200)
+      const { id, refundNo } = created.json().data
+      const review = () => app.inject({ method: 'PATCH', url: `${url}/${id}/review`, headers, payload: {
+        action: 'approve', remark: '已核对', secondConfirmText: REFUND_APPROVE_SECOND_CONFIRM_TEXT
+      } })
+      const sync = () => app.inject({ method: 'POST', url: `${url}/${id}/query`, headers })
+      expect((await review()).statusCode).toBe(403)
+      expect((await sync()).statusCode).toBe(403)
+      const listPayments = () => app.inject({
+        method: 'GET', url: '/api/ops/v1/finance/payments?orderNo=' + ORDER_NO + '&page=1&pageSize=1', headers
+      })
+      const deniedPayments = await listPayments()
+      expect(deniedPayments.statusCode, deniedPayments.body).toBe(403)
+      expect(deniedPayments.json().message).toBe('当前账号没有平台操作权限')
+      await grant('finance.view', true, false, false)
+      const payments = await listPayments()
+      expect(payments.statusCode, payments.body).toBe(200)
+      expect(payments.json().data).toMatchObject({
+        payments: [{ paymentNo, orderNo: ORDER_NO, orderId, paymentMethod: 'wechat', status: 'success', amount: 2400, customer: { id: customerId } }],
+        pagination: { current: 1, pageSize: 1, total: 1, pages: 1 }
+      })
+      expect((await create()).statusCode).toBe(403)
+      expect((await review()).statusCode).toBe(403)
+      expect((await sync()).statusCode).toBe(403)
+      expect(submit).not.toHaveBeenCalled()
+      expect(query).not.toHaveBeenCalled()
+      await grant('finance.refunds.review', true, false, true)
+      expect((await create()).statusCode).toBe(403)
+      const reviewed = await review()
+      expect(reviewed.statusCode, reviewed.body).toBe(200)
+      expect(reviewed.json().data).toMatchObject({ id, status: 'processing', action: 'approve' })
+      query.mockResolvedValue({ provider: 'wechat', refundNo, paymentNo, amount: 10000, status: 'SUCCESS', channelRefundNo: 'mock-mobile-refund' })
+      const synced = await sync()
+      expect(synced.statusCode, synced.body).toBe(200)
+      expect(synced.json().data).toMatchObject({ id, status: 'succeeded' })
+      expect(query).toHaveBeenCalledExactlyOnceWith('wechat', refundNo, paymentNo)
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(await prisma.paymentRefund.findUniqueOrThrow({ where: { id } })).toMatchObject({ reviewedById: staff.id, status: 'succeeded' })
+    } finally {
+      query.mockRestore()
+      submit.mockRestore()
+      await prisma.adminRolePermission.deleteMany({ where: { roleCode } })
+      await prisma.account.delete({ where: { id: staff.id } })
+    }
+  })
+
   it('allows platform mobile finance but rejects store accounts on every refund action', async () => {
     const staff = await prisma.account.create({ data: {
       phone: '13700000179', passwordHash: 'isolated-test', nickname: '退款验收员工', status: 'active', userType: 'staff', staffScope: 'headquarters',
@@ -1945,7 +2038,13 @@ describe('admin finance contract', () => {
     const headers = { authorization: `Bearer ${app.jwt.sign({ sub: staff.id, userType: 'staff', sessionId: session.id, phone: staff.phone, roles: [] })}` }
     const url = '/api/ops/v1/finance/refunds'
     try {
-      const capabilities = await app.inject({ method: 'GET', url: `${url}/capabilities`, headers })
+      const capabilityUrl = url + '/capabilities'
+      const customerToken = await login('13800000000')
+      const denied = await app.inject({ method: 'GET', url: capabilityUrl, headers: { authorization: 'Bearer ' + customerToken } })
+      expect(denied.statusCode, denied.body).toBe(403)
+      expect(denied.json().message).toBe('请使用移动管理端员工账号')
+      const capabilities = await app.inject({ method: 'GET', url: capabilityUrl, headers })
+      expect(capabilities.statusCode, capabilities.body).toBe(200)
       expect(capabilities.json().data).toMatchObject({ canView: true, canCreate: true, canReview: true })
       const list = await app.inject({ method: 'GET', url, headers })
       expect(list.statusCode, list.body).toBe(200)
@@ -1956,7 +2055,8 @@ describe('admin finance contract', () => {
       await prisma.account.update({ where: { id: staff.id }, data: { staffScope: 'store', staffStores: { create: { storeId: 'store_hz_001' } } } })
       await prisma.staffStoreRoleGrant.create({ data: { accountId: staff.id, storeId: 'store_hz_001', roleCode: 'finance_admin' } })
       await prisma.account.update({ where: { id: staff.id }, data: { staffScope: 'headquarters', usesScopedRoleGrants: true } })
-      const scoped = await app.inject({ method: 'GET', url: url + '/capabilities', headers })
+      const scoped = await app.inject({ method: 'GET', url: capabilityUrl, headers })
+      expect(scoped.statusCode, scoped.body).toBe(200)
       expect(scoped.json().data).toMatchObject({ canView: false, canCreate: false, canReview: false })
       expect((await app.inject({ method: 'PATCH', url: url + '/test/review', headers })).statusCode).toBe(403)
       await prisma.account.update({ where: { id: staff.id }, data: { staffScope: 'store', usesScopedRoleGrants: false } })
@@ -2298,7 +2398,18 @@ describe('admin finance contract', () => {
     }
   })
 
+  it.each([
+    ['2026-12-31T23:59:59.999Z', '2026-12-31', '2027-01-01'],
+    ['2040-12-31T15:59:59.999Z', '2040-12-31', '2040-12-31']
+  ])('bounds the reconciliation window around %s', (start, from, to) => {
+    const paidAt = Date.parse(start)
+    expect(exportDates(paidAt, paidAt + 1)).toEqual({ from, to })
+  })
+
   it('exports reconciliation rows for payments, refunds, and wallet transactions', async () => {
+    const payment = await prisma.payment.update({
+      where: { paymentNo: 'PMADMIN001' }, data: { paidAt: new Date(fixtureStart) }
+    })
     const createRefundResponse = await app.inject({
       method: 'POST',
       url: '/api/admin/v1/finance/refunds',
@@ -2331,9 +2442,19 @@ describe('admin finance contract', () => {
 
     expect(approveResponse.statusCode).toBe(200)
 
+    const { from, to } = exportDates(fixtureStart, Date.now())
+    expect(Date.parse(to) - Date.parse(from)).toBeLessThanOrEqual(86_400_000)
+    const outsidePaymentNo = 'PMADMIN_OUTSIDE'
+    await prisma.payment.create({
+      data: {
+        paymentNo: outsidePaymentNo, orderId: payment.orderId, orderNo: ORDER_NO,
+        paymentMethod: payment.paymentMethod, amount: payment.amount, status: payment.status,
+        paidAt: new Date(Date.parse(from) - 1)
+      }
+    })
     const response = await app.inject({
       method: 'GET',
-      url: '/api/admin/v1/finance/reconciliation/export?from=2026-01-01&to=2026-12-31',
+      url: `/api/admin/v1/finance/reconciliation/export?from=${from}&to=${to}`,
       headers: {
         authorization: `Bearer ${adminToken}`
       }
@@ -2370,6 +2491,8 @@ describe('admin finance contract', () => {
         csvText: expect.stringContaining('PMADMIN001')
       }
     })
+    expect(response.json().data.rows).not.toContainEqual(expect.objectContaining({ paymentNo: outsidePaymentNo }))
+    expect(response.json().data.csvText).not.toContain(outsidePaymentNo)
   })
 
   it('exports reconciliation rows even when legacy financial postings contain null posting type', async () => {
@@ -2385,9 +2508,12 @@ describe('admin finance contract', () => {
         "\n          INSERT INTO `FinancialPostingLedger` (\n            `id`, `postingNo`, `postingType`, `direction`, `status`, `amount`,\n            `accountId`, `orderId`, `orderNo`, `relatedType`, `relatedId`,\n            `channel`, `channelTransactionNo`, `idempotencyKey`,\n            `debitAccountCode`, `debitAccountName`, `creditAccountCode`, `creditAccountName`,\n            `description`, `postedAt`, `createdAt`, `updatedAt`\n          ) VALUES (\n            ?, ?, NULL, 'legacy_outbound', 'posted', 1200,\n            ?, ?, ?, 'legacy_fixture', ?,\n            NULL, NULL, ?,\n            NULL, NULL, NULL, NULL,\n            'legacy posting row', NOW(3), NOW(3), NOW(3)\n          )\n        ", legacyPostingId, legacyPostingNo, customerId, orderId, ORDER_NO, legacyPostingId, `legacy-idempotency-${legacyPostingId}`
       )
 
+      const posting = await prisma.financialPostingLedger.findUniqueOrThrow({
+        where: { id: legacyPostingId }, select: { postedAt: true }
+      })
       const response = await app.inject({
         method: 'GET',
-        url: '/api/admin/v1/finance/reconciliation/export?from=2026-01-01&to=2026-12-31',
+        url: `/api/admin/v1/finance/reconciliation/export?${reconciliationQuery(posting.postedAt.getTime())}`,
         headers: {
           authorization: `Bearer ${adminToken}`
         }

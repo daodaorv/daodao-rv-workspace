@@ -27,25 +27,34 @@ function settlementAccountPayload<T extends { accountNumber: string }>(account: 
   return { ...rest, accountNumber: accountNumber.length > 4 ? `${'*'.repeat(Math.max(0, accountNumber.length - 4))}${accountNumber.slice(-4)}` : accountNumber }
 }
 
+export const supplierProductSchema = z.object({
+  code: z.string().trim().min(2).max(80),
+  name: z.string().trim().min(2).max(160),
+  serviceType: z.string().trim().min(1).max(60),
+  businessType: z.enum(['tour', 'campsite', 'vehicle', 'service']),
+  pricingUnit: z.enum(['per_person', 'per_child', 'per_day', 'per_group', 'fixed']),
+  adultCostCents: z.number().int().min(0).default(0),
+  childCostCents: z.number().int().min(0).default(0),
+  fixedCostCents: z.number().int().min(0).default(0),
+  settlementMethod: z.enum(['offline_bank_transfer', 'platform_balance', 'monthly_settlement']).default('offline_bank_transfer'),
+  assetIds: z.array(z.string().trim().min(1)).max(50).default([]),
+  status: z.enum(['active', 'inactive']).default('active'),
+  effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
+  effectiveTo: z.string().datetime({ offset: true }).nullable().optional()
+}).strict()
+
+export const supplierProductPatchSchema = supplierProductSchema.extend({
+  adultCostCents: supplierProductSchema.shape.adultCostCents.removeDefault(),
+  childCostCents: supplierProductSchema.shape.childCostCents.removeDefault(),
+  fixedCostCents: supplierProductSchema.shape.fixedCostCents.removeDefault(),
+  settlementMethod: supplierProductSchema.shape.settlementMethod.removeDefault(),
+  assetIds: supplierProductSchema.shape.assetIds.removeDefault(),
+  status: supplierProductSchema.shape.status.removeDefault()
+}).partial()
+
 export async function registerCooperationManagementRoutes(app: FastifyInstance) {
   const roleSchema = z.enum(['supplier','agency','distributor','vehicle_source','operator','store','service_provider'])
   const resourceSchema = z.object({ resourceType: z.enum(['vehicle','campsite','tour','store','service']), resourceId: z.string().trim().min(1), relationRole: z.string().trim().min(1).max(60), basisPoints: z.number().int().min(0).max(10000).nullable().optional(), effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(), effectiveTo: z.string().datetime({ offset: true }).nullable().optional() }).strict()
-  const supplierProductSchema = z.object({
-    code: z.string().trim().min(2).max(80),
-    name: z.string().trim().min(2).max(160),
-    serviceType: z.string().trim().min(1).max(60),
-    businessType: z.enum(['tour', 'campsite', 'vehicle', 'service']),
-    pricingUnit: z.enum(['per_person', 'per_child', 'per_day', 'per_group', 'fixed']),
-    adultCostCents: z.number().int().min(0).default(0),
-    childCostCents: z.number().int().min(0).default(0),
-    fixedCostCents: z.number().int().min(0).default(0),
-    settlementMethod: z.enum(['offline_bank_transfer', 'platform_balance', 'monthly_settlement']).default('offline_bank_transfer'),
-    assetIds: z.array(z.string().trim().min(1)).max(50).default([]),
-    status: z.enum(['active', 'inactive']).default('active'),
-    effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
-    effectiveTo: z.string().datetime({ offset: true }).nullable().optional()
-  }).strict()
-  const supplierProductPatchSchema = supplierProductSchema.partial()
   const capabilitySchema = z.object({
     serviceCode: z.string().trim().min(1).max(60),
     storeScopeMode: z.enum(['all_stores', 'selected_stores']).optional(),
@@ -221,7 +230,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
   app.post('/v1/cooperation/partners/:id/roles', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = z.object({ role: roleSchema, config: z.record(z.unknown()).optional() }).strict().parse(request.body)
+    const body = z.object({ role: roleSchema, config: z.record(z.string(), z.unknown()).optional() }).strict().parse(request.body)
     const partner = await app.prisma.cooperationPartner.findUnique({ where: { id }, select: { id: true, status: true } })
     if (!partner || partner.status === 'terminated') throw createHttpError(404, '合作方不存在或已终止')
     return success(await app.prisma.cooperationPartnerRole.upsert({ where: { partnerId_role: { partnerId: id, role: body.role } }, create: { partnerId: id, role: body.role, config: (body.config ?? {}) as Prisma.InputJsonValue }, update: { status: 'active', config: (body.config ?? {}) as Prisma.InputJsonValue } }))

@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -25,7 +26,7 @@ describe('admin finance api', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
-    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'token-finance' }))
+    setAccessToken('token-finance')
   })
 
   it('requests channel refund status with a bodyless POST and an encoded refund ID', async () => {

@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -20,12 +21,7 @@ describe('auth api', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     localStorage.clear()
-    localStorage.setItem(
-      'daodao-admin-auth',
-      JSON.stringify({
-        token: 'token-admin'
-      })
-    )
+    setAccessToken('token-admin')
   })
 
   it('rejects malformed profile payloads before returning the current profile', async () => {
@@ -42,7 +38,6 @@ describe('auth api', () => {
     fetchMock.mockResolvedValueOnce(
       createSuccessPayload({
         token: 'token-1',
-        refreshToken: 'refresh-1',
         user: ['not-a-profile'],
         isNewUser: false
       })
@@ -62,7 +57,6 @@ describe('auth api', () => {
     fetchMock.mockResolvedValueOnce(
       createSuccessPayload({
         token: 'token-1',
-        refreshToken: 'refresh-1',
         user: {
           id: 'user-1',
           nickname: 'admin',

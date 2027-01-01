@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { ensureRentalPrices, withIsolatedDatabase } from './rental-fixture'
 import { expect } from '@playwright/test'
 import { test } from './admin-session'
@@ -8,7 +9,7 @@ test('特惠套餐按门店展示、预览、保存、排期和统一模板', as
     const account = await tx.account.findUniqueOrThrow({ where: { phone: '13800000000' } })
     await ensureRentalPrices(tx, account.id)
   })
-  await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify({ ...session, profile: session.user })), adminSession)
+  await mockSessionRestore(page, adminSession.token)
   await page.goto('/special-offers')
   const row = page.locator('tr').filter({ hasText: 'offer_hz_qdh_3d' }).first()
   await expect(row).toBeVisible()

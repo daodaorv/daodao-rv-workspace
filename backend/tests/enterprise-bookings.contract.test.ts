@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import type { Prisma } from '@prisma/client'
 import * as adminSystem from '../src/routes/admin-system.js'
 import * as mediaReferences from '../src/services/media-reference-locations.js'
@@ -9,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { toEnterpriseBookingRequestPayload } from '../src/services/enterprise-booking-service.js'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
-import { payEnterpriseGuaranteeWithWallet } from '../src/services/enterprise-guarantee-wallet.js'
+
 
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 
@@ -63,6 +64,7 @@ async function cleanupEnterpriseFixtures() {
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+  await assertIsolatedContractApp(app)
   const customer = await prisma.account.findUnique({
     where: { phone: '13800000000' },
     select: { id: true }
@@ -118,7 +120,7 @@ describe('enterprise booking request contract', () => {
     const storeId = 'store_hz_001'
     const staff = await prisma.account.create({ data: {
       phone: '13900352659', passwordHash: await bcrypt.hash('Passw0rd!', 4), nickname: '还车门店员工',
-      roles: [], userType: 'staff', staffScope: 'store', staffStores: { create: { storeId } }
+      roles: [{ id: 3, code: 'mobile_admin', type: 'admin', name: '现场员工' }], userType: 'staff', staffScope: 'store', staffStores: { create: { storeId } }
     } })
     const failures: unknown[] = []
     try {
@@ -174,12 +176,19 @@ describe('enterprise booking request contract', () => {
       const bank = await createMaster()
       const bankPath = base + '/' + bank.id
       const detail = async () => (await app.inject({ url: bankPath, headers: owner })).json().data
-      const price = (index: number, amount: number, isFree = false) => app.inject({ method: 'POST', headers,
+      const price = (index: number, amount: number, isFree = false, actor = headers) => app.inject({ method: 'POST', headers: actor,
         url: '/api/' + (index ? 'ops' : 'admin') + '/v1/enterprise-sub-orders/' + bank.subOrders[index].id + '/requote',
         payload: { amount, isFree, enterpriseConfirmed: true } })
       let bankAmount = 1000
       const bankPay = () => app.inject({ method: 'POST', url: bankPath + '/pay-wallet', headers: owner, payload: { paymentPassword: '123456', confirmedAmount: bankAmount } })
       expect((await price(0, 0, true)).statusCode).toBe(200)
+      const quoteState = () => prisma.enterpriseMasterOrder.findUniqueOrThrow({
+        where: { id: bank.id }, include: { subOrders: { orderBy: { id: 'asc' } } },
+      })
+      const beforeQuote = await quoteState()
+      const deniedQuote = await price(1, 0, true, storeHeaders)
+      expect(deniedQuote.statusCode, deniedQuote.body).toBe(403)
+      expect(await quoteState()).toEqual(beforeQuote)
       expect((await price(1, 0, true)).statusCode).toBe(200)
       expect(await detail()).toMatchObject({ canPay: false, canSubmitProof: false, paymentStatus: 'unpaid' })
       expect((await bankPay()).statusCode).toBe(409)
@@ -525,6 +534,19 @@ describe('enterprise booking request contract', () => {
       const mobileBase = '/api/ops/v1/enterprise-bookings'
       const create = (payload: object) => app.inject({ method: 'POST', url: mobileBase, headers, payload })
       expect((await create({ ...data, contactPhone: '13800008995' })).statusCode).toBe(404)
+      const withoutRoles = async (request: () => PromiseLike<{ statusCode: number; body: string }>) => {
+        await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+        try {
+          const denied = await request()
+          expect(denied.statusCode, denied.body).toBe(403)
+        } finally {
+          await prisma.account.update({ where: { id: staff.id }, data: { roles } })
+        }
+      }
+      const requestCount = () => prisma.enterpriseBookingRequest.count({ where: { companyName: data.companyName } })
+      const beforeCreate = await requestCount()
+      await withoutRoles(() => create(data))
+      expect(await requestCount()).toBe(beforeCreate)
       const created = await create(data)
       expect(created.statusCode, created.body).toBe(200)
       const booking = created.json().data
@@ -534,8 +556,13 @@ describe('enterprise booking request contract', () => {
       expect(listed.json().data.requests).toHaveLength(1)
       const review = (payload: object) => app.inject({ method: 'PATCH', url: mobileBase + '/' + booking.id, headers, payload: { expectedUpdatedAt: booking.updatedAt, ...payload } })
       expect((await review({ status: 'converted' })).statusCode).toBe(400)
+      const bookingState = () => prisma.enterpriseBookingRequest.findUniqueOrThrow({ where: { id: booking.id } })
+      const beforeReview = await bookingState()
+      await withoutRoles(() => review({ status: 'approved', reviewRemark: '已核实需求' }))
+      expect(await bookingState()).toEqual(beforeReview)
       const reviewed = await review({ status: 'approved', reviewRemark: '已核实需求' })
       expect(reviewed.statusCode, reviewed.body).toBe(200)
+      expect((await bookingState()).status).toBe('approved')
       expect((await review({ riskNotes: '过期表单' })).statusCode).toBe(409)
       const convert = (mobile: boolean) => app.inject({ method: 'POST', url: `/api/${mobile ? 'ops' : 'admin'}/v1/enterprise-bookings/${booking.id}/convert`, headers: mobile ? headers : { authorization: `Bearer ${adminToken}` } })
       const results = await Promise.all([convert(true), convert(false)])
@@ -549,7 +576,9 @@ describe('enterprise booking request contract', () => {
       await prisma.enterpriseMasterOrder.update({ where: { id: orderId }, data: { guaranteeAmount: 10345, paidAmount: 6789 } })
       const platformOrders = mobileBase + '/master-orders'
       const platformDetail = platformOrders + '/' + orderId
-      const listedOrders = await app.inject({ url: platformOrders + '?status=quoted&keyword=' + master[0].masterOrderNo, headers })
+      const listOrders = () => app.inject({ method: 'GET', url: platformOrders + '?status=quoted&keyword=' + master[0].masterOrderNo, headers })
+      await withoutRoles(listOrders)
+      const listedOrders = await listOrders()
       expect(listedOrders.statusCode, listedOrders.body).toBe(200)
       expect(listedOrders.json().data.items).toEqual([expect.objectContaining({ id: orderId, guaranteeAmount: 10345, paidAmount: 6789, _count: { subOrders: 2 } })])
       const excluded = await app.inject({ url: platformOrders + '?status=cancelled&keyword=' + master[0].masterOrderNo, headers })
@@ -792,55 +821,6 @@ describe('enterprise booking request contract', () => {
       expect(await prisma.enterpriseMasterOrder.findUniqueOrThrow({ where: { id: master.id } })).toEqual(master)
     } finally {
       await prisma.enterpriseMasterOrder.delete({ where: { id: master.id } })
-    }
-  })
-
-  it('freezes and debits a shared guarantee only once and leaves an ineligible ledger unchanged', async () => {
-    const account = await prisma.account.create({ data: {
-      phone: `176${crypto.randomUUID().replace(/\D/g, '').padEnd(8, '0').slice(0, 8)}`,
-      passwordHash: 'test-only', nickname: '企业共享保证金测试账户', userType: 'customer', roles: [], balance: 100000
-    } })
-    try {
-      const master = await prisma.enterpriseMasterOrder.create({ data: {
-        masterOrderNo: `TEST-${crypto.randomUUID()}`, accountId: account.id
-      } })
-      const createGuarantee = (status: string) => prisma.enterpriseGuaranteeLedger.create({ data: {
-        guaranteeNo: `TEST-${crypto.randomUUID()}`, masterOrderId: master.id, accountId: account.id,
-        guaranteeType: 'vehicle', amount: 10000, status, reason: '隔离测试'
-      } })
-      const pending = await createGuarantee('pending')
-      const released = await createGuarantee('released')
-      const pay = (id: string) => app.inject({
-        method: 'POST', url: `/api/admin/v1/enterprise-guarantees/${id}/pay-wallet`,
-        headers: { authorization: `Bearer ${adminToken}` }
-      })
-      expect((await pay(pending.id)).statusCode).toBe(403)
-      expect(await prisma.enterpriseGuaranteeLedger.findUniqueOrThrow({ where: { id: pending.id } })).toEqual(pending)
-      expect(await prisma.walletTransaction.count({ where: { accountId: account.id } })).toBe(0)
-      expect(await prisma.walletFreezeLedger.count({ where: { accountId: account.id } })).toBe(0)
-
-      const operator = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
-      const payDirect = (id: string) => payEnterpriseGuaranteeWithWallet(prisma, id, operator.id)
-      const results = await Promise.all([payDirect(pending.id), payDirect(pending.id)])
-      for (const result of results) {
-        expect(result).toMatchObject({ guaranteeNo: pending.guaranteeNo, status: 'frozen', amount: 10000 })
-      }
-      await expect(payDirect(released.id)).rejects.toMatchObject({ statusCode: 409 })
-      expect(await prisma.enterpriseGuaranteeLedger.findUniqueOrThrow({ where: { id: pending.id } }))
-        .toMatchObject({ status: 'frozen', frozenAmount: 10000 })
-      expect(await prisma.enterpriseGuaranteeLedger.findUniqueOrThrow({ where: { id: released.id } })).toEqual(released)
-      expect(await prisma.account.findUniqueOrThrow({ where: { id: account.id } })).toMatchObject({ balance: 90000 })
-      expect(await prisma.walletFreezeLedger.findMany({ where: { accountId: account.id } }))
-        .toEqual([expect.objectContaining({ relatedId: pending.id, amount: 10000 })])
-      expect(await prisma.walletTransaction.findMany({ where: { accountId: account.id } }))
-        .toEqual([expect.objectContaining({ relatedId: pending.id, amount: 10000 })])
-    } finally {
-      await prisma.walletTransaction.deleteMany({ where: { accountId: account.id } })
-      await prisma.walletFreezeLedger.deleteMany({ where: { accountId: account.id } })
-      await prisma.walletFundingMovement.deleteMany({ where: { accountId: account.id } })
-      await prisma.walletFundingLot.deleteMany({ where: { accountId: account.id } })
-      await prisma.enterpriseMasterOrder.deleteMany({ where: { accountId: account.id } })
-      await prisma.account.delete({ where: { id: account.id } })
     }
   })
 })

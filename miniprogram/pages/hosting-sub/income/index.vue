@@ -692,7 +692,14 @@ onPullDownRefresh(() => {
 .withdraw-btn,
 .submit-btn {
   background: var(--dd-action-primary);
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
+}
+.withdraw-btn:not([disabled]):hover,
+.withdraw-btn:not([disabled]):active,
+.submit-btn:not([disabled]):hover,
+.submit-btn:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .withdraw-btn[disabled] {

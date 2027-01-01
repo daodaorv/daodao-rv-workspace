@@ -19,6 +19,7 @@ function normalizeProfile(input: any): UserProfile {
         continue
       }
       const permission = item.trim()
+      if (permission.startsWith('sales_orders.') && permission !== item) continue
       if (!permission || seenPermissions.has(permission)) {
         continue
       }
@@ -49,12 +50,13 @@ export async function loginWithPassword(params: LoginParams): Promise<LoginPaylo
 
   const data = await request<any>('/v1/auth/login', {
     method: 'POST',
+    credentials: 'include',
+    headers: { 'x-pc-session': '1' },
     body: JSON.stringify(payload)
   })
 
   return {
     token: data.token,
-    refreshToken: data.refreshToken,
     user: normalizeProfile(data.user),
     isNewUser: data.isNewUser
   }

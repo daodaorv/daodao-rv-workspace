@@ -641,7 +641,7 @@ onLoad(async (options) => {
 		height: 88rpx;
 		line-height: 88rpx;
 		background: $uni-color-primary;
-		color: $uni-text-color-inverse;
+		color: var(--dd-action-primary-text);
 		border-radius: $uni-radius-btn;
 		font-size: $uni-font-size-md;
 		font-weight: bold;
@@ -661,6 +661,11 @@ onLoad(async (options) => {
 			opacity: 0.5;
 			box-shadow: none;
 		}
+	}
+	.submit-btn:not([disabled]):hover,
+	.submit-btn:not([disabled]):active {
+	  color: var(--dd-action-primary-interactive-text);
+	  background: var(--dd-orange-700);
 	}
 }
 </style>

@@ -6,7 +6,7 @@ import { success } from '../lib/response.js'
 import { registerMallLeadActions } from '../services/mall-lead-service.js'
 import { registerMallAppointmentActions } from '../services/mall-appointment-actions.js'
 import { createHttpError } from './admin-helpers.js'
-import { persistMultipartUpload } from '../lib/upload-asset.js'
+import { persistMultipartUpload, proofMimeTypes } from '../lib/upload-asset.js'
 
 const listingTypes = ['new_stock', 'new_preorder', 'used'] as const
 const statuses = ['draft', 'pending_review', 'approved', 'published', 'reserved', 'sold', 'delivered', 'off_shelf'] as const
@@ -65,7 +65,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
   })
   app.post('/v1/mall/consignment-mandates', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
-    const body = z.object({ ownerAccountId: z.string().trim().min(1), vehicleId: z.string().trim().min(1).optional(), storeId: z.string().trim().min(1).optional(), evaluation: z.record(z.unknown()).default({}), authorization: z.record(z.unknown()).default({}), settlement: z.record(z.unknown()).default({}) }).strict().parse(request.body)
+    const body = z.object({ ownerAccountId: z.string().trim().min(1), vehicleId: z.string().trim().min(1).optional(), storeId: z.string().trim().min(1).optional(), evaluation: z.record(z.string(), z.unknown()).default({}), authorization: z.record(z.string(), z.unknown()).default({}), settlement: z.record(z.string(), z.unknown()).default({}) }).strict().parse(request.body)
     const mandate = await app.prisma.$transaction(async tx => {
       if (!await tx.account.findUnique({ where: { id: body.ownerAccountId }, select: { id: true } })) throw createHttpError(400, '寄售车主账号不存在')
       if (body.storeId && !await tx.store.findUnique({ where: { id: body.storeId }, select: { id: true } })) throw createHttpError(400, '寄售门店不存在')
@@ -83,7 +83,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
   app.post('/v1/mall/sell-applications/:id/consignment-mandate', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = z.object({ storeId: z.string().trim().min(1).optional(), evaluation: z.record(z.unknown()).default({}), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
+    const body = z.object({ storeId: z.string().trim().min(1).optional(), evaluation: z.record(z.string(), z.unknown()).default({}), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const mandate = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT \`id\` FROM \`VehicleSaleApplication\` WHERE \`id\` = ${id} FOR UPDATE`
       const application = await tx.vehicleSaleApplication.findUnique({ where: { id } })
@@ -123,14 +123,14 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const mandate = await app.prisma.consignmentMandate.findUnique({ where: { id }, select: { id: true } })
     if (!mandate) throw createHttpError(404, '寄售委托不存在')
-    const uploaded = await persistMultipartUpload(app, request, `mall-consignment-authorization-${id}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: id, purpose: 'authorization', visibility: 'private' } })
+    const uploaded = await persistMultipartUpload(app, request, `mall-consignment-authorization-${id}`, { mediaOnly: false, allowedMimeTypes: proofMimeTypes, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: id, purpose: 'authorization', visibility: 'private' } })
     await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'consignment_mandate', ownerId: id, field: 'authorization', purpose: 'authorization', visibility: 'private' } })
     return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })
   app.post('/v1/mall/consignment-mandates/:id/status', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = z.object({ status: z.enum(['submitted', 'evaluating', 'pending_authorization', 'authorized', 'vehicle_linked', 'listed', 'sold', 'settlement_pending', 'settled', 'rejected', 'cancelled']), authorization: z.record(z.unknown()).optional(), message: z.string().trim().min(1).max(300) }).strict().parse(request.body)
+    const body = z.object({ status: z.enum(['submitted', 'evaluating', 'pending_authorization', 'authorized', 'vehicle_linked', 'listed', 'sold', 'settlement_pending', 'settled', 'rejected', 'cancelled']), authorization: z.record(z.string(), z.unknown()).optional(), message: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const updated = await app.prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT \`id\` FROM \`ConsignmentMandate\` WHERE \`id\` = ${id} FOR UPDATE`
     const current = await tx.consignmentMandate.findUnique({ where: { id } })
@@ -301,7 +301,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
 
   app.post('/v1/mall/listings', { preHandler: [app.authenticate] }, async request => {
     const scope = await listingScope(app, request)
-    const body = z.object({ listingType: z.enum(listingTypes), title: z.string().trim().min(1).max(120), brandModelProfileId: z.string().trim().min(1).optional(), vehicleId: z.string().trim().min(1).optional(), storeId: z.string().trim().min(1).optional(), sourceType: z.enum(['owned', 'consignment']).default('owned'), consignmentMandateId: z.string().trim().min(1).optional(), media: z.array(z.string().trim().min(1)).max(30).default([]), publicSnapshot: z.record(z.unknown()).default({}), quoteAmountCents: z.number().int().positive().optional(), depositCents: z.number().int().nonnegative().optional() }).strict().parse(request.body)
+    const body = z.object({ listingType: z.enum(listingTypes), title: z.string().trim().min(1).max(120), brandModelProfileId: z.string().trim().min(1).optional(), vehicleId: z.string().trim().min(1).optional(), storeId: z.string().trim().min(1).optional(), sourceType: z.enum(['owned', 'consignment']).default('owned'), consignmentMandateId: z.string().trim().min(1).optional(), media: z.array(z.string().trim().min(1)).max(30).default([]), publicSnapshot: z.record(z.string(), z.unknown()).default({}), quoteAmountCents: z.number().int().positive().optional(), depositCents: z.number().int().nonnegative().optional() }).strict().parse(request.body)
     if (body.listingType === 'new_stock' || body.listingType === 'used') { if (!body.vehicleId) throw createHttpError(400, '现车或二手车上架必须关联已有车辆') }
     if (body.listingType === 'new_preorder' && body.vehicleId) throw createHttpError(400, '车型预售不能填写虚构或未确认车辆')
     if (scope.type === 'store') body.storeId = scope.storeId!
@@ -378,7 +378,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
   app.post('/v1/mall/listings/:id/revisions', { preHandler: [app.authenticate] }, async request => {
     await listingScope(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = z.object({ title: z.string().trim().min(1).max(120), media: z.array(z.string().trim().min(1)).max(30).optional(), publicSnapshot: z.record(z.unknown()).optional(), quoteId: z.string().trim().min(1).optional(), newQuote: z.object({ amountCents: z.number().int().positive().max(2147483647), depositCents: z.number().int().nonnegative() }).strict().optional(), expectedVersion: z.coerce.date(), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
+    const body = z.object({ title: z.string().trim().min(1).max(120), media: z.array(z.string().trim().min(1)).max(30).optional(), publicSnapshot: z.record(z.string(), z.unknown()).optional(), quoteId: z.string().trim().min(1).optional(), newQuote: z.object({ amountCents: z.number().int().positive().max(2147483647), depositCents: z.number().int().nonnegative() }).strict().optional(), expectedVersion: z.coerce.date(), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const revision = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT \`id\` FROM \`SalesListing\` WHERE \`id\` = ${id} FOR UPDATE`
       const listing = await tx.salesListing.findUnique({ where: { id }, include: { currentQuote: true } })
@@ -453,7 +453,7 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
   app.patch('/v1/mall/listings/:id', { preHandler: [app.authenticate] }, async request => {
     await listingScope(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = z.object({ title: z.string().trim().min(1).max(120).optional(), media: z.array(z.string().trim().min(1)).max(30).optional(), publicSnapshot: z.record(z.unknown()).optional(), updatedAt: z.coerce.date(), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
+    const body = z.object({ title: z.string().trim().min(1).max(120).optional(), media: z.array(z.string().trim().min(1)).max(30).optional(), publicSnapshot: z.record(z.string(), z.unknown()).optional(), updatedAt: z.coerce.date(), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT \`id\` FROM \`SalesListing\` WHERE \`id\` = ${id} FOR UPDATE`
       const current = await tx.salesListing.findUnique({ where: { id } })

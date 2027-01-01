@@ -27,7 +27,6 @@ try {
   const session = (await login.json()).data
   const profileResponse = await fetch(api + '/v1/users/profile', { headers: { authorization: 'Bearer ' + session.token } })
   assert.equal(profileResponse.status, 200)
-  const profile = (await profileResponse.json()).data
   const actor = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
   await prisma.cooperationPartner.create({ data: { id: partnerId, partnerNo: partnerId, name: '界面验收合作方', entityType: 'company', entityName: '界面验收付款主体', contactName: '测试经办人', contactPhone: '13800000000', status: 'active', createdById: actor.id, updatedById: actor.id, stores: { create: { storeId: 'store_hz_001' } } } })
   const last = await prisma.cooperationBusinessRule.findFirst({ where: { businessType: 'temporary' }, orderBy: { version: 'desc' } })
@@ -36,7 +35,7 @@ try {
   page = await browser.newPage({ viewport: { width: 1440, height: 1100 } })
   const errors: string[] = []
   page.on('pageerror', (error: Error) => errors.push(error.message))
-  await page.addInitScript((value: { token: string; refreshToken: string; profile: unknown }) => localStorage.setItem('daodao-admin-auth', JSON.stringify(value)), { token: session.token, refreshToken: session.refreshToken, profile })
+  await page.context().addCookies([{ name: 'pc_refresh', value: session.refreshToken, domain: new URL(api).hostname, path: '/api/v1/auth', httpOnly: true, sameSite: 'Strict' }])
   await page.goto(site + '/cooperation/services')
   await page.getByRole('heading', { name: '合作服务预约' }).waitFor()
   await page.getByRole('button', { name: '录入服务预约', exact: true }).click()

@@ -1,5 +1,7 @@
+import { openSystemConfig } from '../src/services/system-settings-service.js'
 import type { Prisma } from '@prisma/client'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as paymentGateway from '../src/services/online-payment-gateway.js'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { clearManualVerificationData } from '../src/services/test-data-service.js'
@@ -8,6 +10,8 @@ import { systemSettingsCategories } from '../src/services/system-settings-servic
 import { generateKeyPairSync } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { deleteWechatPem } from '../src/services/wechat-key-material.js'
+
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
@@ -51,6 +55,7 @@ async function login(phone: string, password = 'Passw0rd!') {
   const response = await app.inject({
     method: 'POST',
     url: '/api/v1/auth/login',
+    headers: { 'x-contract-test': `admin-system-login-${phone}` },
     payload: {
       phone,
       password
@@ -66,6 +71,13 @@ async function login(phone: string, password = 'Passw0rd!') {
 async function loginHeadquartersFixture() {
   await prisma.account.update({ where: { id: mobileAdminId }, data: { staffScope: 'headquarters' } })
   return login('13700000000')
+}
+
+async function loginPlatformFixture() {
+  const role = roleDefinitions.find(item => item.code === 'pc_admin')!
+  const token = await loginHeadquartersFixture()
+  await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [{ id: role.id, code: role.code, name: role.name, type: role.type }] } })
+  return token
 }
 
 async function resetMobileAdminState() {
@@ -135,6 +147,7 @@ beforeAll(async () => {
   })
   expect(identity.statusCode).toBe(200)
   expect(identity.json().data.databaseName).toBe(databaseName)
+  console.info('契约测试写前身份已核对', databaseName)
 
   const mobileAdmin = await prisma.account.findUnique({
     where: { phone: '13700000000' }
@@ -200,6 +213,10 @@ describe('admin system rbac audit contract', () => {
       expect(invalid.json().message).toBe('请输入11位有效手机号')
       const invite = await inviteEmployee(phone)
       expect(invite.statusCode, invite.body).toBe(200)
+      expect(invite.headers['cache-control']).toBe('private, no-store')
+      const reset = await app.inject({ method: 'POST', url: base + '/accounts/' + invite.json().data.account.id + '/password-reset', headers, payload: { password: invitePayload.password, reason: '验证发密响应禁止缓存' } })
+      expect(reset.statusCode).toBe(200)
+      expect(reset.headers['cache-control']).toBe('private, no-store')
       const duplicate = await inviteEmployee(phone)
       expect(duplicate.statusCode).toBe(409)
       expect(duplicate.json().message).toBe('该手机号已注册账号')
@@ -242,26 +259,40 @@ describe('admin system rbac audit contract', () => {
     }
   })
   it('微信平台员工配置原值脱敏、保留密钥、合同目录读取和实时撤权', async () => {
-    const role = roleDefinitions.find(item => item.code === 'pc_admin')!
-    const headers = { authorization: 'Bearer ' + await loginHeadquartersFixture() }
-    await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [{ id: role.id, code: role.code, name: role.name, type: role.type }] } })
+    const headers = { authorization: 'Bearer ' + await loginPlatformFixture() }
     const root = '/api/ops/v1/system', path = root + '/settings/payment'
-    const prior = (await app.inject({ url: path, headers })).json().data
+    const readPayment = () => app.inject({ method: 'GET', url: path, headers })
+    const prior = (await readPayment()).json().data
     const secret = 'test-bank-account-only'
     const save = (config: Record<string, unknown>) => app.inject({ method: 'PUT', url: path, headers, payload: { config, reason: '隔离配置契约验证' } })
     const saved = await save({ ...prior.config, bankAccountNo: secret })
     expect(saved.statusCode, saved.body).toBe(200)
     expect(saved.json().data.config.bankAccountNo).toBe('[REDACTED]')
-    expect((await app.inject({ url: root + '/settings', headers })).body).not.toContain(secret)
+    const payment = await readPayment()
+    expect(payment.statusCode).toBe(200)
+    expect(payment.json().data.config.bankAccountNo).toBe('[REDACTED]')
+    expect(payment.body).not.toContain(secret)
+    const health = await app.inject({ url: root + '/settings/map/health', headers })
+    expect(health.statusCode).toBe(200)
+    expect(health.json().data).toMatchObject({ availableCount: 0, keys: [] })
+    const settings = await app.inject({ url: root + '/settings', headers })
+    expect(settings.statusCode).toBe(200)
+    expect(settings.body).not.toContain(secret)
+    expect(settings.json().data.settings).toContainEqual(expect.objectContaining({
+      category: 'payment', label: '支付中心', config: expect.objectContaining({ bankAccountNo: '[REDACTED]' })
+    }))
     expect((await save(saved.json().data.config)).statusCode).toBe(200)
-    expect((await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'payment' } })).value).toMatchObject({ bankAccountNo: secret })
+    const storedPayment = (await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'payment' } })).value
+    expect(storedPayment).not.toMatchObject({ bankAccountNo: secret })
+    expect(openSystemConfig('payment', storedPayment)).toMatchObject({ bankAccountNo: secret })
     expect((await app.inject({ url: root + '/contract-templates', headers })).statusCode).toBe(200)
     await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [] } })
     expect((await save(prior.config)).statusCode).toBe(403)
+    expect((await readPayment()).statusCode).toBe(403)
     for (const route of ['/contract-templates','/settings','/settings/map/health']) expect((await app.inject({ url: root + route, headers })).statusCode).toBe(403)
     for (const route of ['/test-data/clear','/settings/wechat/connection','/settings/wechat/connection/check']) expect((await app.inject({ method:'POST', url: root + route, headers, payload: {} })).statusCode).toBe(403)
   })
-  it('saves one WeChat APIv3 connection with paired merchant files and redacted secrets', async () => {
+  it.each(['admin', 'ops'])('%s saves one WeChat APIv3 connection with paired merchant files and redacted secrets', async (client) => {
     const merchantCert = readFileSync(new URL('./fixtures/wechat-pay/test-merchant-cert.pem', import.meta.url), 'utf8')
     const merchantKey = readFileSync(new URL('./fixtures/wechat-pay/test-merchant-key.pem', import.meta.url), 'utf8')
     const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
@@ -270,19 +301,39 @@ describe('admin system rbac audit contract', () => {
     const fields = { enabled: 'true', mchId: '1234567890', appId: 'wx1234567890abcdef',
       appSecret: 'test-app-secret', apiV3Key: '12345678901234567890123456789012',
       callbackOrigin: 'https://pay.example.test', publicKeyId: 'PUB_KEY_ID_TEST', reason: '测试连接配置' }
+    const pemFiles = { merchantCert, merchantKey, wechatPublicKey: publicPem }
     const chunks = Object.entries(fields).map(([name, value]) => '--' + boundary + '\r\nContent-Disposition: form-data; name="' + name + '"\r\n\r\n' + value + '\r\n')
-    for (const [name, pem] of Object.entries({ merchantCert, merchantKey, wechatPublicKey: publicPem })) {
+    for (const [name, pem] of Object.entries(pemFiles)) {
       chunks.push('--' + boundary + '\r\nContent-Disposition: form-data; name="' + name + '"; filename="' + name + '.pem"\r\nContent-Type: application/x-pem-file\r\n\r\n' + pem + '\r\n')
     }
     chunks.push('--' + boundary + '--\r\n')
-    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/system/settings/wechat/connection',
-      headers: { authorization: 'Bearer ' + adminToken, 'content-type': 'multipart/form-data; boundary=' + boundary },
-      payload: Buffer.from(chunks.join('')) })
+    const authorization = 'Bearer ' + (client === 'ops' ? await loginPlatformFixture() : adminToken)
+    const url = `/api/${client}/v1/system/settings/wechat/connection`
+    const response = client === 'ops'
+      ? await app.inject({ method: 'POST', url, headers: { authorization }, payload: {
+        fields, files: Object.fromEntries(Object.entries(pemFiles).map(([name, content]) => [name, { name: `${name}.pem`, content }]))
+      } })
+      : await app.inject({ method: 'POST', url,
+        headers: { authorization, 'content-type': 'multipart/form-data; boundary=' + boundary },
+        payload: Buffer.from(chunks.join('')) })
     expect(response.statusCode).toBe(200)
     const saved = response.json().data as { merchantCert: { id: string; serialNo: string }; merchantKey: { id: string }; wechatPublicKey: { id: string } }
     const ids = [saved.merchantCert.id, saved.merchantKey.id, saved.wechatPublicKey.id]
     try {
       expect(saved.merchantCert.serialNo).toMatch(/^[A-F0-9]+$/)
+      expect(saved).toMatchObject({ appSecret: '[REDACTED]', apiV3Key: '[REDACTED]' })
+      if (client === 'ops') {
+        const result = { available: true as const, checkedAt: new Date().toISOString() }
+        const check = vi.spyOn(paymentGateway, 'checkWechatConnection').mockResolvedValue(result)
+        try {
+          const checked = await app.inject({ method: 'POST', url: url + '/check', headers: { authorization }, payload: {} })
+          expect(checked.statusCode).toBe(200)
+          expect(checked.json().data).toEqual(result)
+          expect(check).toHaveBeenCalledTimes(1)
+        } finally {
+          check.mockRestore()
+        }
+      }
       const get = await app.inject({ method: 'GET', url: '/api/admin/v1/system/settings/wechat', headers: { authorization: 'Bearer ' + adminToken } })
       expect(get.statusCode).toBe(200)
       expect(get.json().data.config).toMatchObject({ publicKeyId: 'PUB_KEY_ID_TEST', appSecret: '[REDACTED]', apiV3Key: '[REDACTED]' })
@@ -921,9 +972,60 @@ describe('admin system rbac audit contract', () => {
         ])
       }
     })
+    const headers = { authorization: 'Bearer ' + adminToken }
+    const root = '/api/admin/v1/system/settings'
+    const detail = await app.inject({ url: root + '/telematics', headers })
+    const list = await app.inject({ url: root, headers })
+    for (const item of [response, detail, list]) {
+      expect(item.headers['cache-control']).toBe('private, no-store')
+      expect(item.body).not.toMatch(/iot-ak|iot-sk|callback-secret/)
+    }
+    expect(detail.json().data.config).toMatchObject({ apiAccessKey: '[REDACTED]', apiAccessSecret: '[REDACTED]', eventCallbackSecret: '[REDACTED]' })
+    const replay = await app.inject({ method: 'PUT', url: root + '/telematics', headers, payload: { config: detail.json().data.config, reason: '验证原值保留' } })
+    expect(replay.statusCode).toBe(200)
+    const storedTelematics = (await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'telematics' } })).value
+    expect(storedTelematics).not.toMatchObject({ apiAccessKey: 'iot-ak', apiAccessSecret: 'iot-sk', eventCallbackSecret: 'callback-secret' })
+    expect(openSystemConfig('telematics', storedTelematics)).toMatchObject({ apiAccessKey: 'iot-ak', apiAccessSecret: 'iot-sk', eventCallbackSecret: 'callback-secret' })
     expect(JSON.stringify(auditResponse.json())).not.toContain('iot-ak')
     expect(JSON.stringify(auditResponse.json())).not.toContain('iot-sk')
     expect(JSON.stringify(auditResponse.json())).not.toContain('callback-secret')
+  })
+
+  it('preserves other notification channels when an administrator edits a legacy configuration', async () => {
+    const url = '/api/admin/v1/system/settings/notification'
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const where = { category: 'notification' }
+    const prior = await prisma.systemConfig.findUnique({ where })
+    const value = {
+      smsEnabled: true, smsApiEndpoint: 'https://example.com/test/sms/send', smsSignName: '测试', smsTemplateOrderCreated: 'order',
+      wechatSubscribeEnabled: true, wechatSubscribeAppId: 'wx-legacy', wechatSubscribeTemplateOrderStatus: 'status',
+      customerServiceEnabled: true, customerServiceAccountId: 'old', customerServiceWebhookUrl: 'https://example.com/customer'
+    }
+    try {
+      const original = await prisma.systemConfig.upsert({ where, create: { ...where, value }, update: { value } })
+      const read = await app.inject({ url, headers })
+      expect(read.statusCode).toBe(200)
+      const config = read.json().data.config
+      expect(config).toMatchObject({ ...value, smsApiEndpoint: '', smsEnabled: false })
+      const save = (config: Record<string, unknown>) => app.inject({ method: 'PUT', url, headers, payload: { config, reason: '更新客服账号' } })
+      expect((await save(value)).statusCode).toBe(400)
+      expect(await prisma.systemConfig.findUnique({ where })).toEqual(original)
+      const updated = { ...config, customerServiceAccountId: 'new' }
+      const saved = await save(updated)
+      expect(saved.statusCode).toBe(200)
+      expect(saved.json().data.config).toEqual(updated)
+      expect((await prisma.systemConfig.findUniqueOrThrow({ where })).value).toEqual(updated)
+    } finally {
+      if (prior) await prisma.systemConfig.update({ where, data: { value: prior.value as Prisma.InputJsonValue, updatedById: prior.updatedById, updatedAt: prior.updatedAt } })
+      else await prisma.systemConfig.deleteMany({ where })
+    }
+  })
+
+  it('rejects unapproved SMS endpoints before saving settings', async () => {
+    for (const smsApiEndpoint of ['https://127.0.0.1', 'https://169.254.169.254', 'https://example.org', 'http://dysmsapi.aliyuncs.com']) {
+      const response = await app.inject({ method: 'PUT', url: '/api/admin/v1/system/settings/notification', headers: { authorization: 'Bearer ' + adminToken }, payload: { config: { smsApiEndpoint }, reason: '短信地址校验' } })
+      expect(response.statusCode).toBe(400)
+    }
   })
 
   it('persists notification channel settings with audit traceability', async () => {
@@ -947,7 +1049,7 @@ describe('admin system rbac audit contract', () => {
         config: {
           smsEnabled: true,
           smsProvider: 'prod_sms',
-          smsApiEndpoint: 'https://sms.daodao.example/send',
+          smsApiEndpoint: 'https://dysmsapi.aliyuncs.com/',
           smsSignName: '测试签名',
           smsCallbackUrl: 'https://api.daodao.example/api/admin/v1/notifications/sms/callback',
           ...smsTemplates,
@@ -972,7 +1074,7 @@ describe('admin system rbac audit contract', () => {
         config: {
           smsEnabled: true,
           smsProvider: 'prod_sms',
-          smsApiEndpoint: 'https://sms.daodao.example/send',
+          smsApiEndpoint: 'https://dysmsapi.aliyuncs.com/',
           smsSignName: '测试签名',
           smsCallbackUrl: 'https://api.daodao.example/api/admin/v1/notifications/sms/callback',
           ...smsTemplates,
@@ -1043,7 +1145,7 @@ describe('admin system rbac audit contract', () => {
     )
   })
 
-  it('adds and clears marked manual verification test data with audit traceability', async () => {
+  it.each(['admin', 'ops'])('%s adds and clears marked manual verification test data with audit traceability', async (client) => {
     await clearManualVerificationData(prisma)
 
     const emptyOrderCount = await prisma.order.count({
@@ -1062,7 +1164,7 @@ describe('admin system rbac audit contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
-        reason: 'contract test add manual verification data'
+        reason: `${client} contract test add manual verification data`
       }
     })
 
@@ -1193,19 +1295,19 @@ describe('admin system rbac audit contract', () => {
       where: {
         module: 'system',
         action: 'system.test_data.seed',
-        reason: 'contract test add manual verification data'
+        reason: `${client} contract test add manual verification data`
       }
     })
     expect(seedAuditCount).toBe(1)
 
     const clearResponse = await app.inject({
       method: 'POST',
-      url: '/api/admin/v1/system/test-data/clear',
+      url: `/api/${client}/v1/system/test-data/clear`,
       headers: {
-        authorization: `Bearer ${adminToken}`
+        authorization: 'Bearer ' + (client === 'ops' ? await loginPlatformFixture() : adminToken)
       },
       payload: {
-        reason: 'contract test clear manual verification data'
+        reason: `${client} contract test clear manual verification data`
       }
     })
 
@@ -1231,7 +1333,8 @@ describe('admin system rbac audit contract', () => {
       where: {
         module: 'system',
         action: 'system.test_data.clear',
-        reason: 'contract test clear manual verification data'
+        ...(client === 'ops' ? { actorId: mobileAdminId } : {}),
+        reason: `${client} contract test clear manual verification data`
       }
     })
     expect(clearAuditCount).toBe(1)
@@ -1320,7 +1423,28 @@ describe('admin system rbac audit contract', () => {
       const published = await app.inject({ method: 'GET', url: `/api/v1/rules/rental?productType=${productType}` })
       expect(published.json().data).toEqual(saved.json().data)
       const managed = await app.inject({ method: 'GET', url: `${url}?productType=${productType}`, headers })
+      expect(managed.statusCode, managed.body).toBe(200)
+      expect(managed.json().data).toMatchObject(payload)
       expect(managed.json().data).toEqual(published.json().data)
+      const upload = await app.inject({
+        method: 'POST', url: url + '/assets/upload?productType=special-offer&sectionId=mobile-rule',
+        headers: { ...headers, 'content-type': 'multipart/form-data; boundary=rule-image' },
+        payload: Buffer.concat([
+          Buffer.from('--rule-image\r\nContent-Disposition: form-data; name="file"; filename="rule.png"\r\nContent-Type: image/png\r\n\r\n'),
+          Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64'),
+          Buffer.from('\r\n--rule-image--\r\n'),
+        ]),
+      })
+      expect(upload.statusCode, upload.body).toBe(200)
+      const asset = upload.json().data
+      try {
+        expect(asset).toMatchObject({ assetId: expect.any(String), purpose: 'gallery', url: expect.stringMatching(/^https:\/\/media\.test\//) })
+        expect(await prisma.fileAsset.findUniqueOrThrow({ where: { id: asset.assetId } })).toMatchObject({
+          kind: 'rental-rule-special-offer-mobile-rule', uploadedBy: mobileAdminId, url: asset.url, mimeType: 'image/png',
+        })
+      } finally {
+        await prisma.fileAsset.delete({ where: { id: asset.assetId } })
+      }
       const missingSection = await app.inject({ method: 'POST', url: `${url}/assets/upload?productType=special-offer&sectionId=missing-section`, headers })
       expect(missingSection.statusCode).toBe(404)
       await prisma.account.update({ where: { id: mobileAdminId }, data: { roles: [] } })
@@ -1340,8 +1464,11 @@ describe('admin system rbac audit contract', () => {
     await prisma.adminRolePermission.update({ where: { roleCode: role.code }, data: { permissions: ['system.accounts.manage'] } })
     expect((await app.inject({ url: base + 'roles', headers })).statusCode).toBe(403)
     const options = await app.inject({ url: base + 'account-role-options', headers })
-    expect(options.json().data.roles.some((row: {code: string}) => row.code === 'mobile_admin')).toBe(true)
+    expect(options.statusCode, options.body).toBe(200)
+    expect(options.json().data.roles).toContainEqual(expect.objectContaining({ code: 'mobile_admin', type: 'admin', userTypes: ['staff'] }))
+    expect((await app.inject({ url: base + 'account-role-options', headers: { authorization: 'Bearer ' + customerToken } })).statusCode).toBe(403)
     const list = await app.inject({ url: base + 'accounts?keyword=' + mobileAdminId, headers })
+    expect(list.statusCode).toBe(200)
     expect(list.json().data.accounts[0].id).toBe(mobileAdminId)
     const url = base + 'accounts/' + mobileAdminId + '/status'
     const result = await app.inject({ method: 'PATCH', url, headers, payload: { status: 'disabled', reason: '微信停用专项' } })
@@ -1352,8 +1479,14 @@ describe('admin system rbac audit contract', () => {
     headers.authorization = 'Bearer ' + await loginHeadquartersFixture()
     await prisma.adminRolePermission.update({ where: { roleCode: role.code }, data: { permissions: ['system.roles.manage'] } })
     expect((await app.inject({ url: base + 'accounts', headers })).statusCode).toBe(403)
-    const changed = await app.inject({ method: 'PATCH', url: base + 'roles/pc_admin/permissions', headers, payload: { permissions: ['dashboard.view'], reason: '微信撤回角色配置权限' } })
+    expect((await app.inject({ method: 'PATCH', url, headers, payload: { status: 'disabled', reason: '微信停用专项' } })).statusCode).toBe(403)
+    const roleList = await app.inject({ url: base + 'roles', headers })
+    expect(roleList.statusCode).toBe(200)
+    expect(roleList.json().data.roles).toContainEqual(expect.objectContaining({ code: role.code, permissions: ['system.roles.manage'] }))
+    const changePermissions = () => app.inject({ method: 'PATCH', url: base + 'roles/pc_admin/permissions', headers, payload: { permissions: ['dashboard.view'], reason: '微信撤回角色配置权限' } })
+    const changed = await changePermissions()
     expect(changed.statusCode).toBe(200)
+    expect((await changePermissions()).statusCode).toBe(403)
     expect((await app.inject({ url: base + 'roles', headers })).statusCode).toBe(403)
   })
 

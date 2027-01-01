@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -15,7 +16,7 @@ function success<T>(data: T) {
 beforeEach(() => {
   fetchMock.mockReset()
   localStorage.clear()
-  localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'media-token' }))
+  setAccessToken('media-token')
 })
 
 describe('媒体资源中心页面契约', () => {
@@ -68,4 +69,15 @@ describe('媒体资源中心页面契约', () => {
     }
     expect(page).toContain('媒体处理任务')
   })
+})
+
+it('连接测试无参提交并解包追踪结果', async () => {
+  const data = { ok: true, code: 'OSS_CONNECTED', traceId: 'trace' }
+  fetchMock.mockResolvedValueOnce(success(data))
+  const { testOssConnection } = await import('@/api/media-library')
+  expect(await testOssConnection()).toEqual(data)
+  const [url, init] = fetchMock.mock.calls[0]!
+  expect(String(url)).toMatch(/\/admin\/v1\/media-library\/oss\/test-connection$/)
+  expect(init?.method).toBe('POST')
+  expect(init?.body).toBeUndefined()
 })

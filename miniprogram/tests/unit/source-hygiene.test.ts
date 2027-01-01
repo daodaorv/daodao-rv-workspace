@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = process.cwd()
@@ -8,6 +8,23 @@ const root = process.cwd()
 function readSource(relativePath: string) {
   return readFileSync(join(root, relativePath), 'utf8')
 }
+
+test('微信两端按钮样式避开 WXSS 不支持的 :is 列表，并保留交互态和禁用条件', () => {
+  for (const client of ['.', '../mobile-admin']) {
+    const app = readSource(join(client, 'App.vue'))
+    for (const state of [':hover', ':active']) {
+      assert.ok(app.includes(`button[type='primary']:not([plain]):not([disabled])${state}`), `${client} ${state}`)
+    }
+    assert.ok(app.includes("button[type='primary'].button-hover:not([plain]):not([disabled])"))
+    const dirs = client === '.' ? ['components', 'pages'] : ['components', 'pages', 'styles']
+    const files = dirs.flatMap(dir => readdirSync(join(root, client, dir), { recursive: true, encoding: 'utf8' })
+      .filter(file => /\.(vue|s?css)$/.test(file)).map(file => join(dir, file)))
+    for (const file of ['App.vue', ...files]) {
+      const path = join(client, file)
+      assert.doesNotMatch(readSource(path), /:is\([^)]*,/, path)
+    }
+  }
+})
 
 test('uview platform detection explicitly supports HarmonyOS', () => {
   const stickySource = readSource('uni_modules/uview-plus/components/u-sticky/u-sticky.vue')

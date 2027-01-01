@@ -6,7 +6,7 @@ const labels = new Map(Object.entries({
   invoice: { pending: '待开票', issued: '已开票', not_required: '无需开票', blocked: '暂不可开票', ready: '可开票' },
   subOrder: { pending: '待处理', ready: '待履约', fulfilled: '已履约', suspended: '已暂停', cancelled: '已取消', refunded: '已退款' },
   inventory: { pending: '待确认库存', confirmed: '库存已确认', rejected: '库存未通过' },
-  guarantee: { pending: '待支付', frozen: '已冻结', partially_deducted: '部分扣减', deducted: '已扣减', released: '已释放' }
+  guarantee: { held: '已冻结', settled: '已结清', pending: '待支付', frozen: '已冻结', partially_deducted: '部分扣减', deducted: '已扣减', released: '已释放' }
 }).map(([category, values]) => [category, new Map(Object.entries(values))]))
 
 export const enterpriseMasterStatusOptions = [{ value: '', label: '全部状态' }, ...Array.from(labels.get('master'), ([value, label]) => ({ value, label }))]

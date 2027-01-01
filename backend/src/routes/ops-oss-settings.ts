@@ -1,3 +1,4 @@
+import { sealSystemConfig } from '../services/system-settings-service.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
@@ -7,12 +8,14 @@ import { getSystemSettingDefinition, getSystemSettingPayload, redactSystemSettin
 
 export function registerOpsOssSettings(app: FastifyInstance) {
   const path = '/v1/system/settings/oss'
-  app.get(path, { preHandler: [app.authenticate] }, async request => {
+  app.get(path, { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await ensurePlatformStaffPermission(app, request, 'system.settings.manage')
     const { config, updatedAt } = await getSystemSettingPayload(app.prisma, 'oss')
     return success({ config: redactSystemSettingConfig('oss', config), updatedAt })
   })
-  app.put(path, { preHandler: [app.authenticate] }, async request => {
+  app.put(path, { preHandler: [app.authenticate] }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
     await ensurePlatformStaffPermission(app, request, 'system.settings.manage')
     const body = z.object({ config: getSystemSettingDefinition('oss').schema, reason: z.string().trim().min(1).max(200), updatedAt: z.string().datetime().nullable() }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
@@ -21,7 +24,7 @@ export function registerOpsOssSettings(app: FastifyInstance) {
       if (body.config.endpoint !== previous.config.endpoint && body.config.accessKeySecret === '[REDACTED]' && previous.config.accessKeySecret) throw createHttpError(400, '更换存储端点时请重新填写访问密钥')
       const config = { ...body.config, accessKeySecret: body.config.accessKeySecret === '[REDACTED]' ? previous.config.accessKeySecret : body.config.accessKeySecret }
       if (config.enabled && (!config.endpoint || !config.region || !config.bucket || !config.accessKeyId || !config.accessKeySecret || !config.mediaBaseUrl)) throw createHttpError(400, '启用对象存储前请补齐连接参数与凭据')
-      const data = { value: config, updatedById: request.user.sub }
+      const data = { value: sealSystemConfig('oss', config), updatedById: request.user.sub }
       const changed = previous.updatedAt
         ? await tx.systemConfig.updateMany({ where: { category: 'oss', updatedAt: new Date(previous.updatedAt) }, data })
         : await tx.systemConfig.createMany({ data: [{ category: 'oss', ...data }], skipDuplicates: true })

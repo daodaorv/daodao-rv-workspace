@@ -747,7 +747,7 @@ onShow(() => {
 	.purchase-btn {
 		padding: $uni-spacing-lg $uni-spacing-xl;
 		background: var(--dd-action-primary);
-		color: var(--dd-surface);
+		color: var(--dd-action-primary-text);
 		border-radius: $uni-radius-btn;
 		font-size: $uni-font-size-lg;
 		font-weight: bold;
@@ -774,6 +774,11 @@ onShow(() => {
 			opacity: 0.5;
 			box-shadow: none;
 		}
+	}
+	.purchase-btn:not([disabled]):hover,
+	.purchase-btn:not([disabled]):active {
+	  color: var(--dd-action-primary-interactive-text);
+	  background: var(--dd-orange-700);
 	}
 }
 </style>

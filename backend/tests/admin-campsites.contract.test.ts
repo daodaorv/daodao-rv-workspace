@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyWalletCampsiteBookingPayment } from '../src/services/wallet-service.js'
 import { creditWalletFunding, FUNDING_TYPES } from '../src/services/wallet-funding-service.js'
@@ -151,6 +152,7 @@ async function seedPaidCampsiteBooking() {
 
 beforeAll(async () => {
   app = await createApp()
+  await assertIsolatedContractApp(app)
   await app.ready()
   adminToken = await login('13900000000')
 })
@@ -192,15 +194,43 @@ describe('admin campsites contract', () => {
     try {
       const headers = { authorization: 'Bearer ' + await login(staff.phone) }
       const base = '/api/ops/v1/campsites'
-      const options = await app.inject({ url: base + '/store-options', headers })
-      const responsibleStoreId = options.json().data[0].id
+      const url = base + '/store-options'
+      expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401)
+      const options = await app.inject({ method: 'GET', url, headers })
+      expect(options.statusCode, options.body).toBe(200)
+      const activeStores = await prisma.store.findMany({
+        where: { status: 'active' }, select: { id: true, name: true }, orderBy: { name: 'asc' }
+      })
+      expect(activeStores.length).toBeGreaterThan(0)
+      const body = options.json()
+      expect(body.code).toBe(0)
+      expect(body.data).toEqual(activeStores)
+      const responsibleStoreId = body.data[0].id
       const form = { id, name: '隔离营地', type: '湖畔', address: '湖边路', latitude: 31, longitude: 121, coverImage: 'https://example.com/camp.jpg', minPrice: 200, description: '营地说明' }
       expect((await app.inject({ method: 'POST', url: base, headers, payload: form })).statusCode).toBe(400)
-      expect((await app.inject({ method: 'POST', url: base, headers, payload: { ...form, responsibleStoreId } })).statusCode).toBe(200)
-      const site = await app.inject({ method: 'POST', url: base + '/' + id + '/site-types', headers, payload: { name: '标准营位', description: '临湖', area: 25, capacity: 2, price: 220, totalStock: 4 } })
+      const readState = async () => ({
+        camp: await prisma.campsite.findUnique({ where: { id }, include: { siteTypes: true } }),
+        businessAudits: await prisma.adminAuditLog.count({ where: { actorId: staff.id, action: { not: 'system.permission.denied' } } })
+      })
+      const checkDenied = async (request: () => PromiseLike<{ statusCode: number }>) => {
+        await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+        const before = await readState()
+        expect((await request()).statusCode).toBe(403)
+        expect(await readState()).toEqual(before)
+        await prisma.account.update({ where: { id: staff.id }, data: { roles: [role] } })
+      }
+      const addCamp = () => app.inject({ method: 'POST', url: base, headers, payload: { ...form, responsibleStoreId } })
+      await checkDenied(addCamp)
+      expect((await addCamp()).statusCode).toBe(200)
+      expect((await readState()).camp).toMatchObject({ id, responsibleStoreId, siteTypes: [] })
+      const addSite = () => app.inject({ method: 'POST', url: base + '/' + id + '/site-types', headers, payload: { name: '标准营位', description: '临湖', area: 25, capacity: 2, price: 220, totalStock: 4 } })
+      await checkDenied(addSite)
+      const site = await addSite()
       expect(site.statusCode, site.body).toBe(200)
       const pc = await app.inject({ url: '/api/admin/v1/campsites/' + id, headers: { authorization: 'Bearer ' + adminToken } })
       expect(pc.json().data).toMatchObject({ responsibleStoreId, siteTypes: [{ id: site.json().data.id, totalStock: 4, price: 220 }] })
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      expect((await app.inject({ method: 'GET', url, headers })).statusCode).toBe(403)
     } finally {
       await prisma.campsite.deleteMany({ where: { id } })
       await prisma.account.delete({ where: { id: staff.id } })
@@ -223,6 +253,14 @@ describe('admin campsites contract', () => {
       const base = '/api/ops/v1/campsites/bookings'
       const selectStore = (storeId: string) => app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers, payload: { storeId } })
       expect((await selectStore(stores[1].id)).statusCode).toBe(200)
+      const storeOptions = () => app.inject({ method: 'GET', url: '/api/ops/v1/campsites/store-options', headers })
+      await prisma.adminRolePermission.update({
+        where: { roleCode: role.code },
+        data: { permissions: ['campsite.bookings.view', 'campsite.bookings.operate', 'campsite.resources.manage'] }
+      })
+      const denied = await storeOptions()
+      expect(denied.statusCode).toBe(403)
+      expect(denied.json()).toMatchObject({ code: 403, data: null })
       const list = () => app.inject({ url: base + '?campsiteId=' + CAMPSITE_ID, headers })
       const step = (status: string) => app.inject({ method: 'PATCH', url: base + '/' + booking.orderNo + '/status', headers, payload: { status } })
       const outside = await list()

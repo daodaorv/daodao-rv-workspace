@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { rebindChangedRentalCommission } from '../src/services/rental-vehicle-change-commission.js'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -14,10 +15,11 @@ beforeAll(async () => {
   vi.stubEnv('COOPERATION_MANAGEMENT_ENABLED', 'false')
   vi.stubEnv('HANDOFF_SERVICES_ENABLED', 'true')
   app = await createApp()
+  await assertIsolatedContractApp(app)
 })
 afterAll(async () => {
   try {
-    if (!app) return
+    if (!app || !accountIds.length) return
     await app.prisma.$transaction(async (tx) => {
       const createdByFixture = { in: accountIds }
       const serviceOrders = await tx.handoffServiceOrder.findMany({
@@ -221,7 +223,12 @@ it('合作方独立登录并按项目委托，只能看到自己的单和对外�
   expect(employeeLogin.statusCode).toBe(200)
   const operatorHeaders = {authorization:'Bearer '+employeeLogin.json().data.token}
   expect((await app.inject({method:'PUT',url:'/api/v1/auth/workspace',headers:operatorHeaders,payload:{storeId:store.id}})).statusCode).toBe(200)
-  const storeView = await app.inject({url:'/api/ops/v1/handoff-services/orders/'+inspectedOrder.id,headers:operatorHeaders})
+  const customerLogin = await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{phone:'13800000000',password:'Passw0rd!'}})
+  expect(customerLogin.statusCode).toBe(200)
+  const customerHeaders = {authorization:'Bearer '+customerLogin.json().data.token}
+  const detailUrl = '/api/ops/v1/handoff-services/orders/'+inspectedOrder.id
+  expect((await app.inject({url:detailUrl,headers:customerHeaders})).statusCode).toBe(403)
+  const storeView = await app.inject({url:detailUrl,headers:operatorHeaders})
   expect(storeView.statusCode,storeView.body).toBe(200)
   const partnerView = await app.inject({url:base+'/orders/'+inspectedOrder.id,headers:own.headers})
   expect(partnerView.statusCode).toBe(200)

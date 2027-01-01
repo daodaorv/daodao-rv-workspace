@@ -489,7 +489,12 @@ const submitReport = async () => {
   font-size: $dd-mini-button;
   font-weight: 600;
   background: $dd-orange-600;
-  color: $dd-surface;
+  color: var(--dd-action-primary-text);
+}
+.btn-submit:not([disabled]):hover,
+.btn-submit:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .btn-submit::after {

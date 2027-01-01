@@ -17,7 +17,7 @@
       <view v-for="row in state.documents" :key="row.businessType" class="document">
         {{ agreementTitles[row.businessType] }}<template v-if="row.version !== null">第 {{ row.version }} 版</template> · {{ statusLabels[row.status] }}
       </view>
-      <button v-if="Object.keys(state.checked).length" class="confirm" :disabled="state.busy" @click="panel.submit()">确认已勾选的协议</button>
+      <button v-if="Object.keys(state.checked).length" class="confirm" hover-class="button-hover" :disabled="state.busy" @click="panel.submit()">确认已勾选的协议</button>
       <view v-if="state.loaded && !state.records.length" class="note">暂无本人同意记录</view>
       <view v-for="record in state.records" :key="`${record.businessType}-${record.version}-${record.confirmedAt}`" class="document">
         {{ agreementTitles[record.businessType] }}第 {{ record.version }} 版 · 已确认 · {{ sourceLabels[record.source] || '其他入口' }} · {{ formatDate(record.confirmedAt) }}
@@ -86,6 +86,12 @@ function openPdf(row: PublishedDocument) {
 .document { margin-block: .5em; }
 .read, a { color: var(--dd-teal-700, #055E6B); }
 .read { display: inline-block; background: transparent; border: 0; padding: .25em 0; font: inherit; text-decoration: underline; }
-.confirm { color: #2D2D2D; background: var(--dd-orange-600, #FF8A1F); border: 0; border-radius: 6px; padding: .45em .8em; font: inherit; }
+.confirm { color: var(--dd-action-primary-text); background: var(--dd-action-primary); border: 0; border-radius: 6px; padding: .45em .8em; font: inherit; }
+.confirm:not([disabled]):hover,
+.confirm:not([disabled]):active,
+.confirm.button-hover:not([disabled]) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
+}
 .note { margin-top: .55em; color: var(--dd-text-secondary, #5C5C5C); }
 </style>

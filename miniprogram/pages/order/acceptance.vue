@@ -192,7 +192,12 @@ async function afterSign(){message.value='本人签字已保存';await loadList(
 .acceptance-button.primary {
   border-color: $dd-orange-600;
   background: $dd-orange-600;
-  color: $dd-surface;
+  color: var(--dd-action-primary-text);
+}
+.acceptance-button.primary:not([disabled]):hover,
+.acceptance-button.primary:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .acceptance-button.danger {

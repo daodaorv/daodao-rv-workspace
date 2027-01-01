@@ -11,9 +11,10 @@
         <view v-if="current.options"><picker :range="current.options" range-key="name" @change="filter = current.options[$event.detail.value].value"><view>筛选：{{ current.options.find(item => item.value === filter)?.name || '全部' }}</view></picker></view>
         <input v-if="current.search" v-model.trim="keyword" :placeholder="current.search" />
         <button class="action action-primary" :disabled="busy" size="mini" @tap="query">查询</button>
-        <button v-if="tab === 'campaigns'" class="action" size="mini" @tap="editing = !editing">{{ editing ? '收起表单' : '新增方案' }}</button>
+        <view v-if="tab === 'campaigns' && !canManageCampaigns">当前为只读模式，仅可查看充值奖励方案。</view>
+        <button v-if="tab === 'campaigns' && canManageCampaigns" class="action" size="mini" @tap="editing = !editing">{{ editing ? '收起表单' : '新增方案' }}</button>
       </view>
-      <view v-if="tab === 'campaigns' && editing" class="card"><input v-model.trim="name" maxlength="80" placeholder="方案名称" /><input v-model="threshold" type="digit" placeholder="充值门槛（元）" />
+      <view v-if="tab === 'campaigns' && canManageCampaigns && editing" class="card"><input v-model.trim="name" maxlength="80" placeholder="方案名称" /><input v-model="threshold" type="digit" placeholder="充值门槛（元）" />
           <picker :range="['固定金额', '百分比']" @change="percent = Number($event.detail.value) === 1"><view>奖励类型：{{ percent ? '百分比' : '固定金额' }}</view></picker>
           <input v-model="reward" type="digit" :placeholder="percent ? '奖励比例（整数百分比）' : '奖励金额（元）'" />
           <picker mode="date" :value="date" @change="date = $event.detail.value"><view>生效日期：{{ date }}</view></picker><picker mode="time" :value="time" @change="time = $event.detail.value"><view>北京时间：{{ time }}</view></picker>
@@ -21,7 +22,7 @@
       </view>
       <view v-for="row in rows" :key="row.id" class="card">
         <template v-if="tab === 'campaigns'"><view>{{ row.name }} · {{ label(row.status) }}</view><view>满 ¥{{ cents(row.thresholdAmount) }} 奖励 {{ row.rewardType === 'percentage' ? row.rewardAmount + '%' : '¥' + cents(row.rewardAmount) }}</view><view>生效时间：{{ row.startsAt }}{{ row.endsAt ? ' 至 ' + row.endsAt : '' }}</view>
-          <button class="action" v-for="action in transitions[row.status] || []" :key="action" :disabled="busy" size="mini" @tap="setCampaign(row, action)">{{ actionLabels[action] }}</button></template>
+          <template v-if="canManageCampaigns"><button class="action" v-for="action in transitions[row.status] || []" :key="action" :disabled="busy" size="mini" @tap="setCampaign(row, action)">{{ actionLabels[action] }}</button></template></template>
         <template v-else-if="tab === 'ledger'"><view>{{ row.account?.nickname }} · {{ row.type === 'INCOME' ? '收入' : '支出' }} ¥{{ row.amount }}</view><view>{{ label(row.fundingType) }} · 余额 ¥{{ row.balanceAfter }}</view><view>{{ row.relatedId }} {{ row.description }}</view><view>{{ row.createdAt }}</view></template>
         <template v-else-if="tab === 'refunds'"><view>{{ row.refundNo }} · {{ label(row.status) }}</view><view>{{ row.paymentNo }} · 退款本金 ¥{{ cents(row.amount) }}</view><view>{{ row.reason }} {{ row.createdAt }}</view></template>
         <template v-else-if="tab === 'proofs'"><view>{{ row.orderNo }} · {{ label(row.reviewStatus) }}</view><view>转账金额 ¥{{ cents(row.payment?.amount) }} · {{ row.payment?.paymentNo }}</view><view>{{ row.remark }} {{ row.createdAt }}</view><view>{{ row.reviewRemark }}</view><button class="action" v-for="(id, index) in row.assetIds" :key="id" size="mini" @tap="preview(id)">查看凭证 {{ index + 1 }}</button>
@@ -53,6 +54,12 @@ const defs = [
 ]
 const available = computed(() => defs.filter(item => identity.value?.permissions.includes(item.permission) &&
   (identity.value.isPlatformStaff || (identity.value.hasStore && item.key === 'proofs'))))
+const canManageCampaigns = computed(() => identity.value?.isPlatformStaff && identity.value.permissions.includes('finance.wallet_campaigns.manage'))
+function requireCampaignManagement() {
+  if (canManageCampaigns.value && current.value?.key === 'campaigns') return true
+  error.value = '无权管理充值奖励方案'
+  return false
+}
 const canReviewWithdrawal = computed(() => identity.value?.permissions.includes('wallet.withdrawals.review'))
 const canReviewEnterprise = computed(() => identity.value?.isPlatformStaff && identity.value.permissions.includes('payment.review'))
 const showEnterprise = ref(false)
@@ -72,8 +79,12 @@ async function load(n) { const selected=current.value, version=generation, actor
 function query() { applied.value={}; if(filter.value) applied.value[tab.value==='ledger'?'fundingType':'status']=filter.value; if(keyword.value) applied.value[{ledger:'accountId',refunds:'paymentNo',proofs:'orderNo'}[tab.value]]=keyword.value; return run(() => load(1)) }
 function confirm(title,content) { return new Promise(resolve => uni.showModal({title,content,success: result => resolve(result.confirm),fail:()=>resolve(false)})) }
 function change(title,content,path,method,data,onSaved) { return run(async()=>{ const actor=getSessionAccountId(),version=generation; if(!await confirm(title,content) || actor!==getSessionAccountId() || version!==generation) return; await request('/ops/v1'+path,{method,data}); if(actor===getSessionAccountId() && version===generation) { onSaved?.(); await load(1) } }) }
-function createCampaign() { const thresholdCents=Math.round(Number(threshold.value)*100), rewardCents=percent.value?Number(reward.value):Math.round(Number(reward.value)*100); if(!name.value || !Number.isSafeInteger(thresholdCents) || thresholdCents<1 || !Number.isSafeInteger(rewardCents) || rewardCents<1 || (percent.value && rewardCents>100)) {error.value='请填写方案名称、有效门槛和奖励';return} const data={name:name.value,thresholdCents,rewardCents,rewardType:percent.value?'percentage':'fixed',startsAt:date.value+'T'+time.value+':00+08:00'}; return change('保存充值奖励草稿',name.value,current.value.path,'POST',data,()=>{ editing.value=false; name.value='';reward.value='';threshold.value='' }) }
-function setCampaign(row,status) { return change(actionLabels[status]+'奖励方案',row.name,current.value.path+'/'+encodeURIComponent(row.id)+'/status','PATCH',{status}) }
+function createCampaign() {
+  if (!requireCampaignManagement()) return
+  const thresholdCents=Math.round(Number(threshold.value)*100), rewardCents=percent.value?Number(reward.value):Math.round(Number(reward.value)*100); if(!name.value || !Number.isSafeInteger(thresholdCents) || thresholdCents<1 || !Number.isSafeInteger(rewardCents) || rewardCents<1 || (percent.value && rewardCents>100)) {error.value='请填写方案名称、有效门槛和奖励';return} const data={name:name.value,thresholdCents,rewardCents,rewardType:percent.value?'percentage':'fixed',startsAt:date.value+'T'+time.value+':00+08:00'}; return change('保存充值奖励草稿',name.value,current.value.path,'POST',data,()=>{ editing.value=false; name.value='';reward.value='';threshold.value='' }) }
+function setCampaign(row,status) {
+  if (!requireCampaignManagement()) return
+  return change(actionLabels[status]+'奖励方案',row.name,current.value.path+'/'+encodeURIComponent(row.id)+'/status','PATCH',{status}) }
 function review(row,approved) { const action=approved?'approve':'reject', remark=remarks.value[row.id] || ''; if(!approved && !remark){error.value='请填写驳回原因';return} const proof=tab.value==='proofs'; const title=proof?(approved?'确认通过凭证审核':'确认驳回付款凭证'):(approved?'确认通过提现审核':'确认驳回提现审核'); return change(title,proof?row.orderNo:row.withdrawalNo+' · ¥'+row.amount,proof?current.value.path:current.value.path+'/'+encodeURIComponent(row.id)+'/review','POST',proof?{orderNo:row.orderNo,action,remark,paymentNo:row.payment.paymentNo}:{action,remark,secondConfirmText:title}) }
 function transfer(row) { return change('确认提交微信转账',row.withdrawalNo+' · ¥'+row.amount,current.value.path+'/'+encodeURIComponent(row.id)+'/transfer','POST',{}) }
 function preview(id) { return run(async()=>{const actor=getSessionAccountId(); const file=await downloadPhoto('/ops/v1/payments/transfer-proof-assets/'+encodeURIComponent(id)+'/content'); if(actor===getSessionAccountId()) uni.previewImage({urls:[file]})}) }

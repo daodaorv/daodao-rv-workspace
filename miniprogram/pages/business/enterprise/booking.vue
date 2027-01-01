@@ -545,12 +545,23 @@ onPullDownRefresh(async () => {
 
 .submit-btn {
   background: var(--dd-action-primary);
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
+}
+.submit-btn:not([disabled]):hover,
+.submit-btn:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .secondary-btn {
   background: var(--dd-surface);
   border: 1rpx solid var(--dd-line);
   color: var(--dd-nav);
+}
+.phone-warning button:not([disabled]):hover,
+.phone-warning button:not([disabled]):active,
+.phone-warning button.button-hover:not([disabled]) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

@@ -171,10 +171,15 @@ const handleReset = async () => {
 
 .submit-btn {
   background: $dd-orange-600;
-  color: $dd-surface;
+  color: var(--dd-action-primary-text);
   font-size: $dd-mini-button;
   border-radius: $dd-radius;
   min-height: 88rpx;
+}
+.submit-btn:not([disabled]):hover,
+.submit-btn:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .reset-btn {

@@ -35,6 +35,7 @@ function setupPayment(type: string, provider: string, respond = false, server: {
     '@dcloudio/uni-app': { onLoad() {}, onShow(fn) { show = fn }, onBackPress() {} },
     '@/utils/native-payment': { getNativePaymentProvider: () => provider, getPaymentAuthCode: () => 'code' },
     '@/utils/logger': { logger: { error() {} } },
+    '@/utils/use-navigation-bar': { useNavigationBar: () => ({ style: {}, native: false }) },
     '@/utils/auth': { isLoggedIn: () => true },
     '@/utils/paymentReview': { buildTransferPayUrl },
     './payment-amount': { remainingCashAmount },

@@ -32,10 +32,18 @@ describe('app shell navigation', () => {
     return menuGroups.find((group) => group.items.some((item) => item.to === path))?.key
   }
 
+  it('财务查看权限可进入充值奖励方案，调账权限不能替代查看权限', () => {
+    const path = '/finance/recharge-campaigns'
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    expect(router.resolve(path).meta.actionCode).toBe('finance.view')
+    expect(buildAuthorizedMenuItems(new Set(['finance.view'])).some(item => item.to === path)).toBe(true)
+    expect(buildAuthorizedMenuItems(new Set(['finance.wallet.adjust'])).some(item => item.to === path)).toBe(false)
+  })
+
   it('filters sidebar entries by current account permissions', () => {
     const visibleItems = buildAuthorizedMenuItems(new Set(['dashboard.view', 'finance.view']))
 
-    expect(visibleItems.map((item) => item.to)).toEqual(['/', '/mall', '/finance/settlements', '/finance', '/finance/recharge-campaigns'])
+    expect(visibleItems.map((item) => item.to)).toEqual(['/', '/finance/settlements', '/finance', '/finance/recharge-campaigns'])
     expect(visibleItems).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -48,8 +56,8 @@ describe('app shell navigation', () => {
   it('filters grouped sidebar entries by current account permissions', () => {
     const visibleGroups = buildAuthorizedMenuGroups(new Set(['dashboard.view', 'finance.view']))
 
-    expect(visibleGroups.map((group) => group.key)).toEqual(['workspace', 'mall', 'finance'])
-    expect(visibleGroups.find((group) => group.key === 'mall')?.items.map((item) => item.to)).toEqual(['/mall'])
+    expect(visibleGroups.map((group) => group.key)).toEqual(['workspace', 'finance'])
+    expect(visibleGroups.find((group) => group.key === 'mall')).toBeUndefined()
     expect(visibleGroups.find((group) => group.key === 'finance')?.items.map((item) => item.to)).toEqual(['/finance/settlements', '/finance', '/finance/recharge-campaigns'])
     expect(buildAuthorizedMenuItems(new Set(['commission.manage'])).map((item) => item.to)).not.toContain('/finance/settlements')
   })
@@ -345,7 +353,7 @@ describe('app shell navigation', () => {
 
   it('keeps the PC shell in a left-right layout for desktop validation widths', () => {
     const layoutStyles = fs.readFileSync(path.resolve(import.meta.dirname, '../src/styles/main.css'), 'utf8')
-    expect(layoutStyles).toContain('--dd-sidebar-width: 280px')
+    expect(layoutStyles).toContain('--dd-sidebar-width: var(--dd-pc-sidebar-width)')
     expect(appShellSource).toContain('grid-template-columns: var(--dd-sidebar-width) minmax(0, 1fr)')
     expect(appShellSource).toContain('@media (max-width: 900px)')
     expect(appShellSource).not.toContain('@media (max-width: 1080px)')

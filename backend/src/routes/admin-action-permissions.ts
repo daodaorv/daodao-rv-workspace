@@ -1,3 +1,5 @@
+import { ensureSalesAccess } from './sales-access.js'
+import { channelDiffManage } from '../services/system-role-service.js'
 import { parkingCustodyPermission } from '../services/static-parking-access.js'
 import type { FastifyInstance } from 'fastify'
 import { createHttpError, ensureAdminActionPermission } from './admin-helpers.js'
@@ -111,12 +113,14 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['POST'], pattern: /^\/v1\/finance\/invite-rewards\/[^/]+\/settle$/, actionCode: 'finance.invite_rewards.settle' },
   { methods: ['POST'], pattern: /^\/v1\/finance\/channel-callback-jobs\/[^/]+\/retry$/, actionCode: 'finance.channel_callbacks.retry' },
   { methods: ['GET'], pattern: /^\/v1\/finance\/reconciliation\/export$/, actionCode: 'finance.reconciliation.export' },
-  { methods: ['POST'], pattern: /^\/v1\/finance\/reconciliation\/channel-diffs$/, actionCode: 'finance.reconciliation.export' },
-  { methods: ['PATCH'], pattern: /^\/v1\/finance\/reconciliation\/channel-differences\/[^/]+\/review$/, actionCode: 'finance.reconciliation.export' },
+  { methods: ['POST'], pattern: /^\/v1\/finance\/reconciliation\/channel-diffs$/, actionCode: channelDiffManage },
+  { methods: ['PATCH'], pattern: /^\/v1\/finance\/reconciliation\/channel-differences\/[^/]+\/review$/, actionCode: channelDiffManage },
   { methods: ['POST'], pattern: /^\/v1\/finance\/reconciliation\/channel-differences\/[^/]+\/adjustment$/, actionCode: 'finance.reconciliation.adjust' },
   { methods: ['GET'], pattern: /^\/v1\/finance\/reconciliation\/files\/[^/]+\/download$/, actionCode: 'finance.reconciliation.export' },
   { methods: ['POST'], pattern: /^\/v1\/finance\/wallet\/(?:recharges|reversals)$/, actionCode: 'finance.wallet.adjust' },
   { methods: ['POST'], pattern: /^\/v1\/finance\/invite-reward-recoveries\/[^/]+\/recover$/, actionCode: 'finance.invite_rewards.settle' },
+  { methods: ['POST'], pattern: /^\/v1\/finance\/wallet-recharge-campaigns$/, actionCode: 'finance.wallet_campaigns.manage' },
+  { methods: ['PATCH'], pattern: /^\/v1\/finance\/wallet-recharge-campaigns\/[^/]+\/status$/, actionCode: 'finance.wallet_campaigns.manage' },
   { pattern: /^\/v1\/finance(?:\/.*)?$/, actionCode: 'finance.view' },
   { methods: ['POST'], pattern: /^\/v1\/wallet\/withdrawals\/[^/]+\/review$/, actionCode: 'wallet.withdrawals.review' },
   { methods: ['POST'], pattern: /^\/v1\/wallet\/withdrawals\/[^/]+\/transfer$/, actionCode: 'wallet.withdrawals.review' },
@@ -124,7 +128,11 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/fulfillment(?:\/.*)?$/, actionCode: 'fulfillment.dispatch' },
   { pattern: /^\/v1\/service-work-orders(?:\/.*)?$/, actionCode: 'fulfillment.dispatch' },
   { pattern: /^\/v1\/service-packages(?:\/.*)?$/, actionCode: 'fulfillment.dispatch' },
-  { pattern: /^\/v1\/sales-orders(?:\/.*)?$/, actionCode: 'finance.view' },
+  { methods: ['GET'], pattern: /^\/v1\/sales-orders(?:\/[^/]+)?$/, actionCode: 'sales_orders.view' },
+  { methods: ['POST'], pattern: /^\/v1\/sales-orders(?:\/[^/]+\/(?:status|reserve|vehicle|transfer-evidence(?:\/upload)?|delivery))?$/, actionCode: 'sales_orders.manage' },
+  { methods: ['POST'], pattern: /^\/v1\/sales-orders\/[^/]+\/payment$/, actionCode: 'sales_orders.payment' },
+  { methods: ['POST'], pattern: /^\/v1\/sales-orders\/[^/]+\/refund$/, actionCode: 'sales_orders.refund' },
+  { methods: ['POST'], pattern: /^\/v1\/sales-orders\/[^/]+\/complete$/, actionCode: 'sales_orders.complete' },
   { methods: ['GET'], pattern: /^\/v1\/mall\/listings\/options$/, actionCode: 'mall.listings.edit' },
   { methods: ['GET'], pattern: /^\/v1\/mall\/listings(?:\/.*)?$/, actionCode: 'mall.listings.view' },
   { methods: ['POST'], pattern: /^\/v1\/mall\/listings\/[^/]+\/revisions\/[^/]+\/review$/, actionCode: 'mall.listings.review' },
@@ -144,6 +152,11 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['GET'], pattern: /^\/v1\/hosting\/static-parking\/workbench(?:\/vehicles)?$/, actionCode: parkingCustodyPermission },
   { pattern: /^\/v1\/hosting\/static-parking\/[^/]+\/(?:intake|media(?:\/[^/]+)?|records(?:\/[^/]+\/updates)?)$/, actionCode: parkingCustodyPermission },
   { pattern: /^\/v1\/hosting\/static-parking(?:\/.*)?$/, actionCode: 'hosting.operations.manage' },
+  { methods: ['POST'], pattern: /^\/v1\/enterprise-master-orders\/[^/]+\/guarantees$/, actionCode: 'enterprise.guarantees.create' },
+  { methods: ['POST'], pattern: /^\/v1\/enterprise-guarantees\/[^/]+\/pay-wallet$/, actionCode: 'enterprise.guarantees.pay' },
+  { methods: ['POST'], pattern: /^\/v1\/enterprise-guarantees\/[^/]+\/review$/, actionCode: 'enterprise.guarantees.review' },
+  { methods: ['POST'], pattern: /^\/v1\/enterprise-guarantees\/[^/]+\/deduct$/, actionCode: 'enterprise.guarantees.deduct' },
+  { methods: ['POST'], pattern: /^\/v1\/enterprise-guarantees\/[^/]+\/settle$/, actionCode: 'enterprise.guarantees.settle' },
   { methods: ['GET'], pattern: /^\/v1\/enterprise-transfer-proofs(?:\/[^/]+\/assets\/[^/]+\/content)?$/, actionCode: 'payment.review' },
   { methods: ['POST'], pattern: /^\/v1\/enterprise-transfer-proofs\/[^/]+\/review$/, actionCode: 'payment.review' },
   { methods: ['POST'], pattern: /^\/v1\/enterprise-sub-orders\/[^/]+\/requote$/, actionCode: 'enterprise.bookings.manage' },
@@ -179,6 +192,7 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/community\/(?:topics|recommendations)(?:\/.*)?$/, actionCode: 'community.operations.manage' },
   { pattern: /^\/v1\/community\/(?:comments|reports)(?:\/.*)?$/, actionCode: 'community.reports.handle' },
   { pattern: /^\/v1\/content(?:\/.*)?$/, actionCode: 'content.page_decoration.manage' },
+  { methods: ['POST'], pattern: /^\/v1\/media-library\/oss\/test-connection$/, actionCode: 'system.settings.manage' },
   { pattern: /^\/v1\/media-library(?:\/.*)?$/, actionCode: 'content.page_decoration.manage' },
   { pattern: /^\/v1\/help\/feedback(?:\/.*)?$/, actionCode: 'content.customer_service.manage' },
   { pattern: /^\/v1\/conversations(?:\/.*)?$/, actionCode: 'content.customer_service.manage' },
@@ -248,6 +262,7 @@ export function registerAdminActionPermissionHook(app: FastifyInstance) {
       throw createHttpError(403, 'admin action permission required')
     }
 
+    if (actionCode.startsWith('sales_orders.')) return ensureSalesAccess(app, request, actionCode)
     await ensureAdminActionPermission(app, request, actionCode)
   })
 }

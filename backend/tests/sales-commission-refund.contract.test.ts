@@ -1,9 +1,11 @@
+import { salesFinance } from './fixtures/sales-staff.js'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { hasOrderDistributionBasis } from '../src/services/rental-distribution-basis.js'
 
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
+let finance: Awaited<ReturnType<typeof salesFinance>>
 let app: Awaited<ReturnType<typeof createApp>>
 let authorization: string
 let buyerAccountId: string
@@ -15,6 +17,7 @@ const vehicles: string[] = []
 beforeAll(async () => {
   vi.stubEnv('COMMISSION_MANAGEMENT_ENABLED', 'true')
   app = await createApp()
+  finance = await salesFinance(app)
   const expected = new URL(process.env.TEST_DATABASE_URL!).pathname.slice(1)
   expect(expected).toMatch(/^daodao_test_run_[a-z0-9_]+$/)
   const identity = await app.inject({ url: '/ready/identity', headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN! } })
@@ -41,11 +44,11 @@ afterAll(async () => {
     if (plans.length) await app.prisma.commissionPlanScope.deleteMany({ where: { planId: { in: plans } } })
     if (plans.length) await app.prisma.commissionPlan.deleteMany({ where: { id: { in: plans } } })
     if (vehicles.length) await app.prisma.vehicle.deleteMany({ where: { id: { in: vehicles } } })
-  } finally { await app.close() }
+  } finally { await finance?.remove(); await app.close() }
 })
 
 async function post(path: string, payload: Record<string, unknown>) {
-  const response = await app.inject({ method: 'POST', url: base + path, headers: { authorization }, payload })
+  const response = await app.inject({ method: 'POST', url: base + path, headers: { authorization: path.endsWith('/payment') ? finance.payment : path.endsWith('/refund') ? finance.refund : authorization }, payload })
   expect(response.statusCode, response.body).toBe(200)
   return response.json().data
 }
@@ -81,7 +84,7 @@ async function sale(totalAmountCents: number, planId: string, excluded = 0) {
     const payload = { reference, amountCents: cents, evidence: { channel: 'manual_test' } }
     await post(`/${id}/${kind}`, payload)
     if (retry) {
-      const duplicate = await app.inject({ method: 'POST', url: `${base}/${id}/${kind}`, headers: { authorization }, payload })
+      const duplicate = await app.inject({ method: 'POST', url: `${base}/${id}/${kind}`, headers: { authorization: finance[kind] }, payload })
       expect(duplicate.statusCode, duplicate.body).toBe(409)
       expect(await app.prisma.salesTransactionFinancialEvent.count({ where: { orderId: id, eventType: kind, reference } })).toBe(1)
     }

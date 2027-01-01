@@ -62,6 +62,7 @@ export async function createUnifiedBusinessPayment(input: {
   metadata?: Record<string, unknown>
 }) {
   assertUnifiedBusinessType(input.businessType)
+  if (input.businessType === 'enterprise_guarantee') throw paymentError('企业保证金仅支持钱包本金交款', 409)
   if (!Number.isInteger(input.amount) || input.amount <= 0) throw paymentError('支付金额无效', 400)
   const gateway = await prepareOnlinePayment(input.provider, input.authCode)
   const payment = await prisma.$transaction(async tx => {
@@ -200,7 +201,7 @@ export async function settleUnifiedBusinessPayment(notice: PaymentNotice) {
       await createFinancialPosting(tx, { postingType: 'guarantee_freeze', direction: 'internal', amount: payment.amount, accountId: guarantee.accountId, orderId: guarantee.orderId, orderNo: guarantee.orderNo, relatedType: 'order_guarantee_ledger', relatedId: guarantee.id, idempotencyKey: `rental-guarantee-freeze:${payment.id}`, description: '租赁保证金到账并冻结', postedAt: notice.paidAt })
     } else if (payment.businessType === 'enterprise_guarantee') {
       const guarantee = await tx.enterpriseGuaranteeLedger.findUniqueOrThrow({ where: { id: payment.businessId } })
-      if (guarantee.accountId !== payment.accountId || guarantee.status !== 'pending' || guarantee.amount !== payment.amount) throw paymentError('企业保证金支付状态或金额已变化，请财务核查', 409)
+      if (guarantee.version || guarantee.accountId !== payment.accountId || guarantee.status !== 'pending' || guarantee.amount !== payment.amount) throw paymentError('企业保证金支付状态或金额已变化，请财务核查', 409)
       await tx.enterpriseGuaranteeLedger.update({ where: { id: guarantee.id }, data: { status: 'frozen', frozenAmount: guarantee.amount, operatedAt: notice.paidAt } })
     } else if (payment.businessType === 'incident_top_up') {
       await tx.$queryRaw`SELECT o.id FROM \`Order\` o JOIN \`OrderIncidentTopUp\` t ON t.orderId = o.id WHERE t.id = ${payment.businessId} FOR UPDATE`
@@ -271,6 +272,7 @@ export async function createUnifiedBusinessRefundRequest(input: { paymentNo: str
     await tx.$queryRaw`SELECT \`id\` FROM \`BusinessOnlinePayment\` WHERE \`paymentNo\` = ${input.paymentNo} FOR UPDATE`
     const payment = await tx.businessOnlinePayment.findUnique({ where: { paymentNo: input.paymentNo } })
     if (!payment || payment.accountId !== input.accountId || payment.status !== 'success') throw paymentError('支付单不存在或尚未支付', 409)
+    if (payment.businessType === 'enterprise_guarantee') throw paymentError('历史企业保证金请人工核对', 409)
     if (payment.businessType === 'order_guarantee') throw paymentError('租赁保证金按订单履约结果原路退回，不能在此申请退款', 409)
     if (payment.businessType === 'static_parking' || payment.businessType === 'static_parking_renewal') {
       const applicationId = payment.businessType === 'static_parking' ? payment.businessId
@@ -328,6 +330,7 @@ export async function reviewUnifiedBusinessRefund(input: { refundNo: string; app
     const refund = await tx.businessOnlineRefund.findUnique({ where: { refundNo: input.refundNo } })
     if (!refund || refund.status !== 'PENDING_REVIEW') throw paymentError('退款申请不存在或已审核', 409)
     const expectedTypes = input.expectedBusinessTypes ?? (input.expectedBusinessType ? [input.expectedBusinessType] : undefined)
+    if (refund.businessType === 'enterprise_guarantee') throw paymentError('历史企业保证金请人工核对', 409)
     if (expectedTypes ? !expectedTypes.some(type => type === refund.businessType) : ['order_guarantee', 'rental_incident_correction'].includes(refund.businessType)) {
       throw paymentError('退款单不属于当前业务入口', 409)
     }

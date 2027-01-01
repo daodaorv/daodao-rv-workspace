@@ -3,6 +3,8 @@ import { expect, test } from '@playwright/test'
 // The repository Playwright config requires an identity-checked isolated backend.
 test('接待渠道在后台创建、验证、启用后可停用', async ({ page }) => {
   await page.goto('/login')
+  await page.getByPlaceholder('请输入手机号').fill('13900000000')
+  await page.getByPlaceholder('请输入密码').fill('Passw0rd!')
   await page.getByRole('button', { name: '进入工作台' }).click()
   await expect(page).toHaveURL(/\/$/)
   await page.goto('/customer-service/channels')

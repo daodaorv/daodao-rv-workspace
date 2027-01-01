@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import type { Prisma } from '@prisma/client'
-import { resolveRolePermissions } from '../services/system-role-service.js'
+import { channelDiffManage, resolveRolePermissions } from '../services/system-role-service.js'
 import { scopedSessionStore, staffScopeRoles } from '../services/staff-scope-roles.js'
 import { rentalStaffStore } from '../services/rental-handoff-scope.js'
 import { requireActiveCooperationPartner, partnerSelfPermissions } from '../services/cooperation-partner-identity-service.js'
@@ -118,18 +118,21 @@ export async function getAdminAuthorizationContext(
   const effectiveScope = storeId ? 'store' : account.staffScope
   const roles = await staffScopeRoles(app.prisma, request.user.sub, account, effectiveScope, storeId)
   const permissions = await resolveRolePermissions(app.prisma, roles, effectiveScope)
-  if (actionCode && !permissions.includes(actionCode)) {
+  const ossTest = actionCode === 'system.settings.manage' && request.method === 'POST' &&
+    request.routeOptions.url?.endsWith('/media-library/oss/test-connection')
+  if (actionCode && (!permissions.includes(actionCode) || (ossTest && effectiveScope !== 'headquarters'))) {
     await createPermissionDeniedAuditLog(app, request, {
       reason: 'admin action permission required',
       targetType: 'admin_action',
       targetId: actionCode,
       metadata: {
         actionCode,
+        ...(ossTest || [channelDiffManage, 'orders.aftersale.resolutions.manage', 'orders.aftersale.expenses.review', 'vehicles.manage'].includes(actionCode) ? { method: request.method, path: request.url.split('?')[0] } : {}),
         permissions,
         roles: roles.map((role) => role.code)
       }
     })
-    throw createHttpError(403, 'admin action permission required')
+    throw createHttpError(403, ossTest ? '没有系统设置管理权限' : 'admin action permission required')
   }
 
   return {
@@ -145,17 +148,18 @@ export async function getAdminAuthorizationContext(
 }
 
 // A temporary switch to a store session does not revoke headquarters eligibility.
-export async function hasPlatformStaffPermission(db: Prisma.TransactionClient, accountId: string, action: string, session?: { sessionId?: string }) {
+export async function hasPlatformStaffPermission(db: Prisma.TransactionClient, accountId: string, action: string | readonly string[], session?: { sessionId?: string }) {
   const account = await db.account.findFirst({
     where: { id: accountId, userType: 'staff', staffScope: 'headquarters', status: 'active' }, select: { roles: true, usesScopedRoleGrants: true }
   })
   if (!account) return false
   if (session && account.usesScopedRoleGrants && await scopedSessionStore(db, accountId, session.sessionId)) throw createHttpError(403, '请先切换到总部工作台')
   const roles = await staffScopeRoles(db, accountId, account, 'headquarters', null)
-  return (await resolveRolePermissions(db, roles)).includes(action)
+  const permissions = await resolveRolePermissions(db, roles)
+  return typeof action === 'string' ? permissions.includes(action) : action.some(code => permissions.includes(code))
 }
 
-export async function ensurePlatformStaffPermission(app: FastifyInstance, request: { user: { sub: string; userType?: string; sessionId?: string } }, action: string) {
+export async function ensurePlatformStaffPermission(app: FastifyInstance, request: { user: { sub: string; userType?: string; sessionId?: string } }, action: string | readonly string[]) {
   if (request.user.userType !== 'staff') throw createHttpError(403, '请使用员工账号')
   if (!await hasPlatformStaffPermission(app.prisma, request.user.sub, action, request.user)) {
     throw createHttpError(403, '当前账号没有平台操作权限')

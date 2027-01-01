@@ -255,7 +255,7 @@ export default {
   width: calc(100% - 64rpx);
   height: 88rpx;
   background: $uni-color-primary;
-  color: $uni-text-color-inverse;
+  color: var(--dd-action-primary-text);
   border-radius: $uni-radius-btn;
   font-size: $uni-font-size-lg;
   font-weight: 600;
@@ -268,5 +268,10 @@ export default {
     transform: scale(0.98);
     opacity: 0.9;
   }
+}
+.submit-btn:not([disabled]):hover,
+.submit-btn:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

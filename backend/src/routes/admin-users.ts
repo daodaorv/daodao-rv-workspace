@@ -1,3 +1,4 @@
+import { csvEscape } from '../lib/csv.js'
 import type { FastifyInstance } from 'fastify'
 import type { Contact, Prisma } from '@prisma/client'
 import { z } from 'zod'
@@ -401,12 +402,7 @@ async function toUserListItem(app: FastifyInstance, user: UserWithRelations) {
   }
 }
 
-function escapeCsvValue(value: unknown) {
-  const text = value === null || value === undefined ? '' : String(value)
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
-function buildUserExportCsv(rows: Array<Record<string, unknown>>) {
+export function buildUserExportCsv(rows: Array<Record<string, unknown>>) {
   const columns = [
     'id',
     'phone',
@@ -429,7 +425,7 @@ function buildUserExportCsv(rows: Array<Record<string, unknown>>) {
 
   return [
     columns.join(','),
-    ...rows.map((row) => columns.map((column) => escapeCsvValue(row[column])).join(','))
+    ...rows.map((row) => columns.map((column) => csvEscape(row[column])).join(','))
   ].join('\n')
 }
 
@@ -801,6 +797,7 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
 
     const amount = yuanToCents(body.amount)
     const freeze = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM Account WHERE id = ${id} FOR UPDATE`
       const availability = await getWalletAvailability(tx, id)
       if (!availability) {
         throw createHttpError(404, 'user not found')
@@ -873,6 +870,7 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
       if (!existing) {
         throw createHttpError(404, 'wallet freeze ledger not found')
       }
+      if (existing.relatedType === 'enterprise_guarantee_ledger' || ['enterprise_vehicle', 'enterprise_traffic'].includes(existing.freezeType)) throw createHttpError(409, '历史企业保证金请人工核对')
       if (existing.status !== 'active') {
         throw createHttpError(409, 'wallet freeze ledger is not active')
       }
@@ -924,6 +922,7 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
     await findUserOrThrow(app, id)
 
     const result = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM Account WHERE id = ${id} FOR UPDATE`
       const existing = await tx.walletFreezeLedger.findFirst({
         where: {
           id: freezeId,
@@ -935,6 +934,7 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
       if (!existing) {
         throw createHttpError(404, 'wallet freeze ledger not found')
       }
+      if (existing.relatedType === 'enterprise_guarantee_ledger' || ['enterprise_vehicle', 'enterprise_traffic'].includes(existing.freezeType)) throw createHttpError(409, '历史企业保证金请人工核对')
       if (existing.status !== 'active') {
         throw createHttpError(409, 'wallet freeze ledger is not active')
       }
@@ -954,11 +954,8 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
       }
 
       const before = toWalletFreezeLedgerPayload(existing)
-      const consumed = await consumeWalletFunds(tx, { accountId: id, amount: existing.remainingAmount, relatedType: 'wallet_freeze', relatedId: existing.id, description: existing.reason })
-      const balanceAfter = consumed.balanceAfter
-
       const updated = await tx.walletFreezeLedger.update({
-        where: { id: freezeId },
+        where: { id: freezeId, accountId: id, status: 'active', remainingAmount: existing.remainingAmount },
         data: {
           status: 'deducted',
           remainingAmount: 0,
@@ -969,6 +966,13 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
         },
         include: walletFreezeLedgerInclude
       })
+
+      const consumed = await consumeWalletFunds(tx, { accountId: id, amount: existing.remainingAmount, relatedType: 'wallet_freeze', relatedId: existing.id, description: existing.reason })
+        .catch((error: unknown) => {
+          if (error instanceof Error && error.message === '钱包余额不足') throw createHttpError(409, '扣除其余冻结后钱包余额不足')
+          throw error
+        })
+      const balanceAfter = consumed.balanceAfter
 
       const transaction = await createWalletTransaction(tx, {
         accountId: id,

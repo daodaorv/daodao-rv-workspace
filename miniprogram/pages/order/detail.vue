@@ -1,9 +1,9 @@
 <template>
-	<view class="order-detail-page">
-		<view class="detail-nav" :style="{ paddingTop: statusBarHeight + 'px' }">
+	<view class="order-detail-page" :style="navigationStyle">
+		<view class="detail-nav">
 			<button class="nav-back" aria-label="退出详情" @tap="returnToOrderList()">
 				<u-icon name="arrow-left" size="20" color="#20242b"></u-icon>
-				<text class="nav-title">订单详情</text>
+				<text class="nav-title">{{ nativeNavigation ? '返回订单' : '订单详情' }}</text>
 			</button>
 		</view>
 
@@ -347,7 +347,7 @@
 		<!-- 底部操作栏 (Fixed) -->
 		<view class="bottom-bar">
 			<CustomerServiceEntry class="service-btn" :order-id="['rental', 'vehicle'].includes(order.orderType) ? order.id : undefined">
-				<u-icon name="server-man" size="20" color="#4E5969"></u-icon>
+				<image class="vi-icon" src="/static/icons/customer-service.png" mode="aspectFit" />
 				<text>联系客服</text>
 			</CustomerServiceEntry>
 			<view v-if="orderLoaded" class="action-group">
@@ -367,11 +367,14 @@
 </template>
 
 <script setup lang="ts">
+import { useNavigationBar } from '@/utils/use-navigation-bar'
 import CustomerServiceEntry from '@/components/CustomerServiceEntry.vue'
 import { getRentalRefundSummaryCard } from './refund-summary';
 import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue';
 import PaymentPasswordPrompt from '../../components/PaymentPasswordPrompt.vue';
+const { style: navigationStyle, native: nativeNavigation } = useNavigationBar()
+
 const paymentPasswordPrompt = ref<InstanceType<typeof PaymentPasswordPrompt> | null>(null);
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import dayjs from 'dayjs';
@@ -401,7 +404,6 @@ import { returnToOrderList } from '@/utils/order-list-navigation';
 import type { OrderTransaction } from '@/api/wallet';
 import { getOrderTransactionMethod, getOrderTransactionStatus } from '@/utils/order-transaction-display';
 
-const statusBarHeight = ref(0);
 const unifiedAcceptanceEnabled = import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true';
 function openVehicleAcceptance() {
   uni.navigateTo({ url: '/pages/order/acceptance?orderId=' + encodeURIComponent(currentOrderId.value) });
@@ -843,8 +845,6 @@ const payIncidentTopUp = async (item: { id: string; status: string; expiresAt: s
 }
 
 onLoad((options: any) => {
-	const sys = uni.getSystemInfoSync();
-	statusBarHeight.value = sys.statusBarHeight || 0;
 
 	// 支持通过 id 或 orderNo 参数加载订单详情
 	const orderId = options.id || options.orderNo;
@@ -1085,7 +1085,7 @@ const copyText = (text: string) => {
 
 <style scoped lang="scss">
 .order-detail-page {
-	height: 100vh;
+	height: calc(100vh - var(--window-top, 0px));
 	background-color: $uni-bg-color;
 	display: flex;
 	flex-direction: column;
@@ -1095,11 +1095,10 @@ const copyText = (text: string) => {
 	flex-shrink: 0;
 	display: flex;
 	align-items: center;
-	height: 44px;
-	box-sizing: content-box;
+	min-height: var(--navigation-row);
+	padding: var(--navigation-top) max(16rpx, var(--navigation-right)) 0 max(16rpx, var(--navigation-left));
 	background: $uni-bg-color-card;
 	border-bottom: 1rpx solid $uni-border-color;
-	padding-left: 16rpx;
 }
 
 .nav-back {
@@ -1694,11 +1693,14 @@ const copyText = (text: string) => {
 
 	&.primary {
 		background: $uni-color-primary;
-		color: $uni-text-color-inverse;
+		color: var(--dd-action-primary-text);
 		border: 1rpx solid $uni-color-primary;
 		font-weight: bold;
-
-		&:active { background: $dd-orange-700; }
+		&:not([disabled]):hover,
+		&:not([disabled]):active {
+			color: var(--dd-action-primary-interactive-text);
+			background: var(--dd-orange-700);
+		}
 	}
 
 	&:active {
@@ -1707,4 +1709,6 @@ const copyText = (text: string) => {
 
 	&::after { border: none; }
 }
+
+.vi-icon { width: 44rpx; height: 44rpx; flex-shrink: 0; }
 </style>

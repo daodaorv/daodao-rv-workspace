@@ -1,3 +1,4 @@
+import { openSystemConfig } from '../src/services/system-settings-service.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { vi } from 'vitest'
 import { Prisma } from '@prisma/client'
@@ -7,15 +8,31 @@ import { hashPassword } from '../src/lib/auth.js'
 import { buildMediaObjectKey } from '../src/lib/media-key.js'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
-import { testOssConfig } from './fixtures/oss-config-mock.js'
+import * as oss from '../src/services/oss-config-service.js'
+import { memoryOss, testOssConfig } from './fixtures/oss-config-mock.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
+const diagnostics: unknown[] = []
 let adminToken = ''
 let originalPermissions: unknown = null
 
 beforeAll(async () => {
   app = await createApp()
+  app.addHook('onRequest', async request => {
+    if (!request.url.includes('/oss/test-connection')) return
+    const capture = (value: unknown, message?: string) => {
+      if (message === '对象存储连接测试') diagnostics.push(value)
+    }
+    request.log.info = capture
+    request.log.warn = capture
+  })
   await app.ready()
+  const identity = await app.inject({ url: '/ready/identity', headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN } })
+  expect(identity.statusCode).toBe(200)
+  const database = new URL(process.env.TEST_DATABASE_URL ?? '').pathname.slice(1)
+  expect(database).toMatch(/^daodao_test_run_[a-z0-9-]+$/)
+  expect(identity.json().data.databaseName).toBe(database)
+  console.info('契约测试写前身份已核对', database)
   const role = await prisma.adminRolePermission.findUnique({ where: { roleCode: 'pc_admin' } })
   originalPermissions = role?.permissions ?? null
   const permissions = Array.isArray(role?.permissions) ? [...role.permissions, 'content.page_decoration.manage', 'system.settings.manage'] : ['content.page_decoration.manage', 'system.settings.manage']
@@ -28,6 +45,43 @@ beforeAll(async () => {
 afterAll(async () => { await prisma.adminRolePermission.update({ where: { roleCode: 'pc_admin' }, data: { permissions: originalPermissions as any } }).catch(() => undefined); await app.close() })
 
 describe('media library API contract', () => {
+  it.each(['admin', 'ops'])('%s 连接测试只使用预设，成功与失败仅返回状态及可关联的追踪号', async prefix => {
+    const post = () => app.inject({ method: 'POST', url: `/api/${prefix}/v1/media-library/oss/test-connection?region=ignored`,
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { bucket: 'ignored', endpoint: 'ignored', pathPrefix: 'ignored', enabled: false } })
+    const list = vi.spyOn(memoryOss, 'list')
+    const resolve = vi.spyOn(oss, 'resolveOssConfig')
+    const create = vi.spyOn(oss, 'createOssClient')
+    const traces = new Set<string>()
+    async function check(status: number, code: string, message: string) {
+      const response = await post()
+      expect(response.statusCode).toBe(status)
+      const data = { ok: status === 200, code, traceId: expect.stringMatching(/^[\w-]{21}$/) }
+      expect(response.json()).toEqual({ code: status === 200 ? 0 : status, message, data })
+      expect(diagnostics.splice(0)).toEqual([{ ...data, traceId: response.json().data.traceId }])
+      traces.add(response.json().data.traceId)
+    }
+    try {
+      await check(200, 'OSS_CONNECTED', '连接成功')
+      expect(create).toHaveBeenCalledWith(testOssConfig)
+      expect(list).toHaveBeenCalledWith({ prefix: '', 'max-keys': 1 }, {})
+      list.mockRejectedValueOnce(new Error('上游敏感详情'))
+      await check(502, 'OSS_CONNECTION_FAILED', '连接失败，请稍后重试')
+      resolve.mockResolvedValueOnce({ ...testOssConfig, enabled: false })
+      await check(409, 'OSS_NOT_CONFIGURED', '存储配置不可用，请检查系统设置')
+      resolve.mockRejectedValueOnce(new Error('配置读取详情'))
+      await check(502, 'OSS_CONNECTION_FAILED', '连接失败，请稍后重试')
+      create.mockImplementationOnce(() => { throw new Error('初始化详情') })
+      await check(502, 'OSS_CONNECTION_FAILED', '连接失败，请稍后重试')
+      expect(traces.size).toBe(5)
+      expect(list).toHaveBeenCalledTimes(2)
+    } finally {
+      list.mockRestore()
+      resolve.mockRestore()
+      create.mockRestore()
+    }
+  })
+
+
   it('仅对已回滚的事务冲突或原始 SQL 死锁最多尝试三次', async () => {
     const options = { isolationLevel: 'Serializable' } as const
     const conflict = new Prisma.PrismaClientKnownRequestError('冲突', { code: 'P2034', clientVersion: Prisma.prismaVersion.client })
@@ -206,14 +260,51 @@ describe('media library API contract', () => {
     const name = '微信媒体测试目录'
     let assetId = '', folderId = ''
     try {
-      const folder = await app.inject({ method: 'POST', url: base + '/folders', headers, payload: { name } })
+      const job = await prisma.mediaPromotionJob.create({ data: {
+        operationKey: staff.id, actorId: staff.id, ownerType: 'content_page', ownerId: 'home',
+        status: 'failed', attempts: 8, plan: [], lastError: '测试内部错误',
+      } })
+      const jobs = await app.inject({ method: 'GET', url: base + '/promotions?status=failed&page=1&pageSize=20', headers })
+      expect(jobs.statusCode, jobs.body).toBe(200)
+      const result = jobs.json().data
+      expect(result.pagination).toMatchObject({ current: 1, pageSize: 20, total: await prisma.mediaPromotionJob.count({ where: { status: 'failed' } }) })
+      const listed = result.items.find((item: { id: string }) => item.id === job.id)
+      expect(listed).toMatchObject({ ownerType: 'content_page', ownerId: 'home', status: 'failed', attempts: 8 })
+      expect(listed).not.toHaveProperty('plan')
+      expect(listed).not.toHaveProperty('lastError')
+
+      const createFolder = () => app.inject({ method: 'POST', url: base + '/folders', headers, payload: { name } })
+      const folderByName = () => prisma.mediaAssetFolder.findUnique({ where: { name } })
+      expect(await folderByName()).toBeNull()
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      const deniedFolder = await createFolder()
+      expect(deniedFolder.statusCode, deniedFolder.body).toBe(403)
+      expect(await folderByName()).toBeNull()
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [role] } })
+      const folder = await createFolder()
       expect(folder.statusCode, folder.body).toBe(200)
       folderId = folder.json().data.id
+      expect(await folderByName()).toMatchObject({ id: folderId, name })
       const payload = Buffer.concat([Buffer.from('--media-test\r\nContent-Disposition: form-data; name="relativePath"\r\n\r\nfolder/asset.jpg\r\n--media-test\r\nContent-Disposition: form-data; name="file"; filename="asset.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'), Buffer.from([255,216,255,217]), Buffer.from('\r\n--media-test--\r\n')])
-      const response = await app.inject({ method: 'POST', url: base + '/assets/upload', headers: { ...headers, 'content-type': 'multipart/form-data; boundary=media-test' }, payload })
+      const upload = () => app.inject({ method: 'POST', url: base + '/assets/upload', headers: { ...headers, 'content-type': 'multipart/form-data; boundary=media-test' }, payload })
+      const uploadState = async () => ({
+        assets: await prisma.fileAsset.count({ where: { uploadedBy: staff.id } }),
+        objects: memoryOss.keys().sort(),
+      })
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      const beforeUpload = await uploadState()
+      const deniedUpload = await upload()
+      expect(deniedUpload.statusCode, deniedUpload.body).toBe(403)
+      expect(await uploadState()).toEqual(beforeUpload)
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [role] } })
+      const response = await upload()
       expect(response.statusCode, response.body).toBe(200)
       assetId = response.json().data.id
+      const saved = await prisma.fileAsset.findUniqueOrThrow({ where: { id: assetId } })
+      expect(saved).toMatchObject({ uploadedBy: staff.id, relativePath: 'folder/asset.jpg', kind: 'media-library' })
+      expect(memoryOss.has(saved.objectKey!)).toBe(true)
       const moved = await app.inject({ method: 'PATCH', url: base + '/assets/' + assetId + '/folder', headers, payload: { folderId } })
+      expect(moved.statusCode, moved.body).toBe(200)
       expect(moved.json().data).toMatchObject({ relativePath: 'folder/asset.jpg', folderId })
       const pc = await app.inject({ url: '/api/admin/v1/media-library/directories?prefix=folder', headers: { authorization: 'Bearer ' + adminToken } })
       expect(pc.json().data.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: assetId, folderId })]))
@@ -221,9 +312,14 @@ describe('media library API contract', () => {
       expect((await app.inject({ url: base + '/assets?visibility=private', headers })).statusCode).toBe(403)
       expect((await app.inject({ url: base + '/promotions', headers })).statusCode).toBe(403)
       await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      const deniedMove = await app.inject({ method: 'PATCH', url: base + '/assets/' + assetId + '/folder', headers, payload: { folderId: null } })
+      expect(deniedMove.statusCode).toBe(403)
+      expect(await prisma.fileAsset.findUniqueOrThrow({ where: { id: assetId } })).toMatchObject({ folderId, relativePath: 'folder/asset.jpg' })
       expect((await app.inject({ method: 'DELETE', url: base + '/assets/' + assetId, headers })).statusCode).toBe(403)
+      expect((await app.inject({ method: 'POST', url: base + '/cleanup', headers, payload: { dryRun: true } })).statusCode).toBe(403)
       expect((await app.inject({ method: 'POST', url: base + '/cleanup', headers, payload: { dryRun: false } })).statusCode).toBe(403)
     } finally {
+      await prisma.mediaPromotionJob.deleteMany({ where: { operationKey: staff.id } })
       if (assetId) await prisma.fileAsset.deleteMany({ where: { id: assetId } })
       if (folderId) await prisma.mediaAssetFolder.deleteMany({ where: { id: folderId } })
       await prisma.account.delete({ where: { id: staff.id } })
@@ -242,14 +338,29 @@ describe('media library API contract', () => {
       const before = (await app.inject({ url: path, headers })).json().data
       const config = { ...before.config, enabled: false, accessKeySecret: 'isolated-storage-fixture' }
       const change = { method: 'PUT' as const, url: path, headers, payload: { config, reason: '隔离存储权限验证', updatedAt: before.updatedAt } }
+      const state = async () => ({
+        config: await prisma.systemConfig.findUnique({ where: { category: 'oss' } }),
+        audits: await prisma.adminAuditLog.count({ where: { actorId: staff.id, action: { not: 'system.permission.denied' } } })
+      })
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
+      const snapshot = await state()
+      expect((await app.inject(change)).statusCode).toBe(403)
+      expect(await state()).toEqual(snapshot)
+      await prisma.account.update({ where: { id: staff.id }, data: { roles: [role] } })
       const response = await app.inject(change)
       expect(response.statusCode, response.body).toBe(200)
       expect(response.body).not.toContain(config.accessKeySecret)
       expect(response.json().data.config.accessKeySecret).toBe('[REDACTED]')
+      const read = await app.inject({ url: path, headers })
+      expect(read.statusCode).toBe(200)
+      expect(read.body).not.toContain(config.accessKeySecret)
+      expect(read.json().data).toMatchObject({ updatedAt: response.json().data.updatedAt, config: { enabled: false, accessKeySecret: '[REDACTED]' } })
       expect((await app.inject(change)).statusCode).toBe(409)
       const second = await app.inject({ ...change, payload: { ...change.payload, config: response.json().data.config, updatedAt: response.json().data.updatedAt } })
       expect(second.statusCode).toBe(200)
-      expect((await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'oss' } })).value).toMatchObject({ accessKeySecret: config.accessKeySecret })
+      const storedOss = (await prisma.systemConfig.findUniqueOrThrow({ where: { category: 'oss' } })).value
+      expect(storedOss).not.toMatchObject({ accessKeySecret: config.accessKeySecret })
+      expect(openSystemConfig('oss', storedOss)).toMatchObject({ accessKeySecret: config.accessKeySecret })
       await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
       expect((await app.inject({ url: path, headers })).statusCode).toBe(403)
     } finally {
@@ -377,6 +488,59 @@ describe('media library API contract', () => {
       await prisma.fileAsset.deleteMany({ where: { id: asset.id } })
     }
   })
+  it.each(['清理过期草稿', '删除单个素材'])('平台管理员在移动端只能试算，%s 仅电脑端可执行', async action => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const cleanup = action === '清理过期草稿'
+    const session = await prisma.mediaUploadSession.create({ data: {
+      domain: 'media-library', purpose: 'gallery', visibility: 'public', createdBy: 'media-contract', expiresAt: new Date(0)
+    } })
+    const key = `public/media-library/${session.id}/gallery/test.jpg`
+    await memoryOss.put(key, 'test')
+    const asset = await prisma.fileAsset.create({ data: {
+      url: `https://media.test/${key}`, path: key, objectKey: key, uploadSessionId: session.id,
+      storageProvider: 'oss', mimeType: 'image/jpeg', filename: 'test.jpg', kind: 'media-library', size: 4
+    } })
+    const where = { id: asset.id }
+    const audit = () => prisma.adminAuditLog.count({ where: { action: 'media.upload_session.cleanup' } })
+    const before = await audit()
+    const remove = vi.spyOn(memoryOss, 'delete')
+    const execute = (prefix: 'ops' | 'admin') => {
+      const base = `/api/${prefix}/v1/media-library`
+      return cleanup
+        ? app.inject({ method: 'POST', url: `${base}/cleanup`, headers, payload: { dryRun: false, limit: 1 } })
+        : app.inject({ method: 'DELETE', url: `${base}/assets/${asset.id}`, headers })
+    }
+    try {
+      if (cleanup) {
+        for (const payload of [{ limit: 1 }, { dryRun: true, limit: 1 }]) {
+          const preview = await app.inject({ method: 'POST', url: '/api/ops/v1/media-library/cleanup', headers, payload })
+          expect(preview.statusCode).toBe(200)
+          expect(preview.json().data).toMatchObject({ dryRun: true, inspected: 1, cleanedAssets: 0, cleanedSessions: 0, failed: [] })
+        }
+      }
+      const denied = await execute('ops')
+      expect(denied.statusCode, denied.body).toBe(403)
+      expect(denied.json().code).toBe(403)
+      expect(remove).not.toHaveBeenCalled()
+      expect(memoryOss.has(key)).toBe(true)
+      expect(await prisma.fileAsset.findUnique({ where })).toEqual(asset)
+      expect(await prisma.mediaUploadSession.findUnique({ where: { id: session.id } })).toEqual(session)
+      expect(await prisma.mediaDeletionObject.findUnique({ where })).toBeNull()
+      expect(await audit()).toBe(before)
+      const allowed = await execute('admin')
+      expect(allowed.statusCode, allowed.body).toBe(200)
+      expect(allowed.json().data).toMatchObject(cleanup ? { dryRun: false, cleanedAssets: 1, cleanedSessions: 1 } : { deleted: true })
+      expect(memoryOss.has(key)).toBe(false)
+      expect(await prisma.fileAsset.findUnique({ where })).toBeNull()
+    } finally {
+      remove.mockRestore()
+      await memoryOss.delete(key)
+      await prisma.mediaDeletionObject.deleteMany({ where })
+      await prisma.fileAsset.deleteMany({ where })
+      await prisma.mediaUploadSession.delete({ where: { id: session.id } })
+    }
+  })
+
   it('rejects deletion of a missing asset without mutating data', async () => {
     const response = await app.inject({ method: 'DELETE', url: '/api/admin/v1/media-library/assets/not-found-asset', headers: { authorization: `Bearer ${adminToken}` } })
     expect(response.statusCode).toBe(404)

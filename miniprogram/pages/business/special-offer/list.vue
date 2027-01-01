@@ -605,8 +605,13 @@ const goToDetail = (offerId: string) => {
           &.action-primary {
             border-color: var(--dd-action-primary);
             background: var(--dd-action-primary);
-            color: var(--dd-surface);
-          }
+            color: var(--dd-action-primary-text);
+		&:not([disabled]):hover,
+		&:not([disabled]):active {
+			color: var(--dd-action-primary-interactive-text);
+			background: var(--dd-orange-700);
+		}
+	}
 
           &:active {
             transform: scale(0.98);

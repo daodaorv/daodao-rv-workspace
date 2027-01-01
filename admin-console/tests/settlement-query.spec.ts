@@ -2,6 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { listSalesOrders } from '../src/api/sales-orders'
 import { listCommissionSettlementBatches, listCommissionAllocations, listMyCommissionSettlementBatches } from '../src/api/commission'
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ sales: { read: true } }) }))
+
 afterEach(() => vi.unstubAllGlobals())
 
 it('未选择或清空筛选条件时不向销售及分润接口发送空枚举', async () => {

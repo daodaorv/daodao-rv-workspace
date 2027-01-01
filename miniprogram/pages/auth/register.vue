@@ -433,7 +433,7 @@ onUnmounted(() => {
 		width: 100%;
 		height: 96rpx;
 		background: $uni-color-primary;
-		color: $uni-text-color-inverse;
+		color: var(--dd-action-primary-text);
 		font-size: $uni-font-size-md;
 		font-weight: 600;
 		border-radius: $uni-radius-btn;
@@ -451,6 +451,11 @@ onUnmounted(() => {
 			background: $uni-border-color;
 			box-shadow: none;
 		}
+	}
+	.register-btn:not([disabled]):hover,
+	.register-btn:not([disabled]):active {
+	  color: var(--dd-action-primary-interactive-text);
+	  background: var(--dd-orange-700);
 	}
 
 	.login-tip {

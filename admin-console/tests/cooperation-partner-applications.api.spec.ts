@@ -1,3 +1,4 @@
+import { accessToken, setAccessToken } from '@/api/session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   getPartnerApplication, getPartnerApplicationOptions, listPartnerApplications, loginPartner, partnerApplicationInput,
@@ -44,7 +45,7 @@ describe('合作商自助申请契约', () => {
   })
 
   it('用独立合作商令牌执行列表筛选、选车、详情和提交', async () => {
-    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'staff-access' }))
+    setAccessToken('staff-access')
     const fetch = vi.fn(async (url: string, _init?: RequestInit) => new Response(JSON.stringify({
       code: 0,
       data: url.endsWith('/partner-portal/login') ? { accessToken: 'partner-access' } : { items: [], total: 0, stores: [], vehicles: [] },
@@ -68,6 +69,6 @@ describe('合作商自助申请契约', () => {
     expect(fetch.mock.calls[4][0]).toContain(base + '/options?storeId=store-1&keyword=')
     expect(fetch.mock.calls[5][0]).toContain(base + '/service%2F1')
     expect(fetch.mock.calls[6][1]?.body).toBe(JSON.stringify(input))
-    expect(JSON.parse(localStorage.getItem('daodao-admin-auth')!).token).toBe('staff-access')
+    expect(accessToken.value).toBe('staff-access')
   })
 })

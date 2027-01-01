@@ -33,5 +33,5 @@ const panels = [
 .workbench { padding: 24px; color: var(--dd-ink); background: var(--dd-bg); }
 nav { display: flex; flex-wrap: wrap; gap: 10px; padding-bottom: 16px; }
 nav a { padding: 8px 12px; color: var(--dd-teal-700); border-bottom: 2px solid transparent; }
-nav .router-link-active { border-color: var(--dd-orange-600); font-weight: 600; }
+nav .router-link-active { border-color: var(--dd-teal-700); background: var(--dd-teal-100); font-weight: 600; }
 </style>

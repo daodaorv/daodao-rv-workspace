@@ -13,8 +13,8 @@ export function startNotificationWorker(app: FastifyInstance, intervalMs = 5000)
     busy = true
     try {
       await runNotificationDeliveryCycle(app.prisma)
-    } catch (error) {
-      app.log.warn({ err: error }, '通知投递周期执行失败，将在下一周期重试')
+    } catch {
+      app.log.warn('通知投递周期执行失败，将在下一周期重试')
     } finally {
       busy = false
     }

@@ -80,6 +80,28 @@ import { logger } from '@/utils/logger';
 		line-height: var(--dd-leading-body);
 	}
 
+	button[type='primary']:not([plain]):not([disabled]),
+	.u-button.u-button--primary:not(.u-button--plain):not(.u-button--disabled) {
+		color: var(--dd-action-primary-text);
+		background-color: var(--dd-action-primary);
+		border-color: var(--dd-action-primary);
+	}
+
+	button[type='primary']:not([plain]):not([disabled]):hover,
+	button[type='primary']:not([plain]):not([disabled]):active,
+	button[type='primary'].button-hover:not([plain]):not([disabled]),
+	.u-button.u-button--primary:not(.u-button--plain):not(.u-button--disabled):hover,
+	.u-button.u-button--primary:not(.u-button--plain):not(.u-button--disabled):active,
+	.u-button.u-button--primary.u-button--active:not(.u-button--plain):not(.u-button--disabled) {
+		color: var(--dd-action-primary-interactive-text);
+		background-color: var(--dd-orange-700);
+		border-color: var(--dd-orange-700);
+	}
+
+	.u-button.u-button--primary.u-button--active:not(.u-button--plain)::before {
+		opacity: 0;
+	}
+
 	.example-info {
 		font-size: 14px;
 		color: #333;

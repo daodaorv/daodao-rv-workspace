@@ -332,6 +332,12 @@ onUnload(() => { revision++ })
 .title { margin: 12px 0; font-weight: 700; color: #055e6b; }
 .card { line-height: 1.7; }
 .primary { background: #ff8a1f; color: #2d2d2d; }
+.primary:not([disabled]):hover,
+.primary:not([disabled]):active,
+.primary.button-hover:not([disabled]) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
+}
 .error { color: #c93535; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; }
 </style>

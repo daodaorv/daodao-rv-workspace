@@ -2217,6 +2217,7 @@ model OrderIncidentTopUp {
 }
 
 model EnterpriseMasterOrder {
+  guaranteeEvents EnterpriseGuaranteeEvent[]
   id                 String                  @id @default(cuid())
   masterOrderNo      String                  @unique
   accountId          String
@@ -2244,7 +2245,46 @@ model EnterpriseMasterOrder {
   @@index([enterpriseRequestId])
 }
 
+model EnterpriseGuaranteeEvent {
+  id             String   @id @default(cuid())
+  requestKey     String   @unique
+  actorId        String
+  action         String
+  masterOrderId  String
+  ledgerId       String?
+  subOrderId     String?
+  payload        Json
+  result         Json
+  createdAt      DateTime @default(now())
+  masterOrder    EnterpriseMasterOrder @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
+  @@index([ledgerId, createdAt])
+  @@index([masterOrderId, createdAt])
+}
+
+model EnterpriseGuaranteeAllocation {
+  id             String   @id @default(cuid())
+  ledgerId       String
+  movementId     String   @unique
+  lotId          String
+  paymentId      String
+  amount         Int
+  deducted       Int      @default(0)
+  returned       Int      @default(0)
+  ledger         EnterpriseGuaranteeLedger @relation(fields: [ledgerId], references: [id], onDelete: Restrict)
+  movement       WalletFundingMovement @relation(fields: [movementId], references: [id], onDelete: Restrict)
+  @@unique([ledgerId, lotId])
+}
+
 model EnterpriseGuaranteeLedger {
+  poolKey             String? @unique
+  version             Int @default(0)
+  paidAmount          Int @default(0)
+  authorizationId     String? @unique
+  authorizationStatus String?
+  authorizationExpiry DateTime?
+  authorizedById      String?
+  requestedById       String?
+  allocations         EnterpriseGuaranteeAllocation[]
   id              String                @id @default(cuid())
   guaranteeNo     String                @unique
   masterOrderId   String
@@ -2285,6 +2325,9 @@ model EnterpriseInvoice {
 }
 
 model EnterpriseRentalSubOrder {
+  actualReturnedAt DateTime?
+  vehicleEvidence Json?
+  trafficEvidence Json?
   id              String                @id @default(cuid())
   subOrderNo      String                @unique
   masterOrderId   String
@@ -2506,6 +2549,7 @@ model WalletFundingLot {
 }
 
 model WalletFundingMovement {
+  guaranteeAllocation EnterpriseGuaranteeAllocation?
   id          String   @id @default(cuid())
   accountId   String
   lotId       String
@@ -4952,4 +4996,14 @@ model CommunityCheck {
   updatedAt DateTime @updatedAt
   @@index([state, expiresAt])
   @@index([postId, commentId, version])
+}
+
+model SmsChallenge {
+  phone     String   @id @db.VarChar(11)
+  codeId    String   @db.Char(36)
+  purpose   String   @db.VarChar(32)
+  digest    String?  @db.Char(64)
+  sentAt    DateTime
+  dayCount  Int
+  attempts  Int
 }

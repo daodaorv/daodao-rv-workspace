@@ -1,4 +1,6 @@
-import { requireFinanceAccess } from './mobile-access.js'
+import { csvEscape } from '../../lib/csv.js'
+import { channelDiffManage } from '../../services/system-role-service.js'
+import { reconciliationHistoryActions, requireFinanceAccess } from './mobile-access.js'
 import { customAlphabet } from "nanoid";
 import type { FastifyInstance } from "fastify";
 import { Prisma } from "@prisma/client";
@@ -82,12 +84,7 @@ function buildCreatedAtRange(from: Date | null, to: Date | null) {
   return Object.keys(range).length > 0 ? range : undefined
 }
 
-function csvEscape(value: unknown) {
-  const text = String(value ?? '')
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
-function buildCsv(rows: Array<Record<string, unknown>>) {
+export function buildCsv(rows: Array<Record<string, unknown>>) {
   const headers = [
     'category',
     'paymentNo',
@@ -557,7 +554,7 @@ export function registerFinancePostV1FinanceReconciliationChannelDiffsRoute(app:
 
 
   app.post('/v1/finance/reconciliation/channel-diffs', { preHandler: [app.authenticate] }, async (request) => {
-    await requireFinanceAccess(app, request, mobile, 'finance.reconciliation.export')
+    await requireFinanceAccess(app, request, mobile, channelDiffManage)
     const body = channelReconciliationDiffSchema.parse(request.body)
     let internalCsv = body.internalCsv ?? ''
     let internalFileName = body.internalFileName ?? ''
@@ -674,7 +671,7 @@ export function registerFinancePatchV1FinanceReconciliationChannelDifferencesByI
 
 
   app.patch('/v1/finance/reconciliation/channel-differences/:id/review', { preHandler: [app.authenticate] }, async (request) => {
-    await requireFinanceAccess(app, request, mobile, 'finance.reconciliation.export')
+    await requireFinanceAccess(app, request, mobile, channelDiffManage)
     const { id } = channelReconciliationDifferenceParamsSchema.parse(request.params)
     const body = reviewChannelReconciliationDifferenceSchema.parse(request.body)
     const nextStatus = body.action === 'resolve' ? 'resolved' : 'ignored'
@@ -932,7 +929,7 @@ export function registerFinanceGetV1FinanceReconciliationFilesByIdDownloadRoute(
       throw createHttpError(404, 'reconciliation file not found')
     }
 
-    reply
+    return reply
       .header('content-type', file.contentType)
       .header('content-disposition', `attachment; filename="${file.fileName}"`)
       .send(file.csvText)
@@ -945,7 +942,7 @@ export function registerOpsReconciliationHistory(app: FastifyInstance) {
     pageSize: z.coerce.number().int().min(1).max(50).default(20)
   })
   app.get('/v1/finance/reconciliation/batches', { preHandler: [app.authenticate] }, async request => {
-    await requireFinanceAccess(app, request, true, 'finance.reconciliation.export')
+    await requireFinanceAccess(app, request, true, reconciliationHistoryActions)
     const { page, pageSize } = pagination.parse(request.query)
     const [total, batches] = await Promise.all([
       app.prisma.channelReconciliationBatch.count(),
@@ -961,7 +958,7 @@ export function registerOpsReconciliationHistory(app: FastifyInstance) {
     return success({ items: batches.map(batch => toChannelReconciliationBatchPayload({ ...batch, pendingDifferenceCount: counts.get(batch.id) ?? 0 })), total })
   })
   app.get('/v1/finance/reconciliation/batches/:id/differences', { preHandler: [app.authenticate] }, async request => {
-    await requireFinanceAccess(app, request, true, 'finance.reconciliation.export')
+    await requireFinanceAccess(app, request, true, reconciliationHistoryActions)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const { page, pageSize } = pagination.parse(request.query)
     const where = { batchId: id }

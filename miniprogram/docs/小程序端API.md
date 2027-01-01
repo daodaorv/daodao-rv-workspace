@@ -65,7 +65,7 @@
 
 ## 租赁订单转账凭证（当前契约）
 
-`POST /api/v1/payments/transfer-proof/upload?orderNo=...` 上传订单归属的私有图片，响应 `data.assetId`；`POST /api/v1/payments/transfer-proof` 仅提交 `{ orderNo, assetIds, remark? }`。`orderType`、`projectId` 是转账页显示与返回导航的本地路由状态，不属于凭证提交参数；后端按订单号判断归属。旧 `imageUrls` 和额外导航参数由严格请求校验拒绝。此处不扩展营地或旅游线下转账业务。
+`POST /api/v1/payments/transfer-proof/upload?orderNo=...` 上传本人订单的私有图片，订单不存在或不属于当前账号均返回 404，成功响应 `data.assetId`；`POST /api/v1/payments/transfer-proof` 仅提交 `{ orderNo, assetIds, remark? }`。`orderType`、`projectId` 是转账页显示与返回导航的本地路由状态，不属于凭证提交参数；后端按订单号判断归属。旧 `imageUrls` 和额外导航参数由严格请求校验拒绝。此处不扩展营地或旅游线下转账业务。
 
 ## 商城咨询与统一接待关联（2026-10-01）
 

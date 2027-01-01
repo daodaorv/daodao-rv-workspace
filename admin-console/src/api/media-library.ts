@@ -27,7 +27,7 @@ export const moveMediaAsset=(id:string,folderId:string|null)=>request<MediaAsset
 
 export const uploadMediaAsset=(file:File,relativePath?:string,folderId?:string)=>{const form=new FormData();if(folderId)form.append('folderId',folderId);if(relativePath)form.append('relativePath',relativePath);form.append('file',file);return request<MediaAsset>('/admin/v1/media-library/assets/upload',{method:'POST',body:form})}
 export const listOssObjects=(prefix='')=>request<{configured:boolean;items:Array<{key:string;size:number;lastModified?:string}>}>(`/admin/v1/media-library/oss/objects?prefix=${encodeURIComponent(prefix)}`)
-export const testOssConnection=()=>request<{connected:boolean;bucket:string;endpoint:string}>('/admin/v1/media-library/oss/test-connection',{method:'POST'})
+export const testOssConnection=()=>request<{ok:boolean;code:string;traceId:string}>('/admin/v1/media-library/oss/test-connection',{method:'POST'})
 export interface MediaCleanupResult { inspected:number; cleanedAssets:number; cleanedSessions:number; retryable:number; dryRun:boolean; failed:Array<{sessionId:string;assetId:string;error:string}> }
 export interface MediaCleanupAudit { id:string; actorId?:string|null; actorName?:string|null; reason?:string|null; after?:MediaCleanupResult|null; createdAt:string }
 export const runMediaCleanup=(dryRun=true,limit=100)=>request<MediaCleanupResult>('/admin/v1/media-library/cleanup',{method:'POST',body:JSON.stringify({dryRun,limit})})

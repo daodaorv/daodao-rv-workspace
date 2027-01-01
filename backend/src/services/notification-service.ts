@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { ineligibleReturnSmsReason, isRentalReturnSms, isRentalReturnSmsDue, rentalReturnSmsTypes, scheduledReturnSmsPrefix } from './rental-return-sms-service.js'
-import { getSystemSettingPayload } from './system-settings-service.js'
+import { getSystemSettingPayload, isAliyunSmsEndpoint } from './system-settings-service.js'
 
 export type NotificationTemplateSnapshot = {
   id: string
@@ -195,13 +195,15 @@ export function buildAliyunSmsRequest(input: {
     .sort()
     .map((key) => `${encodeAliyun(key)}=${encodeAliyun(parameters[key])}`)
     .join('&')
+  const endpoint = input.endpoint?.trim() || 'https://dysmsapi.aliyuncs.com/'
+  if (!isAliyunSmsEndpoint(endpoint)) throw new Error('请填写阿里云短信官方 HTTPS 地址')
   const stringToSign = `GET&%2F&${encodeAliyun(canonicalizedQueryString)}`
   parameters.Signature = createHmac('sha1', `${input.accessKeySecret}&`).update(stringToSign).digest('base64')
   const query = Object.keys(parameters)
     .sort()
     .map((key) => `${encodeAliyun(key)}=${encodeAliyun(parameters[key])}`)
     .join('&')
-  return `${input.endpoint?.trim() || 'https://dysmsapi.aliyuncs.com/'}?${query}`
+  return `${endpoint}?${query}`
 }
 
 const returnSmsDateFormat = new Intl.DateTimeFormat('zh-CN', {
@@ -274,7 +276,7 @@ async function sendAliyunSms(
     templateParam,
     endpoint: config.smsApiEndpoint || undefined
   })
-  const response = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(8000) })
+  const response = await fetch(url, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(8000) })
   const body = await response.json().catch(() => ({})) as { Code?: string; Message?: string }
   if (!response.ok || body.Code !== 'OK') throw new Error(`阿里云短信发送失败：${body.Code ?? response.status} ${body.Message ?? ''}`.trim())
 }

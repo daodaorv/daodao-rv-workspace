@@ -82,6 +82,11 @@ onShow(load)
 .contract-action--primary {
   border-color: $dd-orange-600;
   background: $dd-orange-600;
-  color: $dd-surface;
+  color: var(--dd-action-primary-text);
+}
+.contract-action--primary:not([disabled]):hover,
+.contract-action--primary:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

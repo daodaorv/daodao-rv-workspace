@@ -226,16 +226,23 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
     }
   })
 
-  app.post('/v1/media-library/oss/test-connection', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await authorize(request)
-    const config = await resolveOssConfig(app.prisma)
-    const client = createOssClient(config)
-    if (!client || !isOssConfigUsable(config)) return reply.status(409).send({ code: 409, message: 'OSS 配置不完整，请先保存端点、地域、存储空间和访问密钥', data: null })
+  app.post('/v1/media-library/oss/test-connection', { preHandler: [app.authenticate], logLevel: 'info' }, async (request, reply) => {
+    await getAdminAuthorizationContext(app, request, 'system.settings.manage')
+    const traceId = nanoid()
+    function result(status: number, code: string, message: string) {
+      const data = { ok: status === 200, code, traceId }
+      if (data.ok) request.log.info(data, '对象存储连接测试')
+      else request.log.warn(data, '对象存储连接测试')
+      return reply.status(status).send(data.ok ? success(data, message) : { code: status, message, data })
+    }
     try {
+      const config = await resolveOssConfig(app.prisma)
+      const client = createOssClient(config)
+      if (!client || !isOssConfigUsable(config)) return result(409, 'OSS_NOT_CONFIGURED', '存储配置不可用，请检查系统设置')
       await client.list({ prefix: config.pathPrefix ? `${config.pathPrefix}/` : '', 'max-keys': 1 }, {})
-      return success({ connected: true, bucket: config.bucket, endpoint: config.endpoint })
+      return result(200, 'OSS_CONNECTED', '连接成功')
     } catch {
-      return reply.status(502).send({ code: 502, message: 'OSS 连接失败，请核对存储配置', data: null })
+      return result(502, 'OSS_CONNECTION_FAILED', '连接失败，请稍后重试')
     }
   })
 
@@ -256,8 +263,8 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
   app.post('/v1/media-library/cleanup', { preHandler: [app.authenticate] }, async (request, reply) => {
     const isPlatform = await authorize(request)
     const body = z.object({ dryRun: z.boolean().default(true), limit: z.number().int().min(1).max(500).default(100) }).strict().parse(request.body ?? {})
-    const canManagePrivate = isPlatform
-    if (!canManagePrivate) return reply.status(403).send({ code: 403, message: '只有平台管理员可以检查或执行媒体清理', data: null })
+    if (!isPlatform) return reply.status(403).send({ code: 403, message: '只有平台管理员可以检查或执行媒体清理', data: null })
+    if (mobile && !body.dryRun) throw createHttpError(403, '请在电脑管理端执行过期草稿清理')
     const result = await runMediaUploadSessionCleanup(app, body)
     if (!body.dryRun) {
       await app.prisma.adminAuditLog.create({
@@ -309,6 +316,7 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance, mobi
 
   app.delete('/v1/media-library/assets/:id', { preHandler: [app.authenticate] }, async request => {
     const platform = await authorize(request)
+    if (mobile) throw createHttpError(403, '请在电脑管理端删除素材')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const asset = await app.prisma.fileAsset.findUnique({ where: { id } })
     if (!asset) throw createHttpError(404, '媒体资产不存在')

@@ -364,6 +364,7 @@ onMounted(refreshDashboard)
 }
 
 .recent-orders :deep(.el-table) {
+  min-width: 0;
   --el-table-header-bg-color: var(--dd-teal-50);
   --el-table-text-color: var(--dd-ink);
 }

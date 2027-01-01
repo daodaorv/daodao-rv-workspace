@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client'
+import type { Prisma, WalletFundingLot } from '@prisma/client'
 
 export const FUNDING_TYPES = {
   PRINCIPAL: 'recharge_principal',
@@ -9,6 +9,7 @@ export const FUNDING_TYPES = {
 export type FundingType = (typeof FUNDING_TYPES)[keyof typeof FUNDING_TYPES]
 
 type Tx = Prisma.TransactionClient
+type SpendableLot = Pick<WalletFundingLot, 'id' | 'fundingType' | 'remainingAmount' | 'refundableAmount' | 'withdrawableAmount' | 'createdAt' | 'status'>
 
 export type WalletFundingSummary = {
   balance: number
@@ -81,15 +82,26 @@ export async function creditWalletFunding(tx: Tx, input: {
 
 export async function consumeWalletFunds(tx: Tx, input: { accountId: string; amount: number; relatedType: string; relatedId: string; description: string }) {
   assertCents(input.amount)
-  await tx.$queryRaw`SELECT id FROM Account WHERE id = ${input.accountId} FOR UPDATE`
-  const account = await tx.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { balance: true } })
-  let lots = await tx.walletFundingLot.findMany({ where: { accountId: input.accountId, status: 'active', remainingAmount: { gt: 0 } }, orderBy: [{ fundingType: 'asc' }, { createdAt: 'asc' }] })
+  // A caller may already hold a REPEATABLE READ snapshot. Use current reads throughout.
+  const [account] = await tx.$queryRaw<Array<{ balance: number }>>`SELECT balance FROM Account WHERE id = ${input.accountId} FOR UPDATE`
+  if (!account) throw new Error('用户不存在')
+  const freezes = await tx.$queryRaw<Array<{ remainingAmount: number }>>`
+    SELECT remainingAmount FROM WalletFreezeLedger
+    WHERE accountId = ${input.accountId} AND status = 'active' FOR UPDATE
+  `
+  const frozen = freezes.reduce((sum, row) => sum + row.remainingAmount, 0)
+  if (account.balance - frozen < input.amount) throw new Error('钱包余额不足')
+  const lots = await tx.$queryRaw<SpendableLot[]>`
+    SELECT id, fundingType, remainingAmount, refundableAmount, withdrawableAmount, createdAt, status
+    FROM WalletFundingLot WHERE accountId = ${input.accountId} AND status = 'active' AND remainingAmount > 0
+    ORDER BY fundingType, createdAt, id FOR UPDATE
+  `
   const lotBalance = lots.reduce((sum, lot) => sum + lot.remainingAmount, 0)
   if (account.balance > lotBalance) {
     const gap = account.balance - lotBalance
     const legacyLot = await tx.walletFundingLot.create({ data: { accountId: input.accountId, fundingType: FUNDING_TYPES.PRINCIPAL, sourceType: 'legacy_reconciled_balance', sourceId: input.accountId, originalAmount: gap, remainingAmount: gap, refundableAmount: 0, withdrawableAmount: 0, status: 'active', metadata: { reason: '检测到历史余额高于资金批次，消费前自动补齐未分类本金' } } })
     await tx.walletFundingMovement.create({ data: { accountId: input.accountId, lotId: legacyLot.id, movementType: 'credit', amount: gap, relatedType: 'legacy_reconciled_balance', relatedId: input.accountId, description: '历史钱包余额未分类资金补齐' } })
-    lots = [...lots, legacyLot]
+    lots.push(legacyLot)
   }
   const priority = [FUNDING_TYPES.PRINCIPAL, FUNDING_TYPES.BONUS, FUNDING_TYPES.COMMISSION]
   lots.sort((a, b) => priority.indexOf(a.fundingType as FundingType) - priority.indexOf(b.fundingType as FundingType) || a.createdAt.getTime() - b.createdAt.getTime())
@@ -108,8 +120,7 @@ export async function consumeWalletFunds(tx: Tx, input: { accountId: string; amo
   }
   if (remaining > 0) throw new Error('钱包余额不足')
   await tx.account.update({ where: { id: input.accountId }, data: { balance: { decrement: input.amount } } })
-  const summary = await calculateWalletFundingSummary(tx, input.accountId)
-  return { allocations, principalConsumed: consumed[FUNDING_TYPES.PRINCIPAL], bonusConsumed: consumed[FUNDING_TYPES.BONUS], commissionConsumed: consumed[FUNDING_TYPES.COMMISSION], balanceAfter: summary.balance }
+  return { allocations, principalConsumed: consumed[FUNDING_TYPES.PRINCIPAL], bonusConsumed: consumed[FUNDING_TYPES.BONUS], commissionConsumed: consumed[FUNDING_TYPES.COMMISSION], balanceAfter: Math.max(account.balance, lotBalance) - input.amount }
 }
 
 export async function reserveWalletFunding(tx: Tx, input: { accountId: string; amount: number; relatedType: string; relatedId: string; description: string }) {

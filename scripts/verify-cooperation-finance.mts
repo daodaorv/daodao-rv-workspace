@@ -32,7 +32,12 @@ async function session(phone:string){
   assert.equal(profileResponse.status,200)
   return {token:value.token,refreshToken:value.refreshToken,profile:(await profileResponse.json()).data}
 }
-async function createPage(auth:unknown){const result=await browser.newPage({viewport:{width:1500,height:1100}});result.on('pageerror',(e:Error)=>errors.push(e.message));await result.addInitScript((value:unknown)=>localStorage.setItem('daodao-admin-auth',JSON.stringify(value)),auth);return result}
+async function createPage(auth: { refreshToken: string }) {
+  const result = await browser.newPage({ viewport: { width: 1500, height: 1100 } })
+  result.on('pageerror', (e: Error) => errors.push(e.message))
+  await result.context().addCookies([{ name: 'pc_refresh', value: auth.refreshToken, domain: new URL(api).hostname, path: '/api/v1/auth', httpOnly: true, sameSite: 'Strict' }])
+  return result
+}
 const field=(p:any,label:string)=>p.getByRole('dialog',{name:'合作账单详情',exact:true}).locator('.el-form-item').filter({has:p.locator('.el-form-item__label',{hasText:new RegExp('^'+label.replace(/[()]/g,'\\$&')+'$')})})
 async function openFinance(p:any){
   await p.goto(site+'/finance/rental-settlements/reconciliation')

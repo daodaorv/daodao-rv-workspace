@@ -1,3 +1,4 @@
+import { salesPermissions } from '../utils/sales-access.mjs'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -541,6 +542,14 @@ test('微信平台退款先核对原支付单，分项金额须与总额相符',
     feeItems: [{ id: 'store', name: '门店服务费', feeType: 'service', amountCents: 1235, excludeFromCommission: true }] }])
 })
 
+function salesContext(ctx, permissions = ['sales_orders.manage'], headquarters = true) {
+  ctx.salesPermissions = salesPermissions
+  ctx.useStaffIdentity = () => ({
+    identity: { get value() { return { accountId: ctx.getSessionAccountId(), salesHeadquarters: headquarters, permissions } } },
+    identityError: { value: '' }, loadIdentity: async () => true,
+  })
+}
+
 test('商城销售业务线与订单号、状态组合，翻页保留，新建后定位新单', async () => {
   const queries = []
   let denied = false
@@ -550,7 +559,9 @@ test('商城销售业务线与订单号、状态组合，翻页保留，新建�
       queries.push({ ...data }); return { items: [], total: 30, page: data.page }
     } })
   const run = expression => runInContext(expression, ctx)
+  salesContext(ctx)
   run(pageScript('mall/sales'))
+  run('access.value = salesPermissions(identity.value)')
   run("keyword.value=' SO '; statusFilter.value='paid'")
   await run('setBusiness({ detail: { value: 3 } })')
   await run('load(2)')
@@ -558,16 +569,16 @@ test('商城销售业务线与订单号、状态组合，翻页保留，新建�
   run("setup.value=''")
   await run("setupSaved({ id: 'new', orderNo: 'SO2' })")
   assert.deepEqual(queries.at(-1), { page: 1, pageSize: 20, keyword: 'SO2' })
-  assert.equal(run('salesAccess.value'), true)
+  assert.equal(run('access.value.read'), true)
   denied = true
   await run('load(1)')
-  assert.equal(run('salesAccess.value'), false)
+  assert.equal(run('access.value.read'), false)
   assert.equal(run('setup.value'), null)
 })
 test('建单及关联实车的迟到结果不带入其他员工、订单或退出后的页面', async () => {
   for (const orderId of ['', 'preorder']) for (const change of ['employee', 'order', 'unmount', 'none']) {
     let actor = 'staff1', resolve, unmount, writes = 0
-    const props = { orderId }, events = []
+    const props = { orderId, access: { manage: true } }, events = []
     const ctx = createContext({ ref: value => ({ value }), computed: get => ({ get value() { return get() } }),
       defineProps: () => props, defineEmits: () => (...args) => events.push(args), onBeforeUnmount: fn => { unmount = fn },
       getSessionAccountId: () => actor, request: () => { writes++; return new Promise(done => { resolve = done }) } })
@@ -631,7 +642,7 @@ test('销售收退款确认不跨员工、订单或已退出的详情', async ()
   for (const change of ['account', 'unmount', 'order', 'none']) {
     let actor = 'a', confirm, unmount
     const posts = []
-    const props = { order: { id: 's1', orderNo: 'S1', status: 'pending_payment', totalAmountCents: 3000, paidAmountCents: 1000, refundedAmountCents: 0 } }
+    const props = { access: { refund: true }, order: { id: 's1', orderNo: 'S1', status: 'pending_payment', totalAmountCents: 3000, paidAmountCents: 1000, refundedAmountCents: 0 } }
     const ctx = createContext({ ref: value => ({ value }), computed: get => ({ get value() { return get() } }),
       defineProps: () => props, defineEmits: () => () => {}, onMounted() {}, onBeforeUnmount(fn) { unmount = fn },
       getSessionAccountId: () => actor, uni: { showToast() {}, showModal(options) { confirm = options.success } },
@@ -653,7 +664,7 @@ test('微信过户文件选择只上传至原员工仍打开的销售订单', as
     let actor = 'a', choose, unmount
     const uploads = []
     const ctx = createContext({ ref: value => ({ value }), computed: get => ({ get value() { return get() } }),
-      defineProps: () => ({ order: { id: 'car-sale' } }), defineEmits: () => () => {}, onBeforeUnmount(fn) { unmount = fn },
+      defineProps: () => ({ access: { manage: true }, order: { id: 'car-sale', businessType: 'used_vehicle_sale', status: 'paid' } }), defineEmits: () => () => {}, onBeforeUnmount(fn) { unmount = fn },
       getSessionAccountId: () => actor, wx: { chooseMessageFile(options) { choose = options.success } },
       uploadPhoto: async url => { uploads.push(url); return { id: 'asset-test' } } })
     const run = expression => runInContext(expression, ctx)
@@ -677,6 +688,7 @@ test('销售详情回到前台核对同单，保留有效草稿；撤权后清�
       return url.endsWith('/sale1') ? { ...order } : { items: [order], total: 1, page: 1 }
     } })
   const run = expression => runInContext(expression, ctx)
+  salesContext(ctx)
   run(pageScript('mall/sales')); await show(); await run("toggle('sale1')")
   run("choose('cancelled'); reason.value='正在填写的原因'"); await show()
   assert.equal(run('detail.value.id'), 'sale1'); assert.equal(run('reason.value'), '正在填写的原因')
@@ -692,13 +704,14 @@ test('原员工的销售详情迟到不覆盖新员工查询，也不解除其�
       return { items: [{ id: 'sale1' }], total: 1, page: 1 }
     } })
   const run = expression => runInContext(expression, ctx)
+  salesContext(ctx)
   run(pageScript('mall/sales')); await show()
   const previous = run("toggle('sale1')")
   actor = 'store'; const active = show()
   finishDetail({ id: 'sale1' }); await previous
   assert.equal(run('detail.value'), null); assert.equal(run('busy.value'), true)
   denyStore(Object.assign(new Error('无权访问'), { statusCode: 403 })); await active
-  assert.equal(run('busy.value'), false); assert.equal(run('salesAccess.value'), false); assert.equal(run('items.value.length'), 0)
+  assert.equal(run('busy.value'), false); assert.equal(run('access.value.read'), false); assert.equal(run('items.value.length'), 0)
 })
 test('交接验收相机换人不传图，冻结保存期间退出不提交第二步，双击只写一次', async () => {
   let actor = 'a', unmount, choose, finish
@@ -2031,5 +2044,78 @@ test('移动新建托管绑定须选新方案，编辑保留历史合同原比�
     await historical.save()
     assert.equal(requests.at(-1).method, 'PATCH')
     assert.equal('revenueSharePercent' in requests.at(-1).data, false)
+  }
+})
+
+const salesActions = ['view', 'manage', 'payment', 'refund', 'complete']
+for (const permissions of [...salesActions.map(key => ['sales_orders.' + key]), ['sales_orders.payment', 'finance.view'], ['finance.view'], ['*'], ['sales_orders.*']]) {
+  for (const headquarters of [true, false]) test(`销售订单 ${headquarters ? '总部' : '门店'} ${permissions.join('、')} 的页面和组件请求`, async () => {
+    let show, mounted
+    const calls = []
+    const order = { id: '1', status: 'paid', businessType: 'used_vehicle_sale', totalAmountCents: 500, paidAmountCents: 200, refundedAmountCents: 0, vehicleId: 'car', updatedAt: '版本一' }
+    const request = async (url, options = {}) => {
+      calls.push([url, options.data])
+      if (url.endsWith('/buyer')) return { id: 'buyer-id', nickname: '买方', maskedPhone: '138****0000' }
+      return { ...order, items: [order], total: 1, page: 1, hasMore: true }
+    }
+    const common = { ref: value => ({ value }), computed: get => ({ get value() { return get() } }), request,
+      onShow(fn) { show = fn }, onUnload() {}, onMounted(fn) { mounted = fn }, onBeforeUnmount() {},
+      getSessionAccountId: () => '员工', requireSession: () => true, defineEmits: () => () => {},
+      uni: { showModal({ success }) { success({ confirm: true }) }, showToast() {} } }
+    const ctx = createContext({ ...common })
+    salesContext(ctx, permissions, headquarters)
+    const run = expr => runInContext(expr, ctx)
+    run(pageScript('mall/sales')); await show(); await run("toggle('1')")
+    const access = run('access.value')
+    const read = headquarters && salesActions.some(key => permissions.includes('sales_orders.' + key))
+    assert.equal(access.read, read)
+    assert.equal(calls.length, read ? 2 : 0)
+    const manage = read && permissions.includes('sales_orders.manage')
+    await run("choose('cancelled'); reason.value='核对'; saveStatus()")
+    await run('reserve()')
+    assert.equal(calls.find(([url]) => url.endsWith('/status'))?.[1].expectedUpdatedAt, manage ? '版本一' : undefined)
+    assert.equal(calls.some(([url]) => url.endsWith('/reserve')), manage)
+    function component(name) {
+      const scope = createContext({ ...common, defineProps: () => ({ order, access, orderId: '' }) })
+      runInContext(pageScript('../components/SalesOrder' + name), scope)
+      return expr => runInContext(expr, scope)
+    }
+    const setup = component('Setup')
+    await setup("phone.value='13800000000'; findBuyer()")
+    await setup('loadOptions(1)')
+    await setup("selected.value={id:'car'}; amount.value='1'; submit()")
+    assert.equal(calls.some(([url]) => url.endsWith('/buyer')), manage)
+    assert.equal(calls.some(([url]) => url.endsWith('/options')), manage)
+    assert.equal(calls.some(([, data]) => data?.buyerAccountId === 'buyer-id'), manage)
+    const receipts = component('Receipts')
+    await mounted(); await receipts('load(1)'); await receipts('load(2)')
+    assert.equal(calls.filter(([url]) => url.endsWith('/financial-events')).length, read && permissions.includes('finance.view') ? 3 : 0)
+    for (const kind of ['payment', 'refund']) {
+      await receipts(`begin('${kind}'); reference.value='编号一'; amount.value='1'; submit()`)
+      assert.equal(calls.some(([url]) => url.endsWith('/' + kind)), read && permissions.includes('sales_orders.' + kind))
+    }
+    const fulfillment = component('Fulfillment')
+    assert.equal(fulfillment('canTransfer.value'), manage)
+    for (const kind of ['delivery', 'transfer-evidence', 'complete']) {
+      if (kind === 'complete') order.status = 'delivered'
+      await fulfillment(`begin('${kind}'); reference.value='编号一'; remark.value='核对'; date.value='2026-01-01'; time.value='12:00'; assets.value=[{id:'asset'}]; save()`)
+      assert.equal(calls.some(([url]) => url.endsWith('/' + kind)), kind === 'complete' ? read && permissions.includes('sales_orders.complete') : manage)
+    }
+    if (!read) assert.equal(calls.length, 0)
+  })
+}
+
+for (const [errorCode, message] of [
+  ['SALES_ORDER_PERMISSION_DENIED', '当前账号没有平台操作权限'],
+  ['SALES_ORDER_OPERATOR_CONFLICT', '建单人或销售履约经办人不能办理本单收款、退款或完结'],
+  ['SALES_ORDER_SELF_REFUND', '收款人不能办理本单退款'],
+]) test(`销售请求和凭证上传保留 ${errorCode} 中文原文`, async () => {
+  const ctx = createContext({ uni: { getStorageSync: () => ({ token: 'token' }),
+    request: ({ success }) => success({ statusCode: 403, data: { errorCode, message } }),
+    uploadFile: ({ success }) => success({ statusCode: 403, data: JSON.stringify({ errorCode, message }) }) } })
+  const api = readFileSync(new URL('../utils/api.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '').replaceAll('import.meta.env.VITE_API_BASE_URL', "'https://example.invalid'")
+  runInContext(api, ctx)
+  for (const expr of ["request('/ops/v1/sales-orders/1/refund')", "uploadPhoto('/ops/v1/sales-orders/1/transfer-evidence/upload', 'tmp')"]) {
+    await assert.rejects(runInContext(expr, ctx), error => error.message === message)
   }
 })

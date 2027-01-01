@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { createHandoffProject } from './handoff-fixture'
 import { expect } from '@playwright/test'
 import { test, loginSession } from './admin-session'
@@ -25,7 +26,7 @@ test('handoff parking store opens a paid interval, refreshes its quote and recor
   const workspace = await request.put(api + '/v1/auth/workspace',{headers:staffHeaders,data:{storeId}})
   expect(workspace.ok()).toBeTruthy()
   const profile = (await (await request.get(api + '/v1/users/profile',{headers:staffHeaders})).json()).data
-  await page.addInitScript(s => localStorage.setItem('daodao-admin-auth',JSON.stringify(s)), {token:staff.token,refreshToken:staff.refreshToken,profile})
+  await mockSessionRestore(page, staff.token)
   await page.goto('/value-fees/handoff-services')
   await page.getByRole('row').filter({hasText:orderNo}).locator('.el-table__expand-icon').click()
   await page.getByRole('button',{name:'停车记录'}).click()

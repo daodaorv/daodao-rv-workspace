@@ -1,5 +1,5 @@
 <template>
-	<view class="model-detail-page">
+	<view class="model-detail-page" :style="navigationStyle">
 		<!-- 图片轮播 (沉浸式) -->
 		<swiper class="image-swiper"
 			:indicator-dots="true"
@@ -15,13 +15,8 @@
 		</swiper>
 
 		<!-- 返回按钮 (悬浮) -->
-		<view class="back-btn" :style="{ top: statusBarHeight + 8 + 'px' }" @tap="goBack">
+		<view class="back-btn" v-if="!nativeNavigation" aria-label="返回" @tap="goBack">
 			<u-icon name="arrow-left" size="20" color="#FFFFFF"></u-icon>
-		</view>
-
-		<!-- 分享按钮 (悬浮) -->
-		<view class="share-btn" :style="{ top: statusBarHeight + 8 + 'px' }">
-			<u-icon name="share" size="20" color="#FFFFFF"></u-icon>
 		</view>
 
 		<scroll-view scroll-y class="detail-scroll">
@@ -178,13 +173,33 @@
 		<!-- 底部操作栏 -->
 		<view class="bottom-bar">
 			<view class="bar-left">
+				<!-- #ifdef MP-WEIXIN || MP-ALIPAY -->
+				<button class="action-btn share-action" open-type="share" aria-label="分享车型">
+					<view class="action-content">
+						<image class="vi-icon" src="/static/icons/share.png" mode="aspectFit" />
+						<text>分享</text>
+					</view>
+				</button>
+				<!-- #endif -->
+				<!-- #ifdef H5 -->
+				<button class="action-btn share-action" aria-label="复制车型链接" @tap="copyModelLink">
+					<view class="action-content">
+						<image class="vi-icon" src="/static/icons/share.png" mode="aspectFit" />
+						<text>分享</text>
+					</view>
+				</button>
+				<!-- #endif -->
 				<CustomerServiceEntry class="action-btn">
-					<u-icon name="kefu-ermai" size="24" color="var(--dd-link)"></u-icon>
-					<text>客服</text>
+					<view class="action-content">
+						<image class="vi-icon" src="/static/icons/customer-service.png" mode="aspectFit" />
+						<text>客服</text>
+					</view>
 				</CustomerServiceEntry>
 				<view class="action-btn">
-					<u-icon name="star-fill" size="24" color="var(--dd-link)"></u-icon>
-					<text>收藏</text>
+					<view class="action-content">
+						<view class="action-icon"><u-icon name="star-fill" size="44rpx" color="var(--dd-link)" /></view>
+						<text>收藏</text>
+					</view>
 				</view>
 			</view>
 			<view class="bar-right">
@@ -233,6 +248,7 @@
 </template>
 
 <script>
+import { useNavigationBar } from '@/utils/use-navigation-bar'
 import CustomerServiceEntry from '@/components/CustomerServiceEntry.vue'
 import { renderRichContent } from '@/utils/rich-content'
 import { logger } from '@/utils/logger';
@@ -245,10 +261,13 @@ import {
 } from '@/utils/hosting'
 
 export default {
+	setup() {
+		const { style: navigationStyle, native: nativeNavigation } = useNavigationBar()
+		return { navigationStyle, nativeNavigation }
+	},
 	components: { CustomerServiceEntry },
 	data() {
 		return {
-			statusBarHeight: 0,
 			modelId: '',
 			model: createEmptyHostingModelDetail(),
 			showBookingPopup: false,
@@ -261,17 +280,21 @@ export default {
 		}
 	},
 	onLoad(options) {
-		// 获取状态栏高度
-		const systemInfo = uni.getSystemInfoSync()
-		this.statusBarHeight = systemInfo.statusBarHeight || 0
-
 		// 获取车型ID
 		if (options.id) {
 			this.modelId = String(options.id)
 			this.loadModelDetail()
 		}
 	},
+	onShareAppMessage() {
+		return { title: this.model.name || '叨叨房车车型详情', path: '/pages/hosting-sub/model-detail/index?id=' + encodeURIComponent(this.modelId) }
+	},
 	methods: {
+		// #ifdef H5
+		copyModelLink() {
+			uni.setClipboardData({ data: window.location.href })
+		},
+		// #endif
 		renderRichContent,
 		async loadModelDetail() {
 			try {
@@ -344,6 +367,7 @@ export default {
 
 <style scoped lang="scss">
 .model-detail-page {
+  position: relative;
   min-height: 100vh;
   background: $uni-bg-color;
 }
@@ -360,11 +384,17 @@ export default {
 }
 
 // 悬浮按钮
-.back-btn,
-.share-btn {
-  position: fixed;
-  width: 64rpx;
-  height: 64rpx;
+.back-btn {
+  position: absolute;
+  top: calc(var(--navigation-top) + var(--navigation-row) / 2);
+  left: max(16rpx, var(--navigation-left));
+  translate: 0 -50%;
+  /* #ifdef H5 */
+  top: calc(var(--navigation-top) + 8px);
+  translate: none;
+  /* #endif */
+  width: max(88rpx, 44px);
+  height: max(88rpx, 44px);
   background: rgba(0, 0, 0, 0.5);
   border-radius: $uni-radius-circle;
   display: flex;
@@ -377,14 +407,6 @@ export default {
     transform: scale(0.95);
     background: rgba(0, 0, 0, 0.7);
   }
-}
-
-.back-btn {
-  left: $uni-spacing-xl;
-}
-
-.share-btn {
-  right: $uni-spacing-xl;
 }
 
 // 滚动容器
@@ -679,10 +701,13 @@ export default {
 }
 
 .action-btn {
+  min-width: 44px;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   font-size: 20rpx;
+  line-height: 1.25;
   color: $uni-text-color-secondary;
   transition: all 0.2s ease;
 
@@ -690,9 +715,24 @@ export default {
     opacity: 0.7;
   }
 
-  text {
-    margin-top: $uni-spacing-sm;
-  }
+}
+
+.action-content {
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4rpx;
+}
+
+.action-icon {
+  width: 44rpx;
+  height: 44rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .bar-right {
@@ -705,7 +745,7 @@ export default {
   width: 240rpx;
   height: 72rpx;
   background: $uni-color-primary;
-  color: $uni-text-color-inverse;
+  color: var(--dd-action-primary-text);
   border-radius: $uni-radius-btn;
   font-size: $uni-font-size-base;
   font-weight: 600;
@@ -717,6 +757,11 @@ export default {
     transform: scale(0.98);
     opacity: 0.9;
   }
+}
+.booking-btn:not([disabled]):hover,
+.booking-btn:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 // 预定弹窗
@@ -819,7 +864,24 @@ export default {
 
 .submit-btn {
   background: $uni-color-primary;
-  color: $uni-text-color-inverse;
+  color: var(--dd-action-primary-text);
   box-shadow: $uni-shadow-glow;
 }
+.submit-btn:not([disabled]):hover,
+.submit-btn:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
+}
+
+.vi-icon { width: 44rpx; height: 44rpx; flex-shrink: 0; }
+
+.share-action {
+  height: auto;
+  min-height: 44px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+.share-action::after { border: 0; }
 </style>

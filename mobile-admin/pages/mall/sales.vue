@@ -1,6 +1,7 @@
 <template>
   <view class="screen direction-b-screen operation-screen">
-    <SalesOrderSetup v-if="setup !== null" :order-id="setup" @cancel="setup = null; activeForm = nextStatus ? 'status' : ''" @saved="setupSaved" />
+    <view v-if="!access.read" class="card">{{ error || '正在核验销售订单权限' }}</view>
+    <SalesOrderSetup v-else-if="access.manage && setup !== null" :access="access" :order-id="setup" @cancel="setup = null; activeForm = nextStatus ? 'status' : ''" @saved="setupSaved" />
     <template v-else>
       <view class="card">
         <input v-model="keyword" placeholder="输入销售订单号" confirm-type="search" @confirm="load(1)" />
@@ -8,7 +9,7 @@
           <picker :range="businessOptions" :value="businessIndex" range-key="label" :disabled="busy" @change="setBusiness"><view>{{ businessOptions[businessIndex].label }} ▾</view></picker>
           <picker :range="statusOptions" range-key="label" @change="setStatus"><view>{{ statusLabel(statusFilter) }} ▾</view></picker>
           <button class="action" size="mini" :class="{ 'action-primary': !detail || !activeForm }" :disabled="busy" @tap="load(1)">查询</button>
-          <button class="action" v-if="salesAccess" size="mini" :disabled="busy" @tap="setup = ''">新建销售订单</button>
+          <button class="action" v-if="access.manage" size="mini" :disabled="busy" @tap="setup = ''">新建销售订单</button>
         </view>
       </view>
       <view v-if="error" class="error">{{ error }}</view>
@@ -25,12 +26,12 @@
           <view>{{ saleModeLabel(detail.saleMode) }} · {{ detail.vehicleId ? '已关联车辆' : '未关联车辆' }}</view>
           <view>实收 {{ money(detail.paidAmountCents) }} · 已退款 {{ money(detail.refundedAmountCents) }}</view>
           <view class="operation-actions">
-            <button class="action" v-if="detail.status === 'draft'" size="mini" :disabled="busy" @tap="choose('pending_payment')">转待支付</button>
-            <button class="action" v-if="['draft', 'pending_payment'].includes(detail.status) && detail.paidAmountCents === 0" size="mini" :disabled="busy" @tap="choose('cancelled')">取消订单</button>
-            <button class="action" v-if="detail.vehicleId && ['draft','pending_payment','paid'].includes(detail.status)" size="mini" :disabled="busy" @tap="reserve">锁定车辆</button>
-            <button class="action" v-if="detail.saleMode === 'preorder' && !detail.vehicleId && ['draft','pending_payment','paid'].includes(detail.status)" size="mini" :disabled="busy" @tap="setup = detail.id">关联预售实车</button>
+            <button class="action" v-if="access.manage && detail.status === 'draft'" size="mini" :disabled="busy" @tap="choose('pending_payment')">转待支付</button>
+            <button class="action" v-if="access.manage && ['draft', 'pending_payment'].includes(detail.status) && detail.paidAmountCents === 0" size="mini" :disabled="busy" @tap="choose('cancelled')">取消订单</button>
+            <button class="action" v-if="access.manage && detail.vehicleId && ['draft','pending_payment','paid'].includes(detail.status)" size="mini" :disabled="busy" @tap="reserve">锁定车辆</button>
+            <button class="action" v-if="access.manage && detail.saleMode === 'preorder' && !detail.vehicleId && ['draft','pending_payment','paid'].includes(detail.status)" size="mini" :disabled="busy" @tap="setup = detail.id">关联预售实车</button>
           </view>
-          <view v-if="nextStatus" class="status-form">
+          <view v-if="access.manage && nextStatus" class="status-form">
             <view>{{ nextStatus === 'cancelled' ? '取消订单' : '转待支付' }}</view>
             <textarea v-model="reason" maxlength="300" placeholder="填写办理原因" />
             <view class="operation-actions">
@@ -39,8 +40,8 @@
             </view>
           </view>
           <view v-if="reservation">车辆已锁定，有效期至 {{ formatTime(reservation.expiresAt) }}</view>
-          <SalesOrderReceipts :key="detail.id" :order="detail" :primary="activeForm === 'receipts'" @activate="activeForm = 'receipts'" @close="clearPrimary('receipts')" @saved="receiptSaved" />
-          <SalesOrderFulfillment :order="detail" :primary="activeForm === 'fulfillment'" @activate="activeForm = 'fulfillment'" @close="clearPrimary('fulfillment')" @saved="receiptSaved" />
+          <SalesOrderReceipts v-if="access.payment || access.refund || access.events" :access="access" :key="[detail.id, access.payment, access.refund, access.events].join()" :order="detail" :primary="activeForm === 'receipts'" @activate="activeForm = 'receipts'" @close="clearPrimary('receipts')" @saved="receiptSaved" />
+          <SalesOrderFulfillment v-if="access.manage || access.complete" :key="[detail.id, access.manage, access.complete].join()" :access="access" :order="detail" :primary="activeForm === 'fulfillment'" @activate="activeForm = 'fulfillment'" @close="clearPrimary('fulfillment')" @saved="receiptSaved" />
         </view>
       </view>
       <button class="action" v-if="items.length < total" :disabled="busy" @tap="load(page + 1)">加载更多订单</button>
@@ -50,6 +51,8 @@
 
 <script setup>
 import { ref } from 'vue'
+import { useStaffIdentity } from '../../utils/staff-identity.js'
+import { salesPermissions } from '../../utils/sales-access.mjs'
 import { onShow, onUnload } from '@dcloudio/uni-app'
 import { getSessionAccountId, request, requireSession } from '../../utils/api.js'
 import SalesOrderSetup from '../../components/SalesOrderSetup.vue'
@@ -83,7 +86,8 @@ const activeForm = ref('')
 const reason = ref('')
 const reservation = ref(null)
 const setup = ref(null)
-const salesAccess = ref(false)
+const { identity, identityError, loadIdentity } = useStaffIdentity({ loadOnShow: false })
+const access = ref(salesPermissions(null))
 
 function receiptSaved(order) {
   if (detail.value?.id !== order.id) return
@@ -94,6 +98,7 @@ function receiptSaved(order) {
 }
 
 function setupSaved(order) {
+  if (!access.value.manage) return
   const creating = setup.value === ''
   setup.value = null
   if (creating) {
@@ -116,7 +121,7 @@ function currentActorCheck() {
   return () => !!actor && revision === actorRevision && actor === getSessionAccountId()
 }
 async function run(task) {
-  if (busy.value || !requireSession()) return
+  if (access.value.checking || !access.value.read || busy.value || !requireSession()) return
   const current = currentActorCheck()
   busy.value = true
   error.value = ''
@@ -125,7 +130,7 @@ async function run(task) {
   } catch (cause) {
     if (!current()) return
     if ([401, 403].includes(cause.statusCode)) {
-      salesAccess.value = false; setup.value = null; detail.value = null; items.value = []; total.value = 0
+      access.value = salesPermissions(null); setup.value = null; detail.value = null; items.value = []; total.value = 0
       activeForm.value = ''
     }
     error.value = cause.message || '操作失败，请重试'
@@ -135,6 +140,7 @@ async function run(task) {
 }
 
 async function readPage(nextPage) {
+  if (access.value.checking || !access.value.read) return
   const current = currentActorCheck()
   const data = { page: nextPage, pageSize: 20, keyword: searched.value }
   const businessType = businessOptions[businessIndex.value].value
@@ -142,7 +148,6 @@ async function readPage(nextPage) {
   if (statusFilter.value) data.status = statusFilter.value
   const result = await request(base, { data })
   if (!current()) return
-  salesAccess.value = true
   items.value = nextPage === 1 ? result.items : [...items.value, ...result.items]
   total.value = result.total
   page.value = result.page
@@ -192,12 +197,14 @@ function clearPrimary(form) {
 }
 
 function choose(value) {
+  if (!access.value.manage) return
   activeForm.value = 'status'
   nextStatus.value = value
   reason.value = ''
 }
 
 function saveStatus() {
+  if (!access.value.manage) return
   return run(async current => {
     if (!detail.value || !nextStatus.value || !reason.value.trim()) return
     const { id, updatedAt } = detail.value
@@ -213,11 +220,12 @@ function saveStatus() {
 }
 
 function reserve() {
+  if (!access.value.manage) return
   return run(async current => {
     if (!detail.value?.vehicleId) return
     const id = detail.value.id
     const accepted = await new Promise(resolve => uni.showModal({ title: '确认锁定车辆', content: `为销售订单 ${detail.value.orderNo} 锁定车辆？`, success: result => resolve(result.confirm), fail: () => resolve(false) }))
-    if (!accepted || !current() || detail.value?.id !== id) return
+    if (access.value.checking || !access.value.manage || !accepted || !current() || detail.value?.id !== id) return
     const lock = await request(`${base}/${encodeURIComponent(id)}/reserve`, { method: 'POST', data: {} })
     if (current() && detail.value?.id === id) reservation.value = lock
   })
@@ -233,12 +241,24 @@ onShow(async () => {
   visibleActor = actor
   if (changed || !actor) {
     actorRevision++; busy.value = false
-    salesAccess.value = false
+    access.value = salesPermissions(null)
     items.value = []; total.value = 0; page.value = 1; detail.value = null; setup.value = null
     nextStatus.value = ''; activeForm.value = ''; reason.value = ''; reservation.value = null
     searched.value = ''; keyword.value = ''; statusFilter.value = ''; businessIndex.value = 0
   }
   if (!requireSession() || !actor) return
+  // 同一员工从文件选择器返回时保留表单，核验期间暂停请求。
+  access.value.checking = loadIdentity()
+  const loaded = await access.value.checking
+  if (version !== foregroundVersion || actor !== getSessionAccountId()) return
+  access.value = salesPermissions(loaded && identity.value?.accountId === actor ? identity.value : null)
+  if (!access.value.manage) { setup.value = null; nextStatus.value = ''; reason.value = ''; reservation.value = null }
+  if (!access.value.read) {
+    actorRevision++; busy.value = false; detail.value = null; items.value = []; total.value = 0; activeForm.value = ''
+    error.value = identityError.value || '当前账号没有平台销售订单查看权限，请使用已授权的总部工作台'
+    return
+  }
+  error.value = ''
   const id = detail.value?.id
   if (!id) return load(1)
   // 从微信文件选择器返回时保留同一订单的组件，只刷新权限与办理状态。
@@ -254,7 +274,7 @@ onShow(async () => {
     items.value = items.value.map(row => row.id === id ? latest : row)
   } catch (cause) {
     if (version !== foregroundVersion || actor !== getSessionAccountId() || detail.value?.id !== id) return
-    salesAccess.value = false
+    access.value = salesPermissions(null)
     items.value = []; total.value = 0; detail.value = null; setup.value = null
     reservation.value = null; nextStatus.value = ''; activeForm.value = ''; reason.value = ''
     error.value = cause.message || '销售订单核验失败，请重新查询'

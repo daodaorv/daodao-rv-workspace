@@ -1,3 +1,4 @@
+import { openSystemConfig } from './system-settings-service.js'
 import OSS from 'ali-oss'
 import type { PrismaClient } from '@prisma/client'
 import { env } from '../config/env.js'
@@ -16,7 +17,7 @@ export interface OssRuntimeConfig {
 export async function resolveOssConfig(db?: Pick<PrismaClient, 'systemConfig'>): Promise<OssRuntimeConfig> {
   const record = db ? await db.systemConfig.findUnique({ where: { category: 'oss' } }) : null
   const value = record?.value && typeof record.value === 'object' && !Array.isArray(record.value)
-    ? record.value as Record<string, unknown>
+    ? openSystemConfig('oss', record.value)
     : {}
   return {
     enabled: typeof value.enabled === 'boolean' ? value.enabled : Boolean(env.OSS_ENDPOINT && env.OSS_ACCESS_KEY_ID && env.OSS_ACCESS_KEY_SECRET),

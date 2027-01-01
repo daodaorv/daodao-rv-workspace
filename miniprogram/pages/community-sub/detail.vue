@@ -730,7 +730,7 @@ onLoad((options) => {
   font-size: $uni-font-size-sm;
   font-weight: 500;
   background-color: $uni-color-primary;
-  color: $uni-text-color-inverse;
+  color: var(--dd-action-primary-text);
   line-height: 1.2;
 
   &.following {
@@ -742,6 +742,11 @@ onLoad((options) => {
   &::after {
     border: none;
   }
+}
+.follow-btn:not([disabled]):hover,
+.follow-btn:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .media-section {
@@ -1025,7 +1030,7 @@ onLoad((options) => {
 
 .send-btn {
   background-color: $uni-color-primary;
-  color: $uni-text-color-inverse;
+  color: var(--dd-action-primary-text);
   font-size: $uni-font-size-base;
   padding: 0 40rpx;
   height: 88rpx;
@@ -1040,5 +1045,10 @@ onLoad((options) => {
   &::after {
     border: none;
   }
+}
+.send-btn:not([disabled]):hover,
+.send-btn:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

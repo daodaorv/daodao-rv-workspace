@@ -323,7 +323,7 @@ const contentBlockSchema = z.object({
   title: z.string().trim().max(80).optional(),
   sort: z.coerce.number().int().min(0).max(999).default(0),
   enabled: z.boolean().default(true),
-  config: z.record(z.unknown()).default({})
+  config: z.record(z.string(), z.unknown()).default({})
 })
 const saveDraftSchema = z.object({
   blocks: z.array(contentBlockSchema).max(30),

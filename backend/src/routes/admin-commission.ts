@@ -1,3 +1,4 @@
+import { quotedCsvRow } from '../lib/csv.js'
 import { directStoreShare } from '../services/rental-store-settlement.js'
 import { buildRentalCommissionFees, postRentalCommissionAtCompletion, readRentalPlanTerms, rentalTermsSchema, usesUnifiedRentalBasis } from '../services/rental-commission.js'
 import { calculateExcludedFeeSummary } from '../services/commission-calculation.js'
@@ -453,9 +454,8 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     const names = new Map<string, string>(partners.map(item => [item.id, `${item.name}（${item.partnerNo}）`]))
     for (const account of accounts) names.set(account.id, account.nickname || account.phone)
     const businessTypes = new Map(plans.map(item => [item.id, item.businessType]))
-    const cell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
     const rows = [['订单号', '业务线', '分润主体', '主体身份', '分润基数（元）', '分润金额（元）', '退款调整（元）', '可结算（元）', '状态', '创建时间', '结算时间', '平台分佣后余额（元，未扣供应商应付）', '车辆履约分段（含合同、分润基数与金额，单位分）'], ...items.map(item => [item.orderNo ?? item.orderId, businessTypes.get(item.planId) ?? '', item.partyId === 'platform' ? '平台' : (names.get(item.partyId) ?? directStoreShare(item)?.name ?? item.partyId), item.partyRole, (item.basisCents / 100).toFixed(2), (item.amountCents / 100).toFixed(2), (item.adjustmentCents / 100).toFixed(2), ((item.partyId === 'platform' || item.partyRole === 'platform' || directStoreShare(item) ? 0 : Math.max(0, item.amountCents - item.adjustmentCents)) / 100).toFixed(2), item.status, item.createdAt.toISOString(), item.settledAt?.toISOString() ?? '', item.partyId === 'platform' && item.partyRole === 'platform' ? (platformBalances.get(item.orderId) ? (platformBalances.get(item.orderId)!.retainedCents / 100).toFixed(2) : '待核对') : '', JSON.stringify((item.feeSnapshot as { segments?: unknown[] } | null)?.segments ?? [])])]
-    const csv = '\uFEFF' + rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n'
+    const csv = '\uFEFF' + rows.map(quotedCsvRow).join('\r\n') + '\r\n'
     return reply.type('text/csv; charset=utf-8').header('content-disposition', `attachment; filename="commission-allocations-${new Date().toISOString().slice(0, 10)}.csv"`).send(csv)
   })
 

@@ -2,13 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { effectScope, ref, nextTick } from 'vue'
 
 const mocks = vi.hoisted(() => ({
-  uploadAdminVehicleAsset: vi.fn(),
+  uploadEditorImage: vi.fn(),
   createVehicleMediaUploadSession: vi.fn(),
   uploadVehicleDraftMedia: vi.fn(),
 }))
 
 vi.mock('@/api/vehicles', () => ({
-  uploadAdminVehicleAsset: mocks.uploadAdminVehicleAsset,
   createVehicleMediaUploadSession: mocks.createVehicleMediaUploadSession,
   uploadVehicleDraftMedia: mocks.uploadVehicleDraftMedia
 }))
@@ -43,7 +42,7 @@ describe('useRichTextEditor session guard', () => {
 
   beforeEach(() => {
     scope = effectScope()
-    mocks.uploadAdminVehicleAsset.mockReset()
+    mocks.uploadEditorImage.mockReset()
     mocks.createVehicleMediaUploadSession.mockReset()
     mocks.uploadVehicleDraftMedia.mockReset()
   })
@@ -58,7 +57,7 @@ describe('useRichTextEditor session guard', () => {
       const field = ref('')
       const draftKey = ref('brand-A')
 
-      const { uploading, handleUpload } = useRichTextEditor({ field, visible, draftKey, upload: (file) => mocks.uploadAdminVehicleAsset(file) })
+      const { uploading, handleUpload } = useRichTextEditor({ field, visible, draftKey, upload: mocks.uploadEditorImage })
 
       // Open editor → session 1
       visible.value = true
@@ -66,7 +65,7 @@ describe('useRichTextEditor session guard', () => {
 
       // Start upload A (1 file)
       const uploadA = makeControllableUpload()
-      mocks.uploadAdminVehicleAsset.mockReturnValueOnce(uploadA.promise)
+      mocks.uploadEditorImage.mockReturnValueOnce(uploadA.promise)
       const promiseA = handleUpload(makeUploadEvent([makeFile('a.png')]))
 
       // A is pending, uploadCount = 1
@@ -79,7 +78,7 @@ describe('useRichTextEditor session guard', () => {
 
       // Start upload B (1 file) in session 2
       const uploadB = makeControllableUpload()
-      mocks.uploadAdminVehicleAsset.mockReturnValueOnce(uploadB.promise)
+      mocks.uploadEditorImage.mockReturnValueOnce(uploadB.promise)
       const promiseB = handleUpload(makeUploadEvent([makeFile('b.png')]))
 
       // B is pending, uploadCount = 1
@@ -102,7 +101,7 @@ describe('useRichTextEditor session guard', () => {
       const visible = ref(false)
       const field = ref('')
 
-      const { uploading, handleUpload } = useRichTextEditor({ field, visible, upload: (file) => mocks.uploadAdminVehicleAsset(file) })
+      const { uploading, handleUpload } = useRichTextEditor({ field, visible, upload: mocks.uploadEditorImage })
 
       visible.value = true
       await nextTick()
@@ -110,8 +109,8 @@ describe('useRichTextEditor session guard', () => {
       // Start two uploads in the same session
       const uploadA = makeControllableUpload()
       const uploadB = makeControllableUpload()
-      mocks.uploadAdminVehicleAsset.mockReturnValueOnce(uploadA.promise)
-      mocks.uploadAdminVehicleAsset.mockReturnValueOnce(uploadB.promise)
+      mocks.uploadEditorImage.mockReturnValueOnce(uploadA.promise)
+      mocks.uploadEditorImage.mockReturnValueOnce(uploadB.promise)
 
       const promiseA = handleUpload(makeUploadEvent([makeFile('a.png')]))
       const promiseB = handleUpload(makeUploadEvent([makeFile('b.png')]))
@@ -136,7 +135,7 @@ describe('useRichTextEditor session guard', () => {
       const visible = ref(false)
       const field = ref('')
 
-      const { uploading, handleUpload } = useRichTextEditor({ field, visible, upload: (file) => mocks.uploadAdminVehicleAsset(file) })
+      const { uploading, handleUpload } = useRichTextEditor({ field, visible, upload: mocks.uploadEditorImage })
 
       visible.value = true
       await nextTick()
@@ -144,8 +143,8 @@ describe('useRichTextEditor session guard', () => {
       // Start upload A (2 files, sequential)
       const upload1 = makeControllableUpload()
       const upload2 = makeControllableUpload()
-      mocks.uploadAdminVehicleAsset.mockReturnValueOnce(upload1.promise)
-      mocks.uploadAdminVehicleAsset.mockReturnValueOnce(upload2.promise)
+      mocks.uploadEditorImage.mockReturnValueOnce(upload1.promise)
+      mocks.uploadEditorImage.mockReturnValueOnce(upload2.promise)
 
       const promiseA = handleUpload(makeUploadEvent([makeFile('a1.png'), makeFile('a2.png')]))
       expect(uploading.value).toBe(true)

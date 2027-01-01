@@ -1,3 +1,54 @@
+## 2026-12-30 · 事项 294 媒体库对象存储连接测试
+
+`POST /api/admin/v1/media-library/oss/test-connection` 与 `POST /api/ops/v1/media-library/oss/test-connection` 均要求在用总部员工在平台范围具备 `system.settings.manage`。无需装修权限。仅有 `content.page_decoration.manage` 或处于门店范围的员工返回 HTTP 403，记录一条 `system.permission.denied`，含操作人、动作码、方法和去查询串路径。顾客返回 403（请使用员工账号），未登录返回 401。其他媒体库操作与选择器权限不变。
+
+请求无需参数。仅使用服务端已保存的配置，请求体和查询串不能覆盖。两端均使用 `{ code: number, message: string, data: { ok: boolean, code: string, traceId: string } | null }`。鉴权拒绝时 `data` 为 `null`。连接结果的追踪号由服务端生成，关联仅含结果和追踪号的日志。不得回传配置、密钥标识或上游错误。以下依次为 HTTP 200、403、409、502 示例。
+
+```json
+{"code":0,"message":"连接成功","data":{"ok":true,"code":"OSS_CONNECTED","traceId":"dCRPXTzCunC4C8jtKsJ1e"}}
+{"code":403,"message":"没有系统设置管理权限","data":null}
+{"code":409,"message":"存储配置不可用，请检查系统设置","data":{"ok":false,"code":"OSS_NOT_CONFIGURED","traceId":"epnPqyI7WAmrZQZW67JrK"}}
+{"code":502,"message":"连接失败，请稍后重试","data":{"ok":false,"code":"OSS_CONNECTION_FAILED","traceId":"bAJUMmRpfza-O03c1EqRf"}}
+```
+
+配置读取、客户端初始化或连接异常统一返回 502。两端应按状态显示固定中文提示，移除 `connected`、`bucket`、`endpoint` 的读取。不要将该权限扩大到其他媒体操作。
+
+## 2026-12-29 · 事项 281 管理端附件、还车审核与入场来源范围
+
+以下相对路径同时适用于 `/api/admin/v1` 和 `/api/ops/v1`。缺少对应动作权的有效员工请求返回 403，并写一条 `system.permission.denied`，记录操作人、动作码、请求方法及不含查询串的路径。
+
+- POST `orders/incidents/resolutions/:id/assets/upload` 仅允许总部工作区具备 `orders.aftersale.resolutions.manage` 的总部员工上传私有方案附件。异常单自身的证据上传不变。
+- POST `orders/:id/return-charges/:chargeId/review` 要求 `orders.aftersale.expenses.review`。总部或当前还车门店的独立审核人可提交 `approve` 和 `reason`。异店返回 404，多角色本人仍返回 403，非待审返回 409。门店须显式获权，不给经理默认补权，售后费用凭证审核仍限总部。
+- GET `vehicles/intake-source-owners` 要求 `vehicles.manage`，复用 `type/keyword/page`。总部全局查询，门店仅查当前店车辆的有效、未终止托管绑定及明确绑定该店的启用合作方。托管须完整手机号匹配在用客户，代理商还须同时具有有效代理及供车角色。返回 `owners: [{ id, label }], hasMore`，托管不返回昵称，合作方仅展示名称首字及编号尾号。范围过滤先于分页。
+
+## 2026-12-29 · 事项 265 钱包充值奖励方案
+
+`/api/admin/v1/finance/wallet-recharge-campaigns` 与 `/api/ops/v1/finance/wallet-recharge-campaigns` 均限平台员工。GET 仍需 `finance.view`，POST 创建草稿和 PATCH `/:id/status` 均需高风险专权 `finance.wallet_campaigns.manage`。仅 `pc_admin` 默认拥有，已保存的角色权限优先，不自动补权。创建、发布、暂停和结束与操作人及前后状态审计同事务提交。重复设置当前状态不重复写入，非法流转返回 409，方案不存在返回 404。
+
+## 2026-12-27 · 事项 189 企业钱包保证金
+
+所有金额均为整数分。所有写请求使用 POST，带 8 至 100 字符 `idempotencyKey`。同一操作人、动作和键重放相同业务参数，返回首次成功快照，异参返回 409。支付密码每次验证且不入事件。超时先用原键原参数重试，再刷新详情。金额或版本变更必须重新确认并换键。建池、门店登记以外的操作必传池 `version`，每次成功变更后递增。未明确允许的操作默认关闭。
+
+- 本人和 PC 主单详情沿用 `GET /api/v1/enterprise-master-orders/:id` 和 `/api/admin/v1/enterprise-master-orders/:id`。`guaranteeLedgers[]` 返回 `id、guaranteeNo、guaranteeType、amount、version、status、paidAmount、deductedAmount、releasedAmount、remainingAmount、manualReview、authorizationId、authorizationStatus、allowedActions、settlementBlockers、reviewBlockedReason`。旧记录 `manualReview=true`，余额为 null，无操作权限，不依据 `frozenAmount` 推算可退。新池状态 `pending、held、partially_deducted、settled`。操作和阻断原因均为字符串数组，复核提示可空。授权状态可空或 `authorized、pending_review、revoked、rejected、used、expired`。写响应为操作快照，操作资格以刷新详情为准。
+- 本人 `/api/v1/enterprise-guarantees/:id/` 下 `pay-wallet、authorize` 传 `confirmedAmount、paymentPassword`，`revoke` 传 `authorizationId`。本人直接付款无复核门槛。代付授权只限该账号、主单、池、版本和金额，可撤销、一次使用。本人付款同步作废有效授权。待复核时未关闭主单的本人仍可撤销或自付，复核、撤销、自付竞争同一版本，仅首次成功，后续异键请求返回 409。
+- PC 详情 `canCreateGuarantees` 为真才可向 `/api/admin/v1/enterprise-master-orders/:id/guarantees` 提交 `vehicleAmount、trafficAmount`，非负且合计为正，零金额不建池。已有任何池禁止重建。`/api/admin/v1/enterprise-guarantees/:id/` 下 `pay-wallet` 和 `review` 均传 `authorizationId、confirmedAmount`，复核另传 `approved`。超过 150000 分先进入 `pending_review`，不扣款。经办人无 `review` 动作，同人提交返回 403。异人通过后复验并扣款。`deduct` 传 `subOrderId、amount、reason`，`settle` 仅传版本和请求键。总部权限依次为 `enterprise.guarantees.create、pay、review、deduct、settle`（均使用同一前缀）。具有扣罚或结清权限的 PC 人员可从详情 `guaranteeManualCases[]` 查看人工事件。在管池 `allowedActions` 以 `deduct` 允许扣罚或超池上报，已结清的新池仅向有扣罚权限者提供 `report`，仍走 `deduct` 接口。超池及结清后迟报记录人工事件，HTTP 200 返回 `data.manualReview=true` 及 `data.message`，不变更资金或版本。原按子单跨池扣罚和企业保证金在线建单不开放。
+- 门店 `GET /api/ops/v1/enterprise-master-orders/:id` 的 `subOrders[]` 返回 `canRecordGuaranteeEvidence`、`evidenceTypes` 和 `actualReturnedAt`，缺省按 false、空数组和 null 处理。仅还车门店具有 `ops.fulfillment.update` 的员工可对本店已履约子单向 `/api/ops/v1/enterprise-sub-orders/:id/guarantee-evidence` 传 `guaranteeType`（vehicle 或 traffic）、`recordNo、checkedAt、disputesClosed` 和首次登记必填的 `returnedAt`。时间采用含时区的 ISO 格式。`evidenceTypes` 仅含已交未结清的新池，已打开页面在结清后补交仅记录人工事件，返回 `data.manualReview=true` 及 `data.message`。实际还车时间一经登记不可改写。登记和结清均校验还车不得早于子单及关联订单创建、取车任务完成、平台交车完成和进入用车中的最晚可信时间。相同子单同类凭证的 `checkedAt` 必须严格递增，异键倒序或等时返回 409，同键同参仍返回原快照。车辆填验车记录号，违章填实际还车满 30 日后的官方交管终查记录号，门店留存原件。未结案阻断对应池，缺证禁止放款。
+
+## 2026-12-27 · 事项 186 S5 · PC 登录、配置存储与提现出金
+
+- PC 在同站点部署，前后端可使用不同端口。将前端完整来源加入 `CORS_ALLOWED_ORIGINS`，开发环境未配置时允许 http://127.0.0.1:5183 和 http://localhost:5183。浏览器和 API 应使用同一主机名，避免混用 localhost 与 127.0.0.1。生产使用 HTTPS。
+- PC 对 `POST /api/v1/auth/login`、`POST /api/v1/auth/refresh-token`、`POST /api/v1/auth/pc-logout` 使用 `credentials: include` 和 `X-PC-Session: 1`，后端校验 Origin。登录及刷新响应不含 refreshToken。刷新凭据随 pc_refresh Cookie 轮换，限定 /api/v1/auth、HttpOnly、SameSite=Strict，生产加 Secure。退出撤销 Cookie 对应会话并过期 Cookie。PC 清理旧存储，访问令牌与资料仅存在内存，旧用户需重新登录。
+- 启动恢复额外发送 `X-PC-Restore: 1`，无 Cookie 时返回成功且 data 为 null。已登录请求续期时用 `X-PC-Account` 绑定原账号，换号或已撤销时返回 401。移动端不传 PC 标记，保持原 JSON 登录、刷新和退出契约。
+- SystemConfig 使用独立的 `SYSTEM_CONFIG_KEY`，为 32 字节随机值的标准 Base64 编码。支付收款账号、微信、支付宝、电子合同、OSS 和车联网敏感字段以 AES-256-GCM 分字段保存，版本、类别及字段名参与认证。地图密钥仍属于 MapKey。管理端已有脱敏契约不变。读取拒绝旧明文、错误密钥及损坏密文。一次性转换函数 `migrateSystemConfig` 在事务中校验并转换，重复运行跳过已加密字段，启动时不执行。非隔离环境需另行授权并在切换前完成备份、密钥托管和转换。
+- 提现沿用 `wallet.withdrawals.review` 权限。已通过的微信提现单必须由另一名具备该权限的员工提交，无审核人或本人提交返回 403。重复提交返回 409，渠道结果不确定时按原转账号查询。转账占位和 `wallet.withdrawal.transfer` 审计同事务提交，记录审核人、出金人、金额（分）及转账号。
+
+## 2026-12-26 · v2026.12.26-security.1 · 富文本、企业履约与账户操作安全校验
+
+- 富文本 v1 的段落、标题、列表和引用节点只保留基本排版、受限样式和 HTTP、HTTPS 或安全相对链接。媒体继续使用资产节点。费用说明仍拒绝内嵌媒体。已有记录不批量重写。段落内嵌图片和视频会被清除，不自动转成媒体节点。独立媒体节点可直接展示，但在 PC 重新编辑并保存时，段落包裹的媒体可能丢失。
+- 移动管理端企业履约列表、详情要求当前门店的 `ops.fulfillment.view`，完成子单要求 `ops.fulfillment.update`。仅有取还车权限的门店运营和客服不再能办理企业履约，工作台入口与角色配置不变。
+- 转账凭证上传对非本人订单和无记录统一返回 404。主会话和合作方入口限定 HS256。邀请绑定只允许首次条件写入成功者结算奖励，重复请求仍返回 400。
+- 租车、营地和旅游余额支付统一在账户锁内核对活跃冻结余额及资金批次。支付请求字段和成功响应不变。
+
 ## 2026-12-24 · v2026.12.24-mall-progress.2 · 取消后重约与卖车图片回执
 
 - 本人取消看车预约后，进度页核对本人列表和取消回执，仅向详情页传递 `id`、`listingId`、`slotId`、`status=cancelled`。已知预约按编号、车源、时段和会话精确释放成功记录。创建回执丢失时只记录取消证据并刷新余量，不凭同车同时段换键。用户手动重选后按原键核实，只有精确重放已确认取消的预约才可在该次操作内追加一次新键请求。预约接口和服务端幂等规则不变。
@@ -129,6 +180,7 @@
 
 ## 2026-11-29 · W1 资金鉴权
 
+- 同号所有用途共用 60 秒冷却，按北京时间自然日最多预留 10 次，跨日不免冷却。短信渠道失败也占额度。新码替换旧码，5 分钟有效，最多尝试 5 次，成功即失效。退出撤销当前会话及随附的同账号刷新会话，密码重置撤销全账号会话。限流返回 429，匿名错误日志 data 序列化后最多 8192 字节，超限返回 400。
 - 账号验证码通过已配置的短信渠道发送，渠道失败返回 503，未成功发送的验证码不能消费。支付密码修改与付款共用失败计数及锁定，短信重置或修改遇到过期写入返回 409。
 - PC 和移动管理端通过 `PUT /v1/vehicle-price-strategy/markers/:id` 编辑标记时，传入读取该标记时返回的 `updatedAt` 作为 `expectedUpdatedAt`。标记已变更时返回 409，请重新读取列表后再编辑。
 - 人工冲正只接受成功的人工充值及其原资金批次。钱包提现提示以实际到账为准。
@@ -279,9 +331,52 @@ PC 和微信平台财务分别使用 `/api/admin` 与 `/api/ops` 下的 `/v1/hos
 - 在职且已绑定门店的微信管理员可通过 `GET /api/ops/v1/enterprise-master-orders` 和 `GET /api/ops/v1/enterprise-master-orders/:id` 读取企业主单基本信息及本店相关子单。子单以关联租赁订单的取还车门店为准，无关联订单时使用企业预约的取还门店。无关主单详情返回 404。
 - 平台微信主单列表和详情使用 `GET /api/ops/v1/enterprise-bookings/master-orders` 和 `GET /api/ops/v1/enterprise-bookings/master-orders/:id`，实时核验平台身份及 `enterprise.bookings.manage`。按主订单号前缀查询，列表返回应收、已收和共享保证金总额（`actualAmount`、`paidAmount`、`guaranteeAmount`），详情返回子单、保证金及最近十条发票记录的字段白名单，金额以分计。PC 既有主单列表和详情读取使用相同动作权限。
 - 微信商城车源管理复用 `/api/ops/v1/mall/listings` 及其 `status`、`revisions/:revisionId/review`、`publish` 动作。双端按原车源权限和门店范围校验，待审展示版本的管理列表补充 `quote` 的版本、金额、定金及有效期。当前对外发布内容继续使用已发布版本。
-- 微信平台销售交易提供 `GET /api/ops/v1/sales-orders`、`GET /api/ops/v1/sales-orders/:id` 及 `POST` 的 `:id/status`、`:id/reserve` 动作，实时校验平台员工及 PC 已用的 `finance.view`。读取及状态响应使用字段白名单，金额以分计。微信状态办理传 `expectedUpdatedAt`，由同一事务复核订单版本并写审计。PC 与微信共享锁车事务。
+
+**平台销售订单权限（2026-12-30）**
+
+仅总部在用员工的总部工作台可办。两端实时读取实际角色权限，精确匹配，不接受通配。门店及其他内置角色默认均无五权。`finance.view` 单独不能读写销售订单。
+
+|权限码|中文名|默认角色|
+|---|---|---|
+|`sales_orders.view`|平台销售订单查看|`pc_admin`|
+|`sales_orders.manage`|平台销售订单跟进履约|`pc_admin`|
+|`sales_orders.payment`|平台销售订单收款|`finance_admin`|
+|`sales_orders.refund`|平台销售订单退款|`finance_admin`|
+|`sales_orders.complete`|平台销售订单完结|`finance_admin`|
+
+`pc_admin` 从权限全集显式排除后三项。`finance_admin` 保留 `finance.view`。五权任一可读，只有流水额外要求 `finance.view`。前缀为 PC `/api/admin/v1/sales-orders`、移动管理端 `/api/ops/v1/sales-orders`。表中“跟进”等对应上表同名权限。
+
+|方法及相对路径|所需权限|PC `/mall` 的 `SalesOrdersPage.vue`（`/finance/sales-orders` 重定向）|移动 `pages/mall/sales.vue` 及组件|
+|---|---|---|---|
+|GET 根路径|任一|销售交易、查询、分页|查询、加载更多订单|
+|GET `/:id`|任一|详情接口|查看详情|
+|POST 根路径|跟进|新建订单|新建销售订单、`SalesOrderSetup` 确认建单|
+|POST `/:id/status`|跟进|进入待支付、取消|转待支付、取消订单，传 `expectedUpdatedAt`|
+|POST `/:id/reserve`|跟进|锁定车辆|锁定车辆|
+|POST `/:id/vehicle`|跟进|关联交付车辆|关联预售实车、`SalesOrderSetup` 确认关联|
+|POST `/:id/transfer-evidence/upload`|跟进|`MallSalesFulfillmentActions` 上传过户凭证|`SalesOrderFulfillment` 上传过户凭证|
+|POST `/:id/transfer-evidence`|跟进|`MallSalesFulfillmentActions` 上传后提交登记|`SalesOrderFulfillment` 登记过户凭证|
+|POST `/:id/delivery`|跟进|`MallSalesFulfillmentActions` 登记交付|`SalesOrderFulfillment` 登记已交付|
+|POST `/:id/payment`|收款|登记支付|`SalesOrderReceipts` 登记已收款|
+|POST `/:id/refund`|退款|登记退款|`SalesOrderReceipts` 登记已退款|
+|POST `/:id/complete`|完结|完成销售订单|`SalesOrderFulfillment` 完成销售订单|
+|POST `/buyer`|跟进|无|`SalesOrderSetup` 核对买方|
+|GET `/options`|跟进|无|`SalesOrderSetup` 搜索车源、实车、车型|
+|GET `/:id/financial-events`|任一且有 `finance.view`|无|`SalesOrderReceipts` 刷新流水、加载更多流水|
+
+`buyer` 请求 `{ phone: string }` 使用完整手机号，成功 `data` 仅 `{ id: string, nickname: string, maskedPhone: string }`。手机号示例 `138****0000`，昵称内连续的手机号也脱敏。`SalesOrderSetup.vue` 展示 `nickname`、提交 `id` 为 `buyerAccountId`，可直接读取，后续页面可增加 `maskedPhone`。查询命中写 `sales_order.buyer.lookup`，上传写 `sales_order.transfer_evidence.upload`，不写原始买方手机号或文件内容。
+
+HTTP 403 的 `errorCode` 和 `message` 如下。
+
+- `SALES_ORDER_PERMISSION_DENIED` 通常为“当前账号没有平台操作权限”，非员工或工作台不符沿用总部身份校验的中文提示。
+- `SALES_ORDER_OPERATOR_CONFLICT` 为“建单人或销售履约经办人不能办理本单收款、退款或完结”。依据订单建单人、状态、锁车及释放、关联实车、过户上传及登记、交付审计和事件、过户文件引用判断，多角色同样受限。
+- `SALES_ORDER_SELF_REFUND` 为“收款人不能办理本单退款”。按本单任一收款事件的经办人判断。未参与销售履约的收款人可完结。
+
+拒绝写一条 `system.permission.denied`，记录操作人、权限、方法和去查询串路径。资金操作锁单后核验，冲突回滚后记录拒绝。
+
+- 微信平台销售交易提供 `GET /api/ops/v1/sales-orders`、`GET /api/ops/v1/sales-orders/:id` 及 `POST` 的 `:id/status`、`:id/reserve` 动作，实时校验上述总部身份与对应销售权限。读取及状态响应使用字段白名单，金额以分计。微信状态办理传 `expectedUpdatedAt`，由同一事务复核订单版本并写审计。PC 与微信共享锁车事务。
 - 微信平台销售建单使用 `POST /api/ops/v1/sales-orders`，按完整手机号通过 `POST /api/ops/v1/sales-orders/buyer` 核对在用客户，并用 `GET /api/ops/v1/sales-orders/options` 搜索已发布车源、实车或在用车型。上架成交锁定车源并按当前报价版本校验金额和资源关系。`POST /api/ops/v1/sales-orders/:id/vehicle` 仅允许为在办预售关联匹配车型的交付车辆，和 PC 共用事务。重复关联同一车辆返回同一结果。建单和车辆关联均写审计。
-- 销售收退款登记使用 `POST /api/ops/v1/sales-orders/:id/payment` 和 `:id/refund`，核验平台员工及 `finance.view`。沿用 PC 的已发生渠道流水号、金额分值、实收余额、寄售结算和分润处理规则。两端按订单、事件类型与流水号去重，重复流水返回 409。`GET :id/financial-events` 分页展示收退款流水号、类型、金额及登记时间，财务证据原文及账户标识不在微信响应中。登记仅写内部销售账务。
+- 销售收退款登记使用 `POST /api/ops/v1/sales-orders/:id/payment` 和 `:id/refund`，分别核验总部收款和退款专权。沿用 PC 的已发生渠道流水号、金额分值、实收余额、寄售结算和分润处理规则。两端按订单、事件类型与流水号去重，重复流水返回 409。`GET :id/financial-events` 分页展示收退款流水号、类型、金额及登记时间，财务证据原文及账户标识不在微信响应中。登记仅写内部销售账务。
 - 微信平台过户和交付复用 `POST /api/ops/v1/sales-orders/:id/transfer-evidence/upload`、`:id/transfer-evidence`、`:id/delivery` 及 `:id/complete`。过户文件必须由当前员工上传且具有该订单的私有过户引用。现场交付凭证须关联受派任务，完成时按原门店、受派人、状态和版本条件更新。两端平台交付依序锁定寄售委托和订单，与退款锁顺序一致。供应商应付沿用共享销售完成事务。
 - 列表接受 `page`、`pageSize`，默认每页 20 条，最大 50 条，返回 `items`、`page`、`pageSize` 和 `total`。列表和详情的子单均返回 `canFulfill: false`。实际完成操作须待还车门店内的员工授权规则确认。
 
@@ -617,7 +712,7 @@ PC唯一入口为“系统管理 → 合同与协议中心” `/system/contract-
 
 - `/finance/settlements`统一入口：`tab=receivables`使用`cooperation.finance.view`；`tab=commission`使用`commission.manage`；`tab=suppliers`使用`finance.view`。入口允许其中任一原权限，页签分别校验且只挂载选中内容；合作/分润页签继续受既有开关约束。本人收益权限不会获得平台结算权限。
 - 旧`/finance/cooperation`、`/finance/commission`、`/finance/commission-statements`跳转至对应页签；结算单定位使用`tab=commission&panel=statements`。后台API不更名。
-- `/mall`为商城销售分类管理；旧`/finance/sales-orders`跳转兼容。沿用原销售订单的`finance.view`和平台数据范围，不自动授予销售人员财务权限。后续独立商城角色需单独建模审核。
+- `/mall`为商城销售分类管理；旧`/finance/sales-orders`跳转兼容。销售订单接口按上述五项平台专权校验。已有角色存储行需另行审批增量授权，禁止覆盖已有权限。
 - 查询统一使用可选字符串参数编码，省略undefined、null及空字符串。车辆选择器每页50，继续加载至pagination.total；销售/结算单每页20。
 - 分润列表增加已审核且未入批分录选择，生成调用原`POST /admin/v1/commission/settlement-batches`；同主体、同身份、金额正数以及未入批条件仍由服务端强制核验。已入批分录不再显示单笔入钱包按钮。付款统一从明细抽屉填写流水与上传凭证，实际银行能力不变。
 - 当前商城页面只消费已有SalesTransactionOrder，不把租赁车辆上下架当作商城商品发布，也不将成交金额等同平台收入或车主结清。
@@ -1479,7 +1574,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - PC 管理端新增 `PATCH /api/admin/v1/finance/reconciliation/channel-differences/:id/review`，支持 `resolve`（确认处理）与 `ignore`（确认无需调整）。
 - 后端会在事务内更新差异行状态，并按剩余 `pending_review` 差异数量把批次状态更新为 `partially_resolved` 或 `resolved`。
 - 每次处理写入 `AdminAuditLog`，动作码为 `finance.reconciliation.channel_diff.review`，目标类型为 `channel_reconciliation_difference`。
-- PC 财务中心渠道差异表新增处理状态和“确认处理 / 忽略”按钮，仍沿用 `finance.reconciliation.export` 权限。
+- PC 财务中心渠道差异表新增处理状态和“确认处理 / 忽略”按钮，导入和复核现统一要求 `finance.reconciliation.channel_diff.manage`，详见下文双端对账契约。
 - 当前节点不自动改动支付、退款、钱包或总账记录；差异处理只是财务人工复核闭环，正式账务调整凭证见 4.28，审批口径仍需后续增强。
 - 当前已通过验证：
   - `npm --prefix backend run prisma:generate`
@@ -2219,7 +2314,15 @@ PC 和员工端分别使用 `/api/admin/v1/tours` 与 `/api/ops/v1/tours`。订�
 
 `/api/ops/v1/finance` 的 `payments`、`guarantees`、`wallet-transactions`、`operating-report`、`invite-rewards` 与 `invite-reward-recoveries` 共用 PC 服务与金额单位。服务端每次校验启用的移动员工账号、实时权限、无绑定门店及无门店操作员角色。平台钱包调整要求 `finance.wallet.adjust`，保证金退款要求 `finance.guarantees.manage`，邀请结算和追回要求 `finance.invite_rewards.settle`。
 
-`reconciliation/export` 生成文件及操作审计，返回员工端专用下载地址。`reconciliation/batches` 和 `batches/:id/differences` 分页查看批次及差异。渠道比较、差异复核及文件读取要求 `finance.reconciliation.export`，调整凭证另外要求 `finance.reconciliation.adjust` 和固定确认文案。复核和调整锁定差异，重复办理返回冲突。钱包沿用幂等键和原交易冲正规则。
+`reconciliation/export` 生成文件及操作审计，返回员工端专用下载地址。文件生成及下载要求 `finance.reconciliation.export`。钱包沿用幂等键和原交易冲正规则。
+
+**双端对账契约（2026-12-29）**
+
+导入与复核路径相对于 `/api/admin/v1/finance/reconciliation` 和 `/api/ops/v1/finance/reconciliation`。两端均实时核验总部员工及平台权限，门店无权访问。
+
+- `POST /channel-diffs` 和 `PATCH /channel-differences/:id/review` 只接受 `finance.reconciliation.channel_diff.manage`。仅 `pc_admin` 和 `finance_admin` 默认具备，已有角色权限清单优先，不自动补授。允许本人复核，保存创建和复核人员、时间及审计。事务锁定批次和差异，只处理 `pending_review`，重复复核返回 409，按剩余待复核数重算批次状态。导入与复核均不记账、不结算。
+- 仅员工端 `GET /api/ops/v1/finance/reconciliation/batches` 和 `GET /api/ops/v1/finance/reconciliation/batches/:id/differences` 提供历史查询。总部员工持差异管理权或 `finance.reconciliation.export` 任一即可读取。页码 `page` 默认 1，`pageSize` 默认 20，范围 1 至 50，均为正整数。返回 `data.items` 和 `data.total`，批次按创建时间和编号字段 `id` 降序，差异按同一顺序键升序。
+- 仅导出权导入或复核均返回 403，业务数据不变，每次拒绝写入一条 `system.permission.denied`，记录操作人、请求方法、不含查询参数的路径和所需动作码。单持 `finance.view`、`finance.reconciliation.adjust` 或 `finance.commission.manage` 均无上述读写权限。调整凭证仍单独要求 `finance.reconciliation.adjust` 和固定确认文案。
 
 ### 营地原路退款（2026-11-26）
 
@@ -2356,3 +2459,9 @@ PC 通过 `POST /deletions/preview` 提交 `assetIds` 或 `folderId`，返回各
 
 - 平台租赁订单在交车前或用车中换车后，服务单同步显示新车牌，后续停车入场采用该车牌。
 - 移动员工调整独立查验时间时，以服务明细 ID 为键提交 `inspectionTimes`，保留空的 `plannedPickupAt`。设置约定交车时间后，服务端按交车时间计算查验档期。
+
+## 2026-12-26 · 事项 186 S2 · 配置、凭证和文件响应
+
+- PC 与移动管理端的系统配置列表、详情和保存响应均使用 private, no-store。以 /api/admin/v1/system/settings 为例，GET 列表、GET /:category 及 PUT /:category 的非空敏感字段统一返回 [REDACTED]，未配置的字符串返回空串。payment.bankAccountNo、alipay.merchantPrivateKey、contract.appSecret、oss.accessKeySecret 和 telematics 的 apiAccessKey、apiAccessSecret、eventCallbackSecret 回传占位保留旧值，空串或缺字段清空。变更车联网接入地址时不得沿用密钥占位。地图按 keys[].id 保留已有密钥，新行必须填写新值。微信 appSecret、apiV3Key 通过专用 POST /wechat/connection 保存，占位保留，缺失或空值拒绝。员工邀请和密码重置响应禁止缓存。
+- notification.smsApiEndpoint 默认使用阿里云短信根地址。仅接受 HTTPS 的 dysmsapi.aliyuncs.com 或 dysmsapi.[a-z0-9-]+.aliyuncs.com，允许单个尾斜杠，拒绝凭据、端口、路径、查询、片段和重定向。维持 RPC V2 GET 签名。POST 需另行验证真实通道。
+- 已移除无业务调用的车辆通用上传入口。车辆和车型在保存实体后按实体上传。商城委托授权、销售过户和移动交付附件只接受 JPEG、PNG、WebP、PDF，最大 15 MiB。售后供应商结算凭证沿用图片和 PDF，处置附件沿用图片和视频。后端按 MIME 与文件头校验，主动内容返回 400。静态 /uploads/ 文件响应设置 nosniff 和 CSP sandbox，私有非图片文件按附件下载。

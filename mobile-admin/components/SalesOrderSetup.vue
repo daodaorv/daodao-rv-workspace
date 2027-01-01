@@ -1,12 +1,12 @@
 <template>
-  <view class="operation-panel">
+  <view v-if="access.manage" class="operation-panel">
     <view class="section-title">{{ orderId ? '关联预售交付车辆' : '新建销售订单' }}</view>
     <template v-if="!orderId">
       <view class="line">
         <input v-model="phone" type="number" maxlength="11" placeholder="买方完整手机号" @input="buyer = null" />
         <button class="action" size="mini" :disabled="busy" @tap="findBuyer">核对买方</button>
       </view>
-      <view v-if="buyer">买方 {{ buyer.nickname || '已注册客户' }}</view>
+      <view v-if="buyer">买方 {{ buyer.nickname || '已注册客户' }} {{ buyer.maskedPhone }}</view>
       <picker :disabled="busy" :range="modes" range-key="label" :value="modeIndex" @change="changeMode"><view>{{ mode.label }} ▾</view></picker>
     </template>
     <view class="line">
@@ -37,7 +37,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { getSessionAccountId, request } from '../utils/api.js'
 
-const props = defineProps({ orderId: { type: String, default: '' } })
+const props = defineProps({ access: { type: Object, required: true }, orderId: { type: String, default: '' } })
 const emit = defineEmits(['saved', 'cancel'])
 const base = '/ops/v1/sales-orders'
 const modes = [
@@ -65,10 +65,10 @@ const owner = getSessionAccountId()
 const originalOrder = props.orderId
 let mounted = true
 onBeforeUnmount(() => { mounted = false })
-const isCurrent = () => mounted && owner && owner === getSessionAccountId() && props.orderId === originalOrder
+const isCurrent = () => props.access.manage && mounted && owner && owner === getSessionAccountId() && props.orderId === originalOrder
 
 async function run(action) {
-  if (busy.value || !isCurrent()) return
+  if (props.access.checking || busy.value || !isCurrent()) return
   busy.value = true
   error.value = ''
   try {

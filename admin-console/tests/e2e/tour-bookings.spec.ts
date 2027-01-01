@@ -1,10 +1,10 @@
+import { mockSessionRestore } from './session-restore'
 import { expect, test, type Page } from '@playwright/test'
 import { fundWalletFixture } from './rental-fixture'
 
 const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3201/api'
 const ADMIN_PHONE = '13900000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
-const AUTH_STORAGE_KEY = 'daodao-admin-auth'
 const TOUR_CONTACT_PREFIX = 'pw-tour'
 const PAID_STATUS_LABEL = '\u5df2\u652f\u4ed8'
 const CANCELLED_STATUS_LABEL = '\u5df2\u53d6\u6d88'
@@ -85,19 +85,7 @@ async function registerTourCustomer() {
 }
 
 async function seedAdminSession(page: Page, session: LoginPayload) {
-  await page.addInitScript(
-    ({ storageKey, authSession }) => {
-      localStorage.setItem(storageKey, JSON.stringify(authSession))
-    },
-    {
-      storageKey: AUTH_STORAGE_KEY,
-      authSession: {
-        token: session.token,
-        refreshToken: session.refreshToken,
-        profile: session.user
-      }
-    }
-  )
+  await mockSessionRestore(page, session.token)
 }
 
 async function fetchFirstTourBatch() {

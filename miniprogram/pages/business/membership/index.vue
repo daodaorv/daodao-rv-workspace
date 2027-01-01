@@ -516,8 +516,13 @@ onShow(() => {
 
 			&.renew-btn {
 				background: var(--dd-action-primary);
-				color: var(--dd-surface);
-			}
+				color: var(--dd-action-primary-text);
+		&:not([disabled]):hover,
+		&:not([disabled]):active {
+			color: var(--dd-action-primary-interactive-text);
+			background: var(--dd-orange-700);
+		}
+	}
 
 			&.upgrade-btn {
 				background: var(--dd-surface);
@@ -775,7 +780,7 @@ onShow(() => {
 		justify-content: center;
 		padding: $uni-spacing-lg $uni-spacing-xl;
 		background: var(--dd-action-primary);
-		color: var(--dd-surface);
+		color: var(--dd-action-primary-text);
 		border-radius: $uni-radius-btn;
 		font-size: $uni-font-size-lg;
 		font-weight: bold;
@@ -791,6 +796,11 @@ onShow(() => {
 		&::after {
 			border: none;
 		}
+	}
+	.purchase-btn:not([disabled]):hover,
+	.purchase-btn:not([disabled]):active {
+	  color: var(--dd-action-primary-interactive-text);
+	  background: var(--dd-orange-700);
 	}
 }
 </style>

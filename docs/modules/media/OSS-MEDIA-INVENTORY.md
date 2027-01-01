@@ -49,7 +49,7 @@
 | 业务域 | 后端实际入口 | 当前新上传状态 | 仍需完成的工作 |
 | --- | --- | --- | --- |
 | 媒体中心 | `admin-media-library.ts:/v1/media-library/assets/upload` | 新上传已强制进入 OSS；支持按域、实体、用途、可见性和引用归属筛选，并返回引用详情；已引用资产删除受保护；cleanup/audit API 与 PC 结果视图已补齐；非平台管理员不能操作私有资产或查看清理审计；隔离 Chrome 已完成上传、刷新、预览、目录和 UI 删除 | CDN 私有业务 key 匿名泄露已于 2026-10-10 修复并完成编码复测；其他业务页面的浏览器回归待单独验收 |
-| 车辆/车型 | `admin-vehicles.ts:/v1/vehicles/assets/upload`、品牌车型页面、车辆创建/编辑 | 已保存实体后按 `vehicle-models/{modelId}`、`vehicles/{vehicleId}` 接入公共 OSS；未保存车型不再接受通用 URL 写入；自动化覆盖实体保存、上传和回显 | 真实桶和浏览器上传/刷新回归待执行 |
+| 车辆/车型 | 品牌车型页面、车辆创建/编辑 | 已保存实体后按 `vehicle-models/{modelId}`、`vehicles/{vehicleId}` 接入公共 OSS；未保存车型不再接受通用 URL 写入；自动化覆盖实体保存、上传和回显 | 真实桶和浏览器上传/刷新回归待执行 |
 | 营地 | `campsites.ts:/v1/campsites/:id/images/upload`、PC 营地资源页 | 已接入实体 OSS 上传和 `FileAssetReference`；入口要求稳定营地 ID，先保存实体再上传 | 无实体 ID 的草稿不在本批；真实桶、删除/排序和浏览器回归待执行 |
 | 旅游 | `tours.ts:/v1/tours/:id/images/upload`、PC 旅游资源页 | 已接入实体 OSS 上传和稳定实体引用；入口要求稳定旅游 ID | 无实体 ID 的草稿不在本批；真实桶、用途和页面刷新回归待执行 |
 | 门店 | `admin-stores.ts` 门店保存；PC 门店页 | 已按门店 ID 使用实体 OSS 上传并创建公共引用；自动化覆盖保存后上传、预览和刷新 | 历史 URL 数组不迁移；真实桶和浏览器删除/排序回归待执行 |

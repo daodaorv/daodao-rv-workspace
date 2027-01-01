@@ -45,7 +45,7 @@ function send(path, { method = 'GET', data, idempotencyKey, showPermissionAndNot
           return
         }
         const message = response.data?.message
-        const showBusinessMessage = [400, 409, 422].includes(response.statusCode)
+        const showBusinessMessage = path.startsWith('/ops/v1/sales-orders') || [400, 409, 422].includes(response.statusCode)
           || (showPermissionAndNotFoundMessages && [403, 404].includes(response.statusCode))
         const businessMessage = showBusinessMessage && typeof message === 'string' && /[\u3400-\u9fff]/.test(message) ? message : null
         const permissionMessage = message === '当前账号未绑定门店' ? '当前账号未绑定门店，请联系管理员' : '当前账号没有操作权限'
@@ -131,7 +131,14 @@ function transferPhoto(method, path, options, failureMessage) {
           resolve(response)
           return
         }
-        const error = new Error(failureMessage)
+        let message = failureMessage
+        if (path.startsWith('/ops/v1/sales-orders/')) {
+          try {
+            const payload = typeof response.data === 'string' ? JSON.parse(response.data) : response.data
+            if (typeof payload?.message === 'string' && /[\u3400-\u9fff]/.test(payload.message)) message = payload.message
+          } catch { /* 非结构化响应沿用上传失败提示 */ }
+        }
+        const error = new Error(message)
         error.statusCode = response.statusCode
         reject(error)
       },

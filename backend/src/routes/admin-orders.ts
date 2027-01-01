@@ -16,7 +16,7 @@ import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createOrReusePickupTaskForOrder } from '../services/order-fulfillment-service.js'
 import { yuanToCents } from '../services/wallet-service.js'
-import { centsToYuan, createHttpError, ensureAdminActionPermission, ensurePcAdminUser, getAdminDataScope } from './admin-helpers.js'
+import { centsToYuan, createHttpError, ensureAdminActionPermission, ensurePcAdminUser, getAdminAuthorizationContext, getAdminDataScope } from './admin-helpers.js'
 import type { AdminDataScopeContext } from './admin-helpers.js'
 import { resolveRolePermissions } from '../services/system-role-service.js'
 import { staffScopeRoles } from '../services/staff-scope-roles.js'
@@ -1526,7 +1526,7 @@ function registerReturnChargeRoutes(app: FastifyInstance, mobile: boolean) {
     }))
   })
   app.post('/v1/orders/:id/return-charges/:chargeId/review', { preHandler: [app.authenticate] }, async request => {
-    const scope = await scopeFor(request, 'orders.aftersale.expenses.review')
+    const { dataScope: scope } = await getAdminAuthorizationContext(app, request, 'orders.aftersale.expenses.review')
     const { id, chargeId } = request.params as { id: string; chargeId: string }
     const body = z.object({ approve: z.boolean(), reason: z.string().trim().min(2).max(500) }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {

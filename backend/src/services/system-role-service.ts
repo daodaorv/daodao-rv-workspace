@@ -36,7 +36,17 @@ export interface PermissionSourceRecord {
   source: 'stored_role_permission' | 'default_role_definition'
 }
 
+export const channelDiffManage = 'finance.reconciliation.channel_diff.manage'
+
+const salesFinancePermissions = ['sales_orders.payment', 'sales_orders.refund', 'sales_orders.complete']
+export const salesReadPermissions = ['sales_orders.view', 'sales_orders.manage', ...salesFinancePermissions]
+
 export const permissionCatalog: SystemPermissionCatalogItem[] = [
+  { actionCode: 'sales_orders.view', moduleCode: 'finance', label: '平台销售订单查看', dataScopeType: 'platform' },
+  { actionCode: 'sales_orders.manage', moduleCode: 'finance', label: '平台销售订单跟进履约', dataScopeType: 'platform' },
+  { actionCode: 'sales_orders.payment', moduleCode: 'finance', label: '平台销售订单收款', dataScopeType: 'platform', riskLevel: 'high' },
+  { actionCode: 'sales_orders.refund', moduleCode: 'finance', label: '平台销售订单退款', dataScopeType: 'platform', riskLevel: 'high' },
+  { actionCode: 'sales_orders.complete', moduleCode: 'finance', label: '平台销售订单完结', dataScopeType: 'platform', riskLevel: 'high' },
   { actionCode: 'mall.consignments.view', moduleCode: 'mall', label: '商城寄售申请与委托查看', dataScopeType: 'platform' },
   { actionCode: 'mall.consignments.manage', moduleCode: 'mall', label: '商城寄售评估与委托维护', dataScopeType: 'platform' },
   { actionCode: 'mall.consignments.review', moduleCode: 'mall', label: '商城寄售授权独立复核', dataScopeType: 'platform', riskLevel: 'high' },
@@ -56,6 +66,11 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'campsite.resources.manage', moduleCode: 'campsite', label: '营地资源管理', dataScopeType: 'platform' },
   { actionCode: 'tour.bookings.view', moduleCode: 'tour', label: '旅游订单查看', dataScopeType: 'platform' },
   { actionCode: 'tour.resources.manage', moduleCode: 'tour', label: '旅游资源管理', dataScopeType: 'platform' },
+  { actionCode: 'enterprise.guarantees.create', moduleCode: 'enterprise', label: '建立企业保证金', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
+  { actionCode: 'enterprise.guarantees.pay', moduleCode: 'enterprise', label: '企业保证金授权代付', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
+  { actionCode: 'enterprise.guarantees.review', moduleCode: 'enterprise', label: '复核企业保证金代付', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
+  { actionCode: 'enterprise.guarantees.deduct', moduleCode: 'enterprise', label: '企业保证金扣罚', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
+  { actionCode: 'enterprise.guarantees.settle', moduleCode: 'enterprise', label: '企业保证金结清退余', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
   { actionCode: 'enterprise.bookings.manage', moduleCode: 'enterprise', label: '企业团建需求管理', dataScopeType: 'platform' },
   { actionCode: 'orders.view', moduleCode: 'orders', label: '订单列表查看', dataScopeType: 'store_or_above' },
   { actionCode: 'orders.detail', moduleCode: 'orders', label: '订单详情查看', dataScopeType: 'store_or_above' },
@@ -76,7 +91,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'orders.aftersale.resolutions.manage', moduleCode: 'orders', label: '理赔赔付处理', dataScopeType: 'store_or_above' },
   { actionCode: 'orders.aftersale.claim_callbacks.submit', moduleCode: 'orders', label: '理赔回调登记', dataScopeType: 'platform' },
   { actionCode: 'orders.aftersale.expenses.create', moduleCode: 'orders', label: '费用凭证创建', dataScopeType: 'store_or_above' },
-  { actionCode: 'orders.aftersale.expenses.review', moduleCode: 'orders', label: '费用凭证审核', dataScopeType: 'platform' },
+  { actionCode: 'orders.aftersale.expenses.review', moduleCode: 'orders', label: '费用凭证审核（总部）与还车附加费审核', dataScopeType: 'store_or_above' },
   { actionCode: 'orders.aftersale.tax_invoices.validate', moduleCode: 'orders', label: '税票校验', dataScopeType: 'platform' },
   { actionCode: 'orders.aftersale.vendor_settlements.create', moduleCode: 'orders', label: '生成售后供应商结算', dataScopeType: 'platform' },
   { actionCode: 'orders.aftersale.vendor_settlements.manage', moduleCode: 'orders', label: '确认或取消供应商结算', dataScopeType: 'platform' },
@@ -102,6 +117,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'cooperation.finance.adjustment.review', moduleCode: 'finance', label: '合作服务账单调整复核', dataScopeType: 'store_or_above', riskLevel: 'high' },
   { actionCode: 'finance.view', moduleCode: 'finance', label: '财务中心查看', dataScopeType: 'platform' },
   { actionCode: 'finance.hosting_cost.collect', moduleCode: 'finance', label: '托管成本授权收款', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
+  { actionCode: 'finance.wallet_campaigns.manage', moduleCode: 'finance', label: '钱包充值奖励方案管理', dataScopeType: 'platform', riskLevel: 'high' },
   { actionCode: 'finance.wallet.adjust', moduleCode: 'finance', label: '钱包充值与冲正', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
   {
     actionCode: 'finance.refunds.create',
@@ -135,6 +151,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   },
   { actionCode: 'finance.invite_rewards.settle', moduleCode: 'finance', label: '邀请奖励结算', dataScopeType: 'platform' },
   { actionCode: 'finance.channel_callbacks.retry', moduleCode: 'finance', label: '生产渠道回调重试', dataScopeType: 'platform' },
+  { actionCode: channelDiffManage, moduleCode: 'finance', label: '渠道对账差异管理', dataScopeType: 'platform' },
   { actionCode: 'finance.reconciliation.export', moduleCode: 'finance', label: '财务对账导出', dataScopeType: 'platform' },
   {
     actionCode: 'finance.reconciliation.adjust',
@@ -235,8 +252,11 @@ const additionalPermissionCatalogItems: SystemPermissionCatalogItem[] = [
 
 permissionCatalog.push(...additionalPermissionCatalogItems)
 
-const allPcAdminPermissions = permissionCatalog.filter(item => !item.actionCode.startsWith('finance.service_refunds.')).map((item) => item.actionCode)
+const allPcAdminPermissions = permissionCatalog.filter(item => !salesFinancePermissions.includes(item.actionCode) && !item.actionCode.startsWith('finance.service_refunds.')).map((item) => item.actionCode)
 const storeBusinessPermissions = permissionCatalog.filter(item => ['store', 'store_or_above', 'self_or_store'].includes(item.dataScopeType)).map(item => item.actionCode)
+
+// 还车附加费审核须显式授权，不能随门店工作区白名单自动授予经理。
+const defaultManagerPermissions = storeBusinessPermissions.filter(code => code !== 'orders.aftersale.expenses.review')
 
 export function allowsStaffRoleScope(code: string, scope: string) {
   if (['store_manager', 'regional_manager', 'store_finance', 'store_customer_service', 'store_operator', 'mobile_admin'].includes(code)) return scope === 'store'
@@ -307,12 +327,12 @@ export const roleDefinitions: SystemRoleDefinition[] = [
   {
     id: 14, code: 'store_manager', name: '门店经理', type: 'admin',
     description: '管理授权门店的业务及财务审核，不包含平台专属操作',
-    defaultPermissions: [...storeBusinessPermissions]
+    defaultPermissions: [...defaultManagerPermissions]
   },
   {
     id: 15, code: 'regional_manager', name: '区域经理', type: 'admin',
     description: '管理明确授权的多家门店，与门店经理使用相同业务权限，不自动获得其他门店权限',
-    defaultPermissions: [...storeBusinessPermissions]
+    defaultPermissions: [...defaultManagerPermissions]
   },
   {
     id: 13, code: 'store_finance', name: '门店财务', type: 'admin',
@@ -330,7 +350,7 @@ export const roleDefinitions: SystemRoleDefinition[] = [
       'cooperation.finance.view',
       'cooperation.finance.review',
       'cooperation.finance.adjustment.review',
-      'finance.view',
+      'finance.view', ...salesFinancePermissions,
       'handoff.finance.view', 'handoff.finance.record',
       'finance.hosting_cost.collect',
       'finance.wallet.adjust',
@@ -339,6 +359,7 @@ export const roleDefinitions: SystemRoleDefinition[] = [
       'finance.guarantees.manage',
       'finance.invite_rewards.settle',
       'finance.reconciliation.export',
+      channelDiffManage,
       'finance.reconciliation.adjust',
       'wallet.withdrawals.view',
       'wallet.withdrawals.review'

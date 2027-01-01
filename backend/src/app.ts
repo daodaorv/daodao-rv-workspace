@@ -73,7 +73,7 @@ import { registerHandoffParkingRoutes } from './routes/handoff-parking.js'
 import { registerHandoffProjectRoutes } from './routes/handoff-projects.js'
 import { registerHandoffDiscountRequests } from './routes/handoff-discount-requests.js'
 import { registerAdminValueFeeRoutes } from './routes/admin-value-fees.js'
-import { registerOpsVehicleLibraryRoutes } from './routes/ops-vehicle-library.js'
+import { registerIntakeSourceOwnerRoute, registerOpsVehicleLibraryRoutes } from './routes/ops-vehicle-library.js'
 import { registerOpsVehicleLockRoutes } from './routes/ops-vehicle-locks.js'
 import { registerOpsVehicleOperationRoutes } from './routes/ops-vehicle-operations.js'
 import { registerOpsValueFeeRoutes } from './routes/ops-value-fees.js'
@@ -130,11 +130,14 @@ import { registerBusinessPaymentRoutes } from './routes/v1/business-payments.js'
 import { registerMallRoutes } from './routes/v1/mall.js'
 import type { AppConfig } from './config.js'
 import { validateSecurityConfig } from './config/security.js'
+import { buildProxyTrust, normalizeIp } from './config/trusted-proxy.js'
 import { safeLoggerOptions } from './lib/safe-logger.js'
 
 export async function buildApp(config: AppConfig, options: { consentDraftDatabase?: string } = {}) {
   const allowedOrigins = validateSecurityConfig(config.nodeEnv, config.jwtSecret, config.corsAllowedOrigins.join(','))
+  const pcOrigins = allowedOrigins.length ? allowedOrigins : ['http://127.0.0.1:5183', 'http://localhost:5183']
   const app = Fastify({
+    trustProxy: buildProxyTrust(process.env.TRUST_PROXY_CIDRS),
     logger: {
       ...safeLoggerOptions,
       level: config.nodeEnv === 'development' ? 'info' : 'warn'
@@ -142,9 +145,7 @@ export async function buildApp(config: AppConfig, options: { consentDraftDatabas
   })
 
   await app.register(cors, {
-    origin: allowedOrigins.length > 0
-      ? allowedOrigins
-      : config.nodeEnv !== 'production',
+    origin: pcOrigins,
     credentials: true,
     exposedHeaders: ['X-Request-Id'],
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
@@ -161,7 +162,7 @@ export async function buildApp(config: AppConfig, options: { consentDraftDatabas
         return `contract:${contractNamespace.trim()}`
       }
       const accountId = typeof request.user?.sub === 'string' ? request.user.sub : undefined
-      return accountId ? `account:${accountId}` : `ip:${request.ip}`
+      return accountId ? `account:${accountId}` : `ip:${normalizeIp(request.ip)}`
     },
     timeWindow: '1 minute',
     errorResponseBuilder: () => ({
@@ -180,10 +181,30 @@ export async function buildApp(config: AppConfig, options: { consentDraftDatabas
       fileSize: 10 * 1024 * 1024
     }
   })
+  app.addHook('onSend', async (request, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff')
+    reply.header('X-Frame-Options', 'DENY')
+    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin')
+    reply.header('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)')
+    if (/^\/(?:api\/)?(?:admin\/)?v1\/auth\//.test(request.routeOptions.url ?? '') && !reply.hasHeader('cache-control')) {
+      reply.header('Cache-Control', 'no-store')
+    }
+    const type = String(reply.getHeader('content-type') ?? '').split(';')[0].toLowerCase()
+    if (Buffer.isBuffer(payload) || (payload && typeof payload === 'object' && 'pipe' in payload)) {
+      if (String(reply.getHeader('cache-control')).includes('private') && !['image/jpeg', 'image/png', 'image/webp'].includes(type) && !reply.hasHeader('content-disposition')) {
+        reply.header('Content-Disposition', 'attachment')
+      }
+    }
+    return payload
+  })
   await app.register(fastifyStatic, {
     root: path.resolve(config.uploadBaseDir),
     prefix: '/uploads/',
     allowedPath: isPublicUploadPath,
+    setHeaders(reply) {
+      reply.header('X-Content-Type-Options', 'nosniff')
+      reply.header('Content-Security-Policy', 'sandbox')
+    },
     decorateReply: false
   })
   await app.register(prismaPlugin)
@@ -202,7 +223,7 @@ export async function buildApp(config: AppConfig, options: { consentDraftDatabas
     await registerCooperationPartnerPortalLogin(instance)
     if (process.env.HANDOFF_SERVICES_ENABLED === 'true') await registerPartnerHandoffRoutes(instance)
     await registerCooperationPartnerServiceRoutes(instance)
-    await registerAuthRoutes(instance, { refreshTokenTtlDays: config.refreshTokenTtlDays })
+    await registerAuthRoutes(instance, { jwtSecret: config.jwtSecret, refreshTokenTtlDays: config.refreshTokenTtlDays, pcOrigins, secure: config.nodeEnv === 'production' })
     await registerPublishedAgreementRoutes(instance, enableConsents)
     registerAgreementConsents(instance, 'miniprogram', enableConsents)
     await registerElectronicContractUserRoutes(instance)
@@ -258,6 +279,7 @@ export async function buildApp(config: AppConfig, options: { consentDraftDatabas
     await registerAdminUserRoutes(instance)
     await registerAdminStoreRoutes(instance)
     await registerAdminVehicleRoutes(instance)
+    registerIntakeSourceOwnerRoute(instance)
     await registerVehicleIntakeRoutes(instance)
     await registerAdminCommissionRoutes(instance)
     await registerRentalReconciliationRoutes(instance)

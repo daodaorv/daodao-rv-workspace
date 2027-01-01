@@ -23,8 +23,8 @@ describe('ui design standards', () => {
 
   it('makes dense page toolbars respond to the usable content width', () => {
     expect(stylesSource).toContain('container-name: admin-content;')
-    expect(stylesSource).toContain('@container admin-content (max-width: 1080px)')
-    expect(stylesSource).toContain('repeat(auto-fit, minmax(min(180px, 100%), 1fr))')
+    expect(stylesSource).toContain('@container admin-content (max-width: 980px)')
+    expect(stylesSource).toContain('repeat(auto-fit, minmax(min(160px, 100%), 1fr))')
     expect(stylesSource).toContain('word-break: keep-all;')
     expect(stylesSource).toContain('width: 100cqi;')
     expect(stylesSource).toContain('.toolbar > .toolbar__actions > .el-button + .el-button')
@@ -40,7 +40,7 @@ describe('ui design standards', () => {
     expect(standardSource).toContain('移动管理端')
   })
 
-  it('mounts 1C favicons and sidebar dark-background brand lockup without altering sidebar width', () => {
+  it('mounts 1C favicons and sidebar dark-background brand lockup with expanded and collapsed sidebar assets', () => {
     const indexHtml = fs.readFileSync(path.join(rootDir, 'admin-console/index.html'), 'utf8')
     const appShellSource = fs.readFileSync(path.join(rootDir, 'admin-console/src/layouts/AppShell.vue'), 'utf8')
 
@@ -55,7 +55,7 @@ describe('ui design standards', () => {
     expect(appShellSource).toContain('filter: brightness(0) invert(1)')
     expect(fs.existsSync(path.join(rootDir, 'admin-console/src/assets/ddrv-1c-horizontal-darkbg.svg'))).toBe(true)
     expect(fs.existsSync(path.join(rootDir, 'admin-console/src/assets/wordmark-official-transparent.png'))).toBe(true)
-    expect(fs.existsSync(path.join(rootDir, 'admin-console/src/assets/ddrv-1c-square-darkbg.svg'))).toBe(false)
-    expect(stylesSource).toContain('--dd-sidebar-width: 280px')
+    expect(fs.existsSync(path.join(rootDir, 'admin-console/src/assets/ddrv-1c-square-darkbg.svg'))).toBe(true)
+    expect(stylesSource).toContain('--dd-sidebar-width: var(--dd-pc-sidebar-width)')
   })
 })

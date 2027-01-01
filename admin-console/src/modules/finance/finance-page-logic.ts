@@ -1024,7 +1024,7 @@ export function buildChannelReconciliationDiffCreatePlan(input: {
     return { status: 'busy' } as const
   }
 
-  const forbidden = checkActionPermission(input.permissionSet, 'finance.reconciliation.export', '缺少财务对账导出权限')
+  const forbidden = checkActionPermission(input.permissionSet, 'finance.reconciliation.channel_diff.manage', '缺少渠道差异管理权限')
   if (forbidden) {
     return forbidden
   }
@@ -1075,7 +1075,7 @@ export function buildChannelReconciliationDifferenceReviewPlan(input: {
     return { status: 'busy' } as const
   }
 
-  const forbidden = checkActionPermission(input.permissionSet, 'finance.reconciliation.export', '缺少财务对账导出权限')
+  const forbidden = checkActionPermission(input.permissionSet, 'finance.reconciliation.channel_diff.manage', '缺少渠道差异管理权限')
   if (forbidden) {
     return forbidden
   }

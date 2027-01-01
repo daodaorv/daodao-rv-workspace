@@ -1,3 +1,4 @@
+import { couponValidity } from './helpers/contract-dates.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { hashPassword } from '../src/lib/auth.js'
@@ -86,8 +87,7 @@ async function createCouponFixture() {
       stock: 50,
       limitPerUser: 1,
       claimedCount: 1,
-      validFrom: new Date('2026-05-01T00:00:00.000Z'),
-      validTo: new Date('2026-12-31T23:59:59.000Z'),
+      ...couponValidity(),
       badge: '热销',
       isNew: true,
       isVip: false,
@@ -104,7 +104,7 @@ async function createCouponFixture() {
       accountId: customerId,
       couponId: COUPON_ID,
       status: 'available',
-      claimedAt: new Date('2026-05-02T09:00:00.000Z')
+      claimedAt: new Date()
     }
   })
 }
@@ -140,11 +140,19 @@ describe('admin coupon contract', () => {
     const staff = await prisma.account.create({ data: { nickname: '优惠券测试', phone: '13900272651', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', staffScope: 'headquarters', roles: [role] } })
     const headers = { authorization: `Bearer ${await login(staff.phone)}` }
     const path = `/api/ops/v1/coupons/${COUPON_ID}`
+    const copy = () => app.inject({ method: 'POST', url: path + '/copy', headers, payload: { reason: '复用活动规则' } })
+    let copyId: string | undefined
     try {
       const claims = await app.inject({ url: path + '/claims', headers })
       expect(claims.statusCode, claims.body).toBe(200)
       expect(claims.json().data.claims).toHaveLength(1)
       expect(claims.json().data.claims[0].account).not.toHaveProperty('phone')
+      const copied = await copy()
+      expect(copied.statusCode).toBe(200)
+      copyId = copied.json().data.id
+      expect(copyId).toEqual(expect.any(String))
+      expect(copyId).not.toBe(COUPON_ID)
+      expect(copied.json().data).toMatchObject({ status: 'draft', claimedCount: 0, name: '房车租赁满300减30（副本）' })
       const pause = await app.inject({ method: 'PATCH', url: path + '/status', headers, payload: { status: 'paused', reason: '暂停投放' } })
       expect(pause.statusCode, pause.body).toBe(200)
       expect(pause.json().data.previousStatus).toBe('active')
@@ -153,8 +161,14 @@ describe('admin coupon contract', () => {
       expect(await prisma.adminAuditLog.count({ where: { targetId: COUPON_ID, actorId: staff.id, action: 'coupon.lifecycle.update' } })).toBe(1)
       await prisma.account.update({ where: { id: staff.id }, data: { roles: [] } })
       expect((await app.inject({ url: path + '/claims', headers })).statusCode).toBe(403)
-      expect((await app.inject({ method: 'POST', url: path + '/copy', headers, payload: {} })).statusCode).toBe(403)
+      expect((await copy()).statusCode).toBe(403)
+      expect((await app.inject({ method: 'PATCH', url: path + '/status', headers, payload: { status: 'archived', reason: '撤权后归档' } })).statusCode).toBe(403)
+      expect((await prisma.coupon.findUniqueOrThrow({ where: { id: COUPON_ID } })).status).toBe('paused')
     } finally {
+      if (copyId && copyId !== COUPON_ID) {
+        await prisma.adminAuditLog.deleteMany({ where: { targetType: 'coupon', targetId: copyId, actorId: staff.id } })
+        await prisma.coupon.delete({ where: { id: copyId } })
+      }
       await prisma.account.delete({ where: { id: staff.id } })
     }
   })

@@ -53,16 +53,6 @@ export function fetchAdminVehicleInventoryCalendar(params: AdminVehicleInventory
   )
 }
 
-export function uploadAdminVehicleAsset(file: File) {
-  const formData = new FormData()
-  formData.append('file', file)
-
-  return request<AdminUploadAssetPayload>('/admin/v1/vehicles/assets/upload', {
-    method: 'POST',
-    body: formData
-  })
-}
-
 export function createVehicleMediaUploadSession(domain: 'vehicle-models' | 'vehicles' | 'value-fees' | 'help', kind: 'image' | 'video' | 'gallery') {
   return request<{ sessionId: string; expiresAt: string; status: string }>('/v1/media-upload-sessions', {
     method: 'POST',

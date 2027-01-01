@@ -1,9 +1,10 @@
+import { mockSessionRestore } from './session-restore'
 import { expect } from '@playwright/test'
 import { test, loginSession } from './admin-session'
 
 test('handoff catalog creates edits disables and reloads a project', async ({page, adminSession: session}) => {
   test.skip(process.env.VITE_HANDOFF_SERVICES_ENABLED !== 'true', '需要启用取还车服务独立开关')
-  await page.addInitScript(s => localStorage.setItem('daodao-admin-auth', JSON.stringify(s)), {token:session.token,refreshToken:session.refreshToken,profile:session.user})
+  await mockSessionRestore(page, session.token)
   await page.goto('/value-fees/handoff-services')
   const name='接送车验收'+Date.now()
   await page.getByRole('button',{name:'新增服务项目'}).click()
@@ -35,7 +36,7 @@ test('handoff catalog creates edits disables and reloads a project', async ({pag
 test('handoff catalog project can be ordered for a temporary payer and displays its price snapshot', async ({page, request, browser, adminSession}) => {
   test.skip(process.env.VITE_HANDOFF_SERVICES_ENABLED !== 'true', '需要启用取还车服务独立开关')
   const { token, refreshToken, user } = adminSession
-  await page.addInitScript(session => localStorage.setItem('daodao-admin-auth', JSON.stringify(session)), {token, refreshToken, profile:user})
+  await mockSessionRestore(page, token)
   await page.goto('/value-fees/handoff-services')
   const stamp = String(Date.now())
   const project = '服务单验车' + stamp
@@ -90,7 +91,7 @@ test('handoff catalog project can be ordered for a temporary payer and displays 
   expect(profile.permissions).toContain('handoff.orders.view')
   const context = await browser.newContext()
   try {
-    await context.addInitScript(s => localStorage.setItem('daodao-admin-auth', JSON.stringify(s)), {token:staff.token,refreshToken:staff.refreshToken,profile})
+    await mockSessionRestore(context, staff.token)
     const storePage = await context.newPage()
     await storePage.goto(new URL('/value-fees/handoff-services',page.url()).href)
     const storeRow = storePage.getByRole('row').filter({hasText:orderNo})

@@ -1,3 +1,4 @@
+import { mallCodes, salesCodes } from '@/stores/sales-access'
 import { handoffServicesEnabled, cooperationManagementEnabled, cooperationServiceEnabled, rentalCommissionEnabled, rentalReconciliationEnabled } from '@/config/business-features'
 
 export interface AppShellMenuItem {
@@ -41,7 +42,7 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/enterprise/master-orders', label: '企业主订单', helper: '查询主订单与租赁子订单', actionCode: 'enterprise.bookings.manage' },
   ] },
   { key: 'mall', label: '房车商城', helper: '新车、二手、寄售与配件交易', items: [
-    { to: '/mall', label: '商城管理', helper: '销售分类、车源审核与交易订单', actionCode: 'finance.view', anyActionCodes: ['finance.view', 'mall.listings.view', 'mall.leads.manage', 'mall.appointments.manage', 'mall.consignments.view'] },
+    { to: '/mall', label: '商城管理', helper: '销售分类、车源审核与交易订单', actionCode: 'sales_orders.view', anyActionCodes: mallCodes },
   ] },
   { key: 'hosting', label: '托管中心', helper: '托管申请、审核与资产运营', items: [
     { to: '/hosting/purchase-applications', label: '托管购车', helper: '申请审核', actionCode: 'hosting.purchase.review' },
@@ -113,7 +114,7 @@ export const menuItems: AppShellMenuItem[] = menuGroups.flatMap(group => group.i
 function visible(item: AppShellMenuItem, permissions: Set<string>, isPlatform: boolean) {
   if (item.platformOnly && !isPlatform) return false
   if (permissions.has('handoff.orders.self')) return item.to === '/cooperation-services/orders'
-  return (item.anyActionCodes ?? [item.actionCode]).some(code => permissions.has(code))
+  return (item.anyActionCodes ?? [item.actionCode]).some(code => (isPlatform || !salesCodes.includes(code)) && permissions.has(code))
 }
 export function buildAuthorizedMenuItems(permissionSet: Set<string>, isPlatform = false) {
   return menuItems.filter(item => visible(item, permissionSet, isPlatform))

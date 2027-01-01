@@ -476,12 +476,17 @@ onLoad((options = {}) => {
 	padding: 0 $uni-spacing-md;
 	line-height: 88rpx;
 	background: $uni-color-primary;
-	color: $uni-text-color-inverse;
+	color: var(--dd-action-primary-text);
 	border-radius: $uni-radius-btn;
 	font-size: $uni-font-size-md;
 
 	&::after { border: 0; }
 
 	&:active { background: $dd-orange-700; }
+}
+.primary-action:not([disabled]):hover,
+.primary-action:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

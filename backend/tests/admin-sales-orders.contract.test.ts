@@ -1,9 +1,11 @@
+import { salesFinance, salesStaff } from './fixtures/sales-staff.js'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { createApp } from '../src/app.js'
 import { randomUUID } from 'node:crypto'
 import { releaseExpiredSalesReservations } from '../src/services/mall-reservation-worker.js'
 
+let finance: Awaited<ReturnType<typeof salesFinance>>
 let app: Awaited<ReturnType<typeof createApp>>
 let token = ''
 let buyerAccountId = ''
@@ -19,6 +21,7 @@ async function staffHeaders(staff: { id: string; phone: string }, roles: {id:num
 beforeAll(async () => {
   process.env.COMMISSION_MANAGEMENT_ENABLED = 'true'
   app = await createApp()
+  finance = await salesFinance(app)
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   token = login.json().data.token
   buyerAccountId = (await app.prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })).id
@@ -32,6 +35,7 @@ beforeAll(async () => {
 afterAll(async () => {
   try {
     if (orderId) {
+      await app.prisma.fileAsset.deleteMany({ where: { kind: 'mall-transfer-' + orderId } })
       const settlements = await app.prisma.supplierSettlement.findMany({ where: { sourceId: { startsWith: orderId } }, select: { id: true } })
       await app.prisma.supplierSettlementCredit.deleteMany({ where: { settlementId: { in: settlements.map(item => item.id) } } })
       await app.prisma.commissionAdjustment.deleteMany({ where: { orderId } })
@@ -48,11 +52,39 @@ afterAll(async () => {
     }
     if (saleVehicleId) await app.prisma.vehicle.deleteMany({ where: { id: saleVehicleId } })
   } finally {
-    await app?.close()
+    await finance?.remove(); await app?.close()
   }
 })
 
 describe('sales transaction orders', () => {
+  it('移动财务独立登记模拟收款，销售独立交付，各生成一笔对应流水', async () => {
+    const order = await app.prisma.salesTransactionOrder.create({ data: {
+      orderNo: 'MOBILE-' + randomUUID(), businessType: 'new_vehicle_sale', buyerAccountId, status: 'pending_payment',
+      resourceSnapshot: {}, feeSnapshot: [], totalAmountCents: 10000, createdById: 'test'
+    } })
+    const base = '/api/ops/v1/sales-orders/' + order.id
+    const where = { orderId: order.id }
+    try {
+      const payment = await app.inject({ method: 'POST', url: base + '/payment', headers: { authorization: finance.payment },
+        payload: { reference: 'MOBILE-PAY-01', amountCents: 10000, evidence: { source: 'isolated_test' } } })
+      expect(payment.statusCode, payment.body).toBe(200)
+      expect(payment.json().data).toMatchObject({ id: order.id, status: 'paid', paidAmountCents: 10000 })
+      expect(await app.prisma.salesTransactionFinancialEvent.findMany({ where })).toMatchObject([
+        { eventType: 'payment', reference: 'MOBILE-PAY-01', amountCents: 10000 }
+      ])
+      const delivery = await app.inject({ method: 'POST', url: base + '/delivery', headers: { authorization: 'Bearer ' + token }, payload: { reference: 'MOBILE-HANDOFF-01' } })
+      expect(delivery.statusCode, delivery.body).toBe(200)
+      expect(delivery.json().data).toMatchObject({ id: order.id, status: 'delivered' })
+      expect(await app.prisma.salesTransactionFinancialEvent.findMany({ where: { ...where, eventType: 'delivery' } })).toMatchObject([
+        { reference: 'MOBILE-HANDOFF-01', amountCents: 0 }
+      ])
+    } finally {
+      await app.prisma.adminAuditLog.deleteMany({ where: { targetId: order.id } })
+      await app.prisma.salesTransactionFinancialEvent.deleteMany({ where })
+      await app.prisma.salesTransactionOrder.delete({ where: { id: order.id } })
+    }
+  })
+
   it('uploads and registers mobile transfer proof, then completes delivery with one cross-client write', async () => {
     const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
     const staff = await app.prisma.account.create({ data: { phone: `sales-transfer-${randomUUID()}`, passwordHash: 'unused', nickname: '微信销售交付员工', roles, userType: 'staff', staffScope: 'headquarters' } })
@@ -69,11 +101,12 @@ describe('sales transaction orders', () => {
       const upload = await app.inject({ method: 'POST', url: `${base}/transfer-evidence/upload`, headers: { ...headers, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: data })
       expect(upload.statusCode, upload.body).toBe(200)
       const assetId = upload.json().data.assetId
+      expect(await app.prisma.adminAuditLog.count({ where: { actorId: staff.id, action: 'sales_order.transfer_evidence.upload', targetId: order.id } })).toBe(1)
       const registered = await app.inject({ method: 'POST', url: `${base}/transfer-evidence`, headers, payload: { reference: 'TRANSFER-123', assetIds: [assetId], transferredAt: new Date().toISOString(), remark: '过户凭证已核对' } })
       expect(registered.statusCode, registered.body).toBe(200)
       const delivered = await Promise.all([delivery(true), delivery(false)])
       expect(delivered.map(result => result.statusCode).sort(), delivered.map(result => result.body).join('\n')).toEqual([200, 409])
-      const complete = await app.inject({ method: 'POST', url: `${base}/complete`, headers, payload: { reference: 'COMPLETE-123' } })
+      const complete = await app.inject({ method: 'POST', url: `${base}/complete`, headers: { authorization: finance.complete }, payload: { reference: 'COMPLETE-123' } })
       expect(complete.statusCode, complete.body).toBe(200)
       expect(complete.json().data).toMatchObject({ id: order.id, status: 'completed' })
       expect(complete.json().data).not.toHaveProperty('buyerAccountId')
@@ -89,12 +122,12 @@ describe('sales transaction orders', () => {
   })
 
   it('registers one receipt across PC and mobile, and serializes distinct refund references against the remaining amount', async () => {
-    const roles = [{ id: 2, code: 'pc_admin', type: 'admin', name: '平台管理员' }]
+    const roles = [{ id: 6, code: 'finance_admin', type: 'admin', name: '总部财务' }]
     const staff = await app.prisma.account.create({ data: { phone: `sales-receipts-${randomUUID()}`, passwordHash: 'unused', nickname: '微信销售收退款员工', roles, userType: 'staff', staffScope: 'headquarters' } })
     const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: `RECEIPTS-${randomUUID()}`, businessType: 'used_vehicle_sale', buyerAccountId, status: 'pending_payment', resourceSnapshot: {}, feeSnapshot: [], totalAmountCents: 10000, createdById: 'test' } })
     const headers = await staffHeaders(staff, roles)
     const base = `/api/ops/v1/sales-orders/${order.id}`
-    const record = (kind: 'payment' | 'refund', mobile: boolean, reference: string, amountCents: number) => app.inject({ method: 'POST', url: mobile ? `${base}/${kind}` : `/api/admin/v1/sales-orders/${order.id}/${kind}`, headers: mobile ? headers : { authorization: `Bearer ${token}` }, payload: { reference, amountCents, evidence: { source: 'isolated_test' } } })
+    const record = (kind: 'payment' | 'refund', mobile: boolean, reference: string, amountCents: number) => app.inject({ method: 'POST', url: mobile ? `${base}/${kind}` : `/api/admin/v1/sales-orders/${order.id}/${kind}`, headers: kind === 'refund' ? headers : { authorization: finance.payment }, payload: { reference, amountCents, evidence: { source: 'isolated_test' } } })
     try {
       const payments = await Promise.all([record('payment', true, 'BANK-PAY-01', 10000), record('payment', false, 'BANK-PAY-01', 10000)])
       expect(payments.map(response => response.statusCode).sort(), payments.map(response => response.body).join('\n')).toEqual([200, 409])
@@ -136,9 +169,12 @@ describe('sales transaction orders', () => {
     try {
       const buyer = await app.inject({ method: 'POST', url: `${base}/buyer`, headers, payload: { phone: '13800000000' } })
       expect(buyer.statusCode, buyer.body).toBe(200)
-      expect(buyer.json().data).toEqual({ id: buyerAccountId, nickname: expect.any(String) })
+      expect(buyer.json().data).toEqual({ id: buyerAccountId, nickname: expect.any(String), maskedPhone: '138****0000' })
+      const buyerAudit = await app.prisma.adminAuditLog.findFirstOrThrow({ where: { actorId: staff.id, action: 'sales_order.buyer.lookup', targetId: buyerAccountId } })
+      expect(JSON.stringify(buyerAudit)).not.toContain('13800000000')
       expect((await app.inject({ method: 'POST', url: `${base}/buyer`, headers, payload: { phone: '138000' } })).statusCode).toBe(400)
       const profiles = await app.inject({ url: `${base}/options?kind=profile&keyword=${encodeURIComponent(profile.model)}`, headers })
+      expect(profiles.statusCode, profiles.body).toBe(200)
       expect(profiles.json().data.items).toEqual([expect.objectContaining({ id: profile.id })])
       const payload = { kind: 'profile', selectedId: profile.id, buyerAccountId, amountCents: 20000 }
       expect((await app.inject({ method: 'POST', url: base, headers, payload: { ...payload, buyerAccountId: staff.id } })).statusCode).toBe(400)
@@ -152,6 +188,7 @@ describe('sales transaction orders', () => {
       expect((await link()).statusCode).toBe(400)
       await app.prisma.vehicle.update({ where: { id: saleVehicleId }, data: { brandModelProfileId: profile.id, businessForms: ['new_vehicle_sale'] } })
       const candidates = await app.inject({ url: `${base}/options?kind=vehicle&orderId=${order.id}`, headers })
+      expect(candidates.statusCode, candidates.body).toBe(200)
       expect(candidates.json().data.items).toEqual([expect.objectContaining({ id: saleVehicleId })])
       const linked = await Promise.all([link(), link()])
       for (const response of linked) {
@@ -254,7 +291,7 @@ describe('sales transaction orders', () => {
     ['/complete', {}]
   ])('rejects VIN in %s evidence before writing a financial event', async (suffix, fields) => {
     const response = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/nonexistent-vin-check${suffix}`,
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: suffix === '/delivery' ? `Bearer ${token}` : finance.payment },
       payload: { reference: `VIN-CHECK-${randomUUID()}`, ...fields, evidence: { scan: [{ source: 'vehicle_vin', code: 'LFV3A24G9P3000001' }] } }
     })
     expect(response.statusCode, response.body).toBe(400)
@@ -281,7 +318,7 @@ describe('sales transaction orders', () => {
     await app.prisma.consignmentSettlementRevision.create({ data: { mandateId: mandate.id, version: 1, status: 'approved', snapshot, createdById: 'test' } })
     await app.prisma.consignmentMandate.update({ where: { id: mandate.id }, data: { settlement: snapshot } })
     try {
-      const refund = () => app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${order.id}/refund`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `REFUND-${randomUUID()}`, amountCents: 1000 } })
+      const refund = () => app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${order.id}/refund`, headers: { authorization: finance.refund }, payload: { reference: `REFUND-${randomUUID()}`, amountCents: 1000 } })
       expect((await refund()).statusCode).toBe(200)
       const invalidated = await app.prisma.consignmentMandate.findUniqueOrThrow({ where: { id: mandate.id } })
       expect(invalidated.status).toBe('sold')
@@ -397,28 +434,40 @@ describe('sales transaction orders', () => {
     expect(pending.statusCode, pending.body).toBe(200)
     expect(pending.json().data.status).toBe('pending_payment')
     const paymentReference = `SALE-PAY-${Date.now()}`
-    const payment = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/payment`, headers: { authorization: `Bearer ${token}` }, payload: { reference: paymentReference, amountCents: 5000000, evidence: { channel: 'manual_test' } } })
+    const payment = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/payment`, headers: { authorization: finance.payment }, payload: { reference: paymentReference, amountCents: 5000000, evidence: { channel: 'manual_test' } } })
     expect(payment.statusCode, payment.body).toBe(200)
     expect(payment.json().data).toMatchObject({ status: 'pending_payment', paidAmountCents: 5000000 })
-    const duplicatePayment = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/payment`, headers: { authorization: `Bearer ${token}` }, payload: { reference: paymentReference, amountCents: 1 } })
+    const duplicatePayment = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/payment`, headers: { authorization: finance.payment }, payload: { reference: paymentReference, amountCents: 1 } })
     expect(duplicatePayment.statusCode).toBe(409)
     const finalPaymentReference = `SALE-PAY-FINAL-${Date.now()}`
-    const finalPayment = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/payment`, headers: { authorization: `Bearer ${token}` }, payload: { reference: finalPaymentReference, amountCents: 10000000, evidence: { channel: 'manual_test' } } })
+    const finalPayment = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/payment`, headers: { authorization: finance.payment }, payload: { reference: finalPaymentReference, amountCents: 10000000, evidence: { channel: 'manual_test' } } })
     expect(finalPayment.statusCode, finalPayment.body).toBe(200)
     expect(finalPayment.json().data).toMatchObject({ status: 'paid', paidAmountCents: 15000000 })
-    await app.prisma.salesTransactionFinancialEvent.create({ data: { orderId, eventType: 'transfer_evidence', reference: `SALE-TRANSFER-${Date.now()}`, amountCents: 0, evidence: { assetIds: ['fixture-transfer'], transferredAt: new Date().toISOString(), remark: '测试过户凭证' }, createdById: 'test' } })
+    const proofUrl = `/api/admin/v1/sales-orders/${orderId}/transfer-evidence`
+    const seller = { authorization: `Bearer ${token}` }
+    const upload = await app.inject({ method: 'POST', url: proofUrl + '/upload', headers: { ...seller, 'content-type': 'multipart/form-data; boundary=proof' },
+      payload: Buffer.from('--proof\r\nContent-Disposition: form-data; name="file"; filename="proof.pdf"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.4\nproof\n%%EOF\r\n--proof--\r\n') })
+    expect(upload.statusCode, upload.body).toBe(200)
+    const proof = await app.inject({ method: 'POST', url: proofUrl, headers: seller, payload: { reference: randomUUID(), assetIds: [upload.json().data.assetId], transferredAt: new Date().toISOString(), remark: '测试过户凭证' } })
+    expect(proof.statusCode, proof.body).toBe(200)
     const delivery = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/delivery`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-DELIVERY-${Date.now()}`, evidence: { signedBy: '测试买方' } } })
     expect(delivery.statusCode, delivery.body).toBe(200)
     expect(delivery.json().data.status).toBe('delivered')
-    const complete = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/complete`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-COMPLETE-${Date.now()}`, evidence: { accepted: true } } })
+    const complete = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/complete`, headers: { authorization: finance.complete }, payload: { reference: `SALE-COMPLETE-${Date.now()}`, evidence: { accepted: true } } })
     expect(complete.statusCode, complete.body).toBe(200)
     expect(complete.json().data.status).toBe('completed')
+    const events = await app.prisma.salesTransactionFinancialEvent.findMany({ where: { orderId } })
+    const sellerId = response.json().data.createdById
+    expect(events.filter(e => ['delivery', 'transfer_evidence'].includes(e.eventType)).map(e => e.createdById)).toEqual([sellerId, sellerId])
+    const cashierIds = new Set(events.filter(e => ['payment', 'completion'].includes(e.eventType)).map(e => e.createdById))
+    expect(cashierIds.size).toBe(1)
+    expect(cashierIds.has(sellerId)).toBe(false)
     const payable = await app.prisma.supplierSettlement.findMany({ where: { sourceId: { startsWith: orderId } } })
     expect(payable).toHaveLength(1)
     expect(payable[0]).toMatchObject({ subjectId: 'supplier-test', approvedCents: 12000000, sourceNo: expect.stringContaining('SO-') })
-    const overRefund = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/refund`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-REFUND-OVER-${Date.now()}`, amountCents: 15000001 } })
+    const overRefund = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/refund`, headers: { authorization: finance.refund }, payload: { reference: `SALE-REFUND-OVER-${Date.now()}`, amountCents: 15000001 } })
     expect(overRefund.statusCode).toBe(400)
-    const partialRefund = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/refund`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-REFUND-PART-${Date.now()}`, amountCents: 5000000 } })
+    const partialRefund = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/refund`, headers: { authorization: finance.refund }, payload: { reference: `SALE-REFUND-PART-${Date.now()}`, amountCents: 5000000 } })
     expect(partialRefund.statusCode, partialRefund.body).toBe(200)
     expect(partialRefund.json().data).toMatchObject({ status: 'completed', refundedAmountCents: 5000000 })
     const supplierCredit = await app.prisma.supplierSettlementCredit.findFirst({ where: { settlement: { sourceId: { startsWith: orderId } }, amountCents: 4000000 } })
@@ -427,7 +476,7 @@ describe('sales transaction orders', () => {
     // 供应商退费复核入口当前未注册；保留当前事实状态，避免用旧路由断言反向恢复已删除接口。
     expect((await app.prisma.supplierSettlementCredit.findUniqueOrThrow({ where: { id: supplierCredit!.id } })).status).toBe('pending')
     expect(supplierSettlement.approvedCents).toBe(12000000)
-    const finalRefund = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/refund`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-REFUND-FINAL-${Date.now()}`, amountCents: 10000000 } })
+    const finalRefund = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/refund`, headers: { authorization: finance.refund }, payload: { reference: `SALE-REFUND-FINAL-${Date.now()}`, amountCents: 10000000 } })
     expect(finalRefund.statusCode, finalRefund.body).toBe(200)
     expect(finalRefund.json().data).toMatchObject({ status: 'refunded', refundedAmountCents: 15000000 })
     expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'completed', message: '非法跳转' } })).statusCode).toBe(409)
@@ -456,12 +505,12 @@ describe('sales transaction orders', () => {
     const pending = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${saleOrderId}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'pending_payment', message: '测试方案冻结' } })
     expect(pending.statusCode, pending.body).toBe(200)
     expect(pending.json().data.commissionPlanId).toBe(plan.id)
-    const paid = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${saleOrderId}/payment`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-COMMISSION-PAY-${Date.now()}`, amountCents: 100000, evidence: { channel: 'manual_test' } } })
+    const paid = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${saleOrderId}/payment`, headers: { authorization: finance.payment }, payload: { reference: `SALE-COMMISSION-PAY-${Date.now()}`, amountCents: 100000, evidence: { channel: 'manual_test' } } })
     expect(paid.statusCode, paid.body).toBe(200)
     const allocations = await app.prisma.commissionAllocation.findMany({ where: { orderId: saleOrderId } })
     expect(allocations).toHaveLength(1)
     expect(allocations[0]).toMatchObject({ partyId: 'platform', partyRole: 'platform', basisCents: 80000, amountCents: 80000 })
-    const refunded = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${saleOrderId}/refund`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-COMMISSION-REFUND-${Date.now()}`, amountCents: 40000 } })
+    const refunded = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${saleOrderId}/refund`, headers: { authorization: finance.refund }, payload: { reference: `SALE-COMMISSION-REFUND-${Date.now()}`, amountCents: 40000 } })
     expect(refunded.statusCode, refunded.body).toBe(200)
     const adjusted = await app.prisma.commissionAllocation.findUnique({ where: { id: allocations[0].id } })
     expect(adjusted).toMatchObject({ adjustmentCents: 40000, status: 'adjusted' })
@@ -481,12 +530,12 @@ describe('sales transaction orders', () => {
     const id = created.json().data.id as string
     try {
       expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${id}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'pending_payment', message: '进入待支付' } })).statusCode).toBe(200)
-      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${id}/payment`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-EARLY-REFUND-PAY-${Date.now()}`, amountCents: 1000000 } })).statusCode).toBe(200)
+      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${id}/payment`, headers: { authorization: finance.payment }, payload: { reference: `SALE-EARLY-REFUND-PAY-${Date.now()}`, amountCents: 1000000 } })).statusCode).toBe(200)
       const refundReference = `SALE-EARLY-REFUND-${Date.now()}`
-      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${id}/refund`, headers: { authorization: `Bearer ${token}` }, payload: { reference: refundReference, amountCents: 250000 } })).statusCode).toBe(200)
+      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${id}/refund`, headers: { authorization: finance.refund }, payload: { reference: refundReference, amountCents: 250000 } })).statusCode).toBe(200)
       await app.prisma.salesTransactionFinancialEvent.create({ data: { orderId: id, eventType: 'transfer_evidence', reference: `SALE-EARLY-TRANSFER-${randomUUID()}`, amountCents: 0, evidence: { assetIds: ['fixture-transfer'], remark: '测试过户凭证' }, createdById: 'test' } })
       expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${id}/delivery`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-EARLY-DELIVERY-${Date.now()}` } })).statusCode).toBe(200)
-      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${id}/complete`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-EARLY-COMPLETE-${Date.now()}` } })).statusCode).toBe(200)
+      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${id}/complete`, headers: { authorization: finance.complete }, payload: { reference: `SALE-EARLY-COMPLETE-${Date.now()}` } })).statusCode).toBe(200)
       const settlement = await app.prisma.supplierSettlement.findFirstOrThrow({ where: { sourceId: { startsWith: id } } })
       const credit = await app.prisma.supplierSettlementCredit.findUnique({ where: { settlementId_reference: { settlementId: settlement.id, reference: refundReference } } })
       expect(credit).toMatchObject({ amountCents: 200000, status: 'pending' })
@@ -528,3 +577,116 @@ describe('sales transaction orders', () => {
   })
 })
 
+
+it('按总部销售单项授权核对双端动作、流水附加权与拒绝审计', async () => {
+  const code = `sale-${randomUUID()}`
+  const actor = await salesStaff(app, [code])
+  const headers = { authorization: actor.authorization }
+  const permissions = ['view', 'manage', 'payment', 'refund', 'complete'].map(key => `sales_orders.${key}`)
+  const actions = ['', '/missing/status', '/missing/reserve', '/missing/vehicle', '/missing/transfer-evidence', '/missing/transfer-evidence/upload', '/missing/delivery', '/missing/payment', '/missing/refund', '/missing/complete']
+  await app.prisma.adminRolePermission.create({ data: { roleCode: code, roleName: '销售单权测试', permissions: [] } })
+  try {
+    for (const permission of [...permissions, 'finance.view']) {
+      await app.prisma.adminRolePermission.update({ where: { roleCode: code }, data: { permissions: [permission] } })
+      for (const prefix of ['admin', 'ops']) {
+        const base = `/api/${prefix}/v1/sales-orders`
+        const check = async (method: 'GET' | 'POST', suffix: string, allowed: boolean) => {
+          const path = base + suffix
+          const where = { actorId: actor.id, action: 'system.permission.denied' }
+          const before = await app.prisma.adminAuditLog.count({ where })
+          const result = await app.inject({ method, url: path + '?keyword=private', headers, ...(method === 'POST' ? { payload: {} } : {}) })
+          if (allowed) expect([200, 400, 404], `${permission} ${path} ${result.body}`).toContain(result.statusCode)
+          else {
+            expect(result.statusCode, `${permission} ${path}`).toBe(403)
+            expect(result.json().errorCode).toBe('SALES_ORDER_PERMISSION_DENIED')
+            const log = await app.prisma.adminAuditLog.findFirstOrThrow({ where, orderBy: { createdAt: 'desc' } })
+            expect(log.metadata).toMatchObject({ method, path, actionCode: expect.any(String) })
+          }
+          expect(await app.prisma.adminAuditLog.count({ where })).toBe(before + Number(!allowed))
+        }
+        await check('GET', '', permission !== 'finance.view')
+        await check('GET', '/missing', permission !== 'finance.view')
+        for (const [index, suffix] of actions.entries()) await check('POST', suffix, permission === permissions[index < 7 ? 1 : index - 5])
+        if (prefix === 'ops') {
+          await check('POST', '/buyer', permission === 'sales_orders.manage')
+          await check('GET', '/options', permission === 'sales_orders.manage')
+          await check('GET', '/missing/financial-events', false)
+        }
+      }
+    }
+  } finally {
+    await app.prisma.adminRolePermission.delete({ where: { roleCode: code } })
+    await actor.remove()
+  }
+}, 60000)
+
+it('多角色建单人、跟进人、交付人与收款人不得通过另一端绕过职责分离', async () => {
+  const actor = await salesStaff(app, ['pc_admin', 'finance_admin'])
+  const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: randomUUID(), businessType: 'used_vehicle_sale', status: 'pending_payment', resourceSnapshot: {}, feeSnapshot: [], totalAmountCents: 100, createdById: actor.id } })
+  const where = { orderId: order.id }
+  const snapshot = () => Promise.all([
+    app.prisma.salesTransactionOrder.findUnique({ where: { id: order.id } }), app.prisma.salesTransactionFinancialEvent.findMany({ where }),
+    app.prisma.commissionAllocation.findMany({ where }), app.prisma.commissionAdjustment.findMany({ where }),
+    app.prisma.vehicleSalesReservation.findMany({ where }), app.prisma.supplierSettlement.findMany({ where: { sourceId: { startsWith: order.id } } })
+  ])
+  try {
+    for (const source of ['creator', 'sales_order.status.change', 'sales_order.vehicle.reserve', 'sales_order.preorder.vehicle.link', 'sales_order.transfer_evidence.upload', 'delivery', 'transfer_evidence', 'payment']) {
+      if (source !== 'creator') await app.prisma.salesTransactionOrder.update({ where: { id: order.id }, data: { createdById: 'other' } })
+      if (source.startsWith('sales_order.')) await app.prisma.adminAuditLog.create({ data: { actorId: actor.id, action: source, module: 'sales_order', targetType: 'sales_transaction_order', targetId: order.id } })
+      else if (source !== 'creator') await app.prisma.salesTransactionFinancialEvent.create({ data: { ...where, eventType: source, reference: randomUUID(), evidence: {}, amountCents: 1, createdById: actor.id } })
+      for (const prefix of ['admin', 'ops']) for (const action of source === 'payment' ? ['refund'] : ['payment', 'refund', 'complete']) {
+        const before = await snapshot()
+        const path = `/api/${prefix}/v1/sales-orders/${order.id}/${action}`
+        const denied = { actorId: actor.id, action: 'system.permission.denied', targetId: order.id }
+        const count = await app.prisma.adminAuditLog.count({ where: denied })
+        const response = await app.inject({ method: 'POST', url: path + '?secret=hidden', headers: { authorization: actor.authorization }, payload: { reference: randomUUID(), ...(action === 'complete' ? {} : { amountCents: 1 }) } })
+        expect(response.statusCode, response.body).toBe(403)
+        expect(response.json().errorCode).toBe(source === 'payment' ? 'SALES_ORDER_SELF_REFUND' : 'SALES_ORDER_OPERATOR_CONFLICT')
+        expect(await snapshot()).toEqual(before)
+        expect(await app.prisma.adminAuditLog.count({ where: denied })).toBe(count + 1)
+        expect((await app.prisma.adminAuditLog.findFirstOrThrow({ where: denied, orderBy: { createdAt: 'desc' } })).metadata).toMatchObject({ method: 'POST', path, actionCode: `sales_orders.${action}` })
+      }
+      await app.prisma.adminAuditLog.deleteMany({ where: { targetId: order.id, module: 'sales_order' } })
+      await app.prisma.salesTransactionFinancialEvent.deleteMany({ where })
+    }
+  } finally {
+    await app.prisma.salesTransactionFinancialEvent.deleteMany({ where })
+    await app.prisma.salesTransactionOrder.delete({ where: { id: order.id } })
+    await actor.remove()
+  }
+}, 60000)
+
+it('空库播种只授予平台管理员销售查看和跟进、总部财务收退款及完结', async () => {
+  const rows = await app.prisma.adminRolePermission.findMany()
+  expect(rows.map(r => r.roleCode)).toEqual(expect.arrayContaining(['pc_admin', 'finance_admin', 'store_finance']))
+  for (const row of rows) {
+    const keys = row.permissions as string[]
+    expect(keys.filter(k => k.startsWith('sales_orders.')).sort()).toEqual(row.roleCode === 'pc_admin'
+      ? ['sales_orders.manage', 'sales_orders.view'] : row.roleCode === 'finance_admin'
+        ? ['sales_orders.complete', 'sales_orders.payment', 'sales_orders.refund'] : [])
+    if (row.roleCode === 'finance_admin') expect(keys).toContain('finance.view')
+  }
+})
+
+it('通配字符串和门店身份均不能访问平台销售交易', async () => {
+  const code = `scope-${randomUUID()}`
+  const actor = await salesStaff(app, [code])
+  const headers = { authorization: actor.authorization }
+  await app.prisma.adminRolePermission.create({ data: { roleCode: code, roleName: '范围核对', permissions: ['*', 'sales_orders.*'] } })
+  try {
+    for (const store of [false, true]) {
+      if (store) {
+        await app.prisma.adminRolePermission.update({ where: { roleCode: code }, data: { permissions: ['sales_orders.manage', 'sales_orders.payment'] } })
+        await app.prisma.account.update({ where: { id: actor.id }, data: { staffScope: 'store', adminStoreId: 'store_hz_001' } })
+      }
+      for (const prefix of ['admin', 'ops']) {
+        const url = `/api/${prefix}/v1/sales-orders`
+        expect((await app.inject({ url, headers })).statusCode).toBe(403)
+        expect((await app.inject({ method: 'POST', url, headers, payload: {} })).statusCode).toBe(403)
+      }
+    }
+  } finally {
+    await app.prisma.adminRolePermission.delete({ where: { roleCode: code } })
+    await actor.remove()
+  }
+})

@@ -1,3 +1,4 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { randomInt, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { hashPassword } from '../src/lib/auth.js'
@@ -9,14 +10,7 @@ let app: Awaited<ReturnType<typeof createApp>>
 beforeAll(async () => {
   vi.stubEnv('HANDOFF_SERVICES_ENABLED', 'true')
   app = await createApp()
-  const identity = await app.inject({
-    url: '/ready/identity',
-    headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN }
-  })
-  expect(identity.statusCode).toBe(200)
-  const databaseName = new URL(process.env.TEST_DATABASE_URL!).pathname.slice(1)
-  expect(databaseName).toMatch(/^daodao_test_run_/)
-  expect(identity.json().data.databaseName).toBe(databaseName)
+  await assertIsolatedContractApp(app)
 })
 
 afterAll(async () => {
@@ -180,9 +174,23 @@ it('creates one frozen combined external service, scopes the list and requires a
   const awaiting = await app.inject({ url: opsApi + '?stage=pickup', headers: scopes.worker })
   expect(awaiting.statusCode, awaiting.body).toBe(200)
   expect(awaiting.json().data.items).toMatchObject([{ id: data.id, externalOrderNo: body.externalOrderNo }])
-  const pickup = await app.inject({
-    method: 'POST', url: opsApi + '/' + data.id + '/handover-actions', headers: scopes.worker,
-    payload: { requestId: randomUUID(), expectedVersion: 3, action: 'pickup', confirmedOnSite: true }
+  const unassigned = await loginHeaders((await makeAccount('staff')).phone)
+  expect((await app.inject({ method: 'PUT', url: '/api/v1/auth/workspace', headers: unassigned, payload: { storeId: store.id } })).statusCode).toBe(200)
+  const performAssignedAction = async (id: string, action: string, payload: object) => {
+    const snapshot = () => prisma.cooperationServiceOrder.findUniqueOrThrow({
+      where: { id }, include: { tasks: { orderBy: { id: 'asc' }, include: { logs: true } }, parking: true }
+    })
+    const before = await snapshot()
+    expect(before.assigneeId).toBe(worker.id)
+    const submit = (headers: typeof scopes.worker) => app.inject({ method: 'POST', url: opsApi + '/' + id + '/' + action, headers, payload })
+    const denied = await submit(unassigned)
+    expect(denied.statusCode, denied.body).toBe(404)
+    expect(denied.json().message).toBe('服务单不存在')
+    expect(await snapshot()).toEqual(before)
+    return submit(scopes.worker)
+  }
+  const pickup = await performAssignedAction(data.id, 'handover-actions', {
+    requestId: randomUUID(), expectedVersion: 3, action: 'pickup', confirmedOnSite: true
   })
   expect(pickup.statusCode, pickup.body).toBe(200)
   const task = await prisma.fulfillmentTask.findFirstOrThrow({ where: { cooperationServiceId: data.id, taskType: 'cooperation_pickup' } })
@@ -222,8 +230,9 @@ it('creates one frozen combined external service, scopes the list and requires a
   } })
   await prisma.$transaction(tx => completeCooperationParkingAcceptance(tx, outsideId, worker.id))
   expect((await prisma.cooperationServiceOrder.findUnique({ where: { id: outsideId } }))?.status).toBe('pending_partner_handover')
-  const physicallyReturned = await app.inject({ method: 'POST', url: opsApi + '/' + outsideId + '/partner-handover', headers: scopes.worker,
-    payload: { expectedVersion: 2, confirmedPhysicalHandover: true } })
+  const physicallyReturned = await performAssignedAction(outsideId, 'partner-handover', {
+    expectedVersion: 2, confirmedPhysicalHandover: true
+  })
   expect(physicallyReturned.statusCode, physicallyReturned.body).toBe(200)
   expect(physicallyReturned.json().data).toMatchObject({ status: 'completed', vehicleId: null })
   expect(await prisma.cooperationServiceOrder.findUnique({ where: { id: outsideId } })).toMatchObject({ handoverAmountCents: config.handoverPairCents })

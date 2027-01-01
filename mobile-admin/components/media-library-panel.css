@@ -89,23 +89,20 @@
 .media-panel .media-button--primary {
   background: var(--dd-action-primary);
   border-color: var(--dd-action-primary);
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
+}
+.media-panel .media-button--primary:not([disabled]):hover,
+.media-panel .media-button--primary:not([disabled]):active,
+.media-panel .media-button--primary.button-hover:not([disabled]) {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
+  border-color: var(--dd-orange-700);
 }
 
 .media-panel > .media-button--primary {
   width: 100%;
 }
 
-.media-panel .media-button--primary:active {
-  background: var(--dd-orange-700);
-  border-color: var(--dd-orange-700);
-}
-
-.media-panel .media-button--warning {
-  color: var(--dd-warning);
-  border-color: var(--dd-warning);
-  background: var(--dd-warning-soft);
-}
 
 .media-panel .media-button[disabled] {
   color: var(--dd-text-secondary);

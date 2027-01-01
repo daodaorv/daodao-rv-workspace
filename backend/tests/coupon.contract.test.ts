@@ -1,7 +1,11 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { couponValidity } from './helpers/contract-dates.js'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
+import { resolveCouponStatus } from '../src/services/coupon-service.js'
+
+const validity = couponValidity()
 let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
 let isolatedCustomerToken = ''
@@ -60,8 +64,7 @@ async function resetCouponFixtures() {
         stock: 200,
         limitPerUser: 1,
         claimedCount: 1,
-        validFrom: new Date('2026-05-01T00:00:00.000Z'),
-        validTo: new Date('2026-12-31T23:59:59.000Z'),
+        ...validity,
         badge: '热门',
         isNew: true,
         isVip: false,
@@ -85,8 +88,7 @@ async function resetCouponFixtures() {
         stock: 120,
         limitPerUser: 1,
         claimedCount: 1,
-        validFrom: new Date('2026-05-01T00:00:00.000Z'),
-        validTo: new Date('2026-11-30T23:59:59.000Z'),
+        ...validity,
         badge: '日租',
         isNew: false,
         isVip: false,
@@ -110,8 +112,7 @@ async function resetCouponFixtures() {
         stock: 80,
         limitPerUser: 1,
         claimedCount: 0,
-        validFrom: new Date('2026-05-01T00:00:00.000Z'),
-        validTo: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        ...validity,
         badge: '',
         isNew: false,
         isVip: true,
@@ -135,8 +136,7 @@ async function resetCouponFixtures() {
         stock: 50,
         limitPerUser: 1,
         claimedCount: 0,
-        validFrom: new Date('2026-05-01T00:00:00.000Z'),
-        validTo: new Date('2026-09-30T23:59:59.000Z'),
+        ...validity,
         badge: '新客',
         isNew: true,
         isVip: false,
@@ -155,14 +155,14 @@ async function resetCouponFixtures() {
         accountId: customerId,
         couponId: 'coupon_vehicle_discount_50',
         status: 'available',
-        claimedAt: new Date('2026-05-02T09:00:00.000Z')
+        claimedAt: new Date()
       },
       {
         accountId: isolatedCustomerId,
         couponId: 'coupon_vehicle_daily_80',
         status: 'used',
-        claimedAt: new Date('2026-05-01T08:00:00.000Z'),
-        usedAt: new Date('2026-05-02T10:00:00.000Z'),
+        claimedAt: new Date(Date.now() - 60_000),
+        usedAt: new Date(),
         orderId: 'seed-order-id',
         orderNo: 'ORDSEEDCOUPONUSED'
       }
@@ -199,6 +199,19 @@ afterAll(async () => {
 })
 
 describe('coupon contract', () => {
+  it.each(['2026-12-31T16:00:00.000Z', '2027-01-01T00:00:00.000Z'])('expires only after the year boundary at %s', (iso) => {
+    const validTo = new Date(iso)
+    const clock = vi.spyOn(Date, 'now')
+    try {
+      for (const offset of [-1, 0, 1]) {
+        clock.mockReturnValue(validTo.getTime() + offset)
+        expect(resolveCouponStatus({ validTo })).toBe(offset > 0 ? 'expired' : 'available')
+      }
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('returns coupon mall list and categories compatible with miniprogram normalization', async () => {
     const listResponse = await app.inject({
       method: 'GET',
@@ -219,8 +232,8 @@ describe('coupon contract', () => {
             condition: '满500元可用',
             scope: '适用于房车租赁订单',
             validity: expect.any(String),
-            validFrom: '2026-05-01',
-            validTo: '2026-12-31',
+            validFrom: validity.validFrom.toISOString().slice(0, 10),
+            validTo: validity.validTo.toISOString().slice(0, 10),
             claimed: false,
             soldOut: false,
             applicableProducts: ['vehicle']
@@ -348,22 +361,73 @@ describe('coupon contract', () => {
     expect(claimedCount).toBe(1)
   })
 
-  it('returns my coupons and available coupons for authenticated users', async () => {
-    const invalidPageSizeResponse = await app.inject({
-      method: 'GET',
-      url: '/api/v1/coupons/my?status=unused&page=1&pageSize=100',
-      headers: {
-        authorization: `Bearer ${customerToken}`
+  it('completes each coupon query once and keeps the connection usable after a 400', async () => {
+    const { Agent, get } = await import('node:http')
+    const { setImmediate } = await import('node:timers/promises')
+    const { vi } = await import('vitest')
+    const server = await createApp()
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 })
+    const traces = new Map<string, { sends: number[]; responses: number[]; logs: () => unknown[] }>()
+    server.addHook('onRequest', async (request) => {
+      const warn = vi.spyOn(request.log, 'warn')
+      const error = vi.spyOn(request.log, 'error')
+      traces.set(request.id, { sends: [], responses: [], logs: () => [...warn.mock.calls, ...error.mock.calls] })
+    })
+    server.addHook('onSend', async (request, reply, payload) => {
+      traces.get(request.id)?.sends.push(reply.statusCode)
+      return payload
+    })
+    server.addHook('onResponse', async (request, reply) => {
+      traces.get(request.id)?.responses.push(reply.statusCode)
+    })
+
+    try {
+      const origin = await server.listen({ host: '127.0.0.1', port: 0 })
+      async function check(path: string, status: number) {
+        const headers = path.includes('/coupons/my?') ? { authorization: `Bearer ${customerToken}` } : {}
+        const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
+          get(origin + path, { agent, headers }, resolve).on('error', reject)
+        })
+        const socket = response.socket
+        let body = ''
+        for await (const chunk of response.setEncoding('utf8')) body += chunk
+        await setImmediate()
+        expect(response.httpVersion).toBe('1.1')
+        expect(response.complete).toBe(true)
+        expect(response.statusCode, path).toBe(status)
+        expect(response.headers['content-type']).toContain('application/json')
+        const id = response.headers['x-request-id']
+        expect(id).toEqual(expect.any(String))
+        const trace = traces.get(String(id))
+        expect(trace).toBeDefined()
+        expect.soft(trace?.sends, `${path} ${id} onSend`).toEqual([status])
+        expect.soft(trace?.responses, `${path} ${id} onResponse`).toEqual([status])
+        expect.soft(trace?.logs(), `${path} ${id} diagnostics`).toEqual([])
+        if (status === 400) {
+          expect(JSON.parse(body)).toEqual({ code: 400, message: 'invalid coupon query', data: null })
+        } else {
+          expect(JSON.parse(body)).toMatchObject({ code: 0, data: { page: 1, pageSize: 50, list: expect.any(Array) } })
+        }
+        return socket
       }
-    })
 
-    expect(invalidPageSizeResponse.statusCode).toBe(400)
-    expect(invalidPageSizeResponse.json()).toMatchObject({
-      code: 400,
-      message: 'invalid coupon query',
-      data: null
-    })
+      for (const prefix of ['/v1', '/api/v1']) {
+        for (const route of ['/coupons', '/coupons/my']) {
+          const invalid = ['pageSize=51', 'pageSize=100', 'page=0']
+          if (route === '/coupons/my') invalid.push('status=invalid')
+          for (const query of invalid) {
+            const socket = await check(`${prefix}${route}?${query}`, 400)
+            expect(await check(`${prefix}${route}?page=1&pageSize=50`, 200)).toBe(socket)
+          }
+        }
+      }
+    } finally {
+      agent.destroy()
+      await server.close()
+    }
+  })
 
+  it('returns my coupons and available coupons for authenticated users', async () => {
     const myCouponsResponse = await app.inject({
       method: 'GET',
       url: '/api/v1/coupons/my?status=unused&page=1&pageSize=10',

@@ -5,7 +5,7 @@
         <h1>企业主订单</h1>
         <p>统一收款、共享保证金与子订单履约</p>
       </div>
-      <button class="btn" :disabled="loading || quoteBusy" @click="load(page)">刷新</button>
+      <button class="btn" :disabled="loading || guaranteeBusy || quoteBusy" @click="load(page)">刷新</button>
     </header>
     <form class="filters" @submit.prevent="search">
       <label>
@@ -18,8 +18,8 @@
           <option v-for="item in enterpriseMasterStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
         </select>
       </label>
-      <button type="submit" class="btn btn-primary" :disabled="loading || quoteBusy">查询</button>
-      <button type="button" class="btn" :disabled="loading || quoteBusy" @click="keyword = ''; statusFilter = ''; search()">清除条件</button>
+      <button type="submit" class="btn" :class="{ 'btn-primary': !quoteId }" :disabled="loading || guaranteeBusy || quoteBusy">查询</button>
+      <button type="button" class="btn" :disabled="loading || guaranteeBusy || quoteBusy" @click="keyword = ''; statusFilter = ''; search()">清除条件</button>
     </form>
     <div v-if="error" class="error">{{ error }}</div>
     <div class="table" role="region" aria-label="企业主订单列表" tabindex="0">
@@ -40,7 +40,7 @@
           <span>{{ balance(item.paidAmount) }}</span>
           <span>{{ item.subOrders?.length || 0 }}</span>
           <span>{{ balance(item.guaranteeAmount) }}</span>
-          <button class="link" :disabled="quoteBusy" @click="toggle(item.id)">{{ selected?.id === item.id ? '收起' : '详情' }}</button>
+          <button class="link" :disabled="guaranteeBusy || quoteBusy" @click="toggle(item.id)">{{ selected?.id === item.id ? '收起' : '详情' }}</button>
         </div>
         <div v-if="quoteRefreshPending.has(item.id) && !quoteBusy" class="error" role="alert">
           报价已保存，详情未刷新。请重试读取订单。
@@ -66,27 +66,17 @@
               <span>{{ sub.subOrderNo }}</span>
               <span>{{ enterpriseRentalStatusLabel('subOrder', sub.status) }} / {{ enterpriseRentalStatusLabel('inventory', sub.inventoryStatus) }}</span>
               <span>报价 {{ quoteLabel(sub) }} · 应收 {{ balance(sub.actualAmount) }}</span>
-              <button v-if="!quoteLocked" class="link" :disabled="quoteBusy" @click="beginQuote(sub.id)">调整报价</button>
+              <button v-if="!quoteLocked" class="link" :disabled="guaranteeBusy || quoteBusy" @click="beginQuote(sub.id)">调整报价</button>
               <form v-if="!quoteLocked && quoteId === sub.id" class="filters" @submit.prevent="saveQuote">
-                <label><input v-model="quoteFree" :disabled="quoteBusy" type="checkbox" @change="quoteConfirmed = false" /> 免费</label>
-                <label v-if="!quoteFree">报价（元）<input v-model="quoteAmount" :disabled="quoteBusy" inputmode="decimal" @input="quoteConfirmed = false" /></label>
-                <label><input v-model="quoteConfirmed" :disabled="quoteBusy" type="checkbox" /> 客户已确认本次报价</label>
-                <button type="submit" class="btn btn-primary" :disabled="quoteBusy || !quotePayload">保存报价</button>
-                <button type="button" class="btn" :disabled="quoteBusy" @click="quoteId = ''">取消</button>
+                <label><input v-model="quoteFree" :disabled="guaranteeBusy || quoteBusy" type="checkbox" @change="quoteConfirmed = false" /> 免费</label>
+                <label v-if="!quoteFree">报价（元）<input v-model="quoteAmount" :disabled="guaranteeBusy || quoteBusy" inputmode="decimal" @input="quoteConfirmed = false" /></label>
+                <label><input v-model="quoteConfirmed" :disabled="guaranteeBusy || quoteBusy" type="checkbox" /> 客户已确认本次报价</label>
+                <button type="submit" class="btn btn-primary" :disabled="guaranteeBusy || quoteBusy || !quotePayload">保存报价</button>
+                <button type="button" class="btn" :disabled="guaranteeBusy || quoteBusy" @click="quoteId = ''">取消</button>
               </form>
             </div>
           </section>
-          <section v-if="selected.guaranteeLedgers.length" class="detail-section">
-            <b>共享保证金</b>
-            <p v-if="selected.guaranteeLedgers.some(row => row.status === 'pending')" class="payment-note">后台余额支付未开放</p>
-            <div v-for="g in selected.guaranteeLedgers" :key="g.id" class="detail-row">
-              <span>{{ enterpriseGuaranteeTypeLabel(g.guaranteeType) }}</span>
-              <span>{{ enterpriseRentalStatusLabel('guarantee', g.status) }}</span>
-              <span>应收 {{ balance(g.amount) }}</span>
-              <span>{{ g.guaranteeNo }}</span>
-              <span>冻结 {{ balance(g.frozenAmount) }} · 扣减 {{ balance(g.deductedAmount) }} · 释放 {{ balance(g.releasedAmount) }}</span>
-            </div>
-          </section>
+          <EnterpriseGuarantees :key="selected.id" :order="selected" :refresh="readDetail" :blocked="quoteBusy" @busy="guaranteeBusy = $event" />
           <section class="detail-section">
             <p class="payment-note">后台开票未开放</p>
             <b>最近发票（最多 10 条）</b>
@@ -102,18 +92,20 @@
       <div v-if="!items.length && !loading" class="empty">暂无企业主订单</div>
     </div>
     <nav v-if="total > pageSize || page > 1" aria-label="企业主订单分页" class="pager">
-      <button class="btn" :disabled="loading || quoteBusy || page === 1" @click="load(page - 1)">上一页</button>
+      <button class="btn" :disabled="loading || guaranteeBusy || quoteBusy || page === 1" @click="load(page - 1)">上一页</button>
       <span>第 {{ page }} 页 · 共 {{ total }} 单</span>
-      <button class="btn" :disabled="loading || quoteBusy || page * pageSize >= total" @click="load(page + 1)">下一页</button>
+      <button class="btn" :disabled="loading || guaranteeBusy || quoteBusy || page * pageSize >= total" @click="load(page + 1)">下一页</button>
     </nav>
   </section>
 </template>
 <script setup lang="ts">
+import { money as balance } from '../../../../../mobile-admin/utils/enterprise-guarantee'
+import EnterpriseGuarantees from './EnterpriseGuarantees.vue'
 import { computed, inject, onMounted, ref } from 'vue'
 import { routeLocationKey } from 'vue-router'
 import { enterpriseQuotePayload } from '../../../../../shared/ui/enterprise-quote'
 import { proofReviewError, proofReviewStatusLabel } from '../../../../../shared/ui/enterprise-proof-review'
-import { enterpriseMasterStatusOptions, enterpriseGuaranteeTypeLabel, enterpriseRentalStatusLabel } from '../../../../../mobile-admin/utils/enterprise-rental-labels.mjs'
+import { enterpriseMasterStatusOptions, enterpriseRentalStatusLabel } from '../../../../../mobile-admin/utils/enterprise-rental-labels.mjs'
 import { fetchEnterpriseMasterOrderDetail, fetchEnterpriseMasterOrders, requoteEnterpriseSubOrder } from '@/api/enterprise'
 const items = ref<Array<{ id:string; masterOrderNo:string; status:string; actualAmount:number; paidAmount:number; guaranteeAmount:number; subOrders:Array<unknown> }>>([])
 const loading = ref(false); const error = ref('')
@@ -122,6 +114,7 @@ type MasterOrderDetailView = Awaited<ReturnType<typeof fetchEnterpriseMasterOrde
 }
 const selected = ref<MasterOrderDetailView | null>(null)
 const quoteId = ref(''), quoteAmount = ref('')
+const guaranteeBusy = ref(false)
 const quoteFree = ref(false), quoteConfirmed = ref(false), quoteBusy = ref(false)
 const quoteRefreshPending = ref(new Set<string>())
 const quoteLocked = computed(() => ['proof_pending', 'paid'].includes(selected.value?.paymentStatus || ''))
@@ -135,7 +128,7 @@ function beginQuote(id: string) {
 async function saveQuote() {
   const order = selected.value
   const payload = quotePayload.value
-  if (!order || quoteRefreshPending.value.has(order.id) || quoteLocked.value || quoteBusy.value || !payload || !order.subOrders.some(sub => sub.id === quoteId.value)) return
+  if (guaranteeBusy.value || !order || quoteRefreshPending.value.has(order.id) || quoteLocked.value || quoteBusy.value || !payload || !order.subOrders.some(sub => sub.id === quoteId.value)) return
   error.value = ''
   quoteBusy.value = true
   try {
@@ -155,7 +148,7 @@ async function readDetail(id: string) {
     const detail = await fetchEnterpriseMasterOrderDetail(id)
     if (version !== detailVersion) return
     selected.value = detail
-    items.value = items.value.map(item => item.id === id ? { ...item, actualAmount: detail.actualAmount } : item)
+    items.value = items.value.map(item => item.id === id ? { ...item, actualAmount: detail.actualAmount, guaranteeAmount: detail.guaranteeAmount, paidAmount: detail.paidAmount } : item)
     quoteRefreshPending.value.delete(id)
   } catch (cause) {
     if (version === detailVersion && !quoteRefreshPending.value.has(id)) {
@@ -165,14 +158,12 @@ async function readDetail(id: string) {
 }
 
 async function retryQuoteDetail(id: string) {
-  if (loading.value || quoteBusy.value || !quoteRefreshPending.value.has(id)) return
+  if (loading.value || guaranteeBusy.value || quoteBusy.value || !quoteRefreshPending.value.has(id)) return
   quoteBusy.value = true
   error.value = ''
   try { await readDetail(id) }
   finally { quoteBusy.value = false }
 }
-const money = (value:number) => (value / 100).toFixed(2)
-const balance = (value: number) => Number.isFinite(value) ? `¥${money(value)}` : '待核查'
 function quoteLabel(sub: { quoteAmount: number; isFree?: boolean }) {
   if (sub.isFree === true) return '免费'
   return sub.quoteAmount > 0 ? balance(sub.quoteAmount) : '待报价'
@@ -181,12 +172,12 @@ const page = ref(1), pageSize = 50, total = ref(0)
 let detailVersion = 0
 const keyword = ref(''), appliedKeyword = ref(''), statusFilter = ref(''), appliedStatus = ref('')
 function search() {
-  if (loading.value || quoteBusy.value) return
+  if (loading.value || guaranteeBusy.value || quoteBusy.value) return
   appliedKeyword.value = keyword.value.trim(); appliedStatus.value = statusFilter.value; items.value = []; total.value = 0; page.value = 1
   return load(1)
 }
 async function load(target: number) {
-  if (loading.value || quoteBusy.value || target < 1) return
+  if (loading.value || guaranteeBusy.value || quoteBusy.value || target < 1) return
   loading.value = true; error.value = ''; detailVersion++; selected.value = null
   try {
     const result = await fetchEnterpriseMasterOrders({ page: target, pageSize, ...(appliedStatus.value ? { status: appliedStatus.value } : {}), ...(appliedKeyword.value ? { keyword: appliedKeyword.value } : {}) })
@@ -195,7 +186,7 @@ async function load(target: number) {
   finally { loading.value = false }
 }
 async function toggle(id: string) {
-  if (loading.value || quoteBusy.value) return
+  if (loading.value || guaranteeBusy.value || quoteBusy.value) return
   const closing = selected.value?.id === id
   selected.value = null
   error.value = ''
@@ -255,11 +246,13 @@ onMounted(async () => {
 }
 
 .btn { color: var(--dd-nav); }
-.btn-primary { background: var(--dd-action-primary); border-color: var(--dd-action-primary); color: var(--dd-surface); }
+.btn-primary { background: var(--dd-action-primary); border-color: var(--dd-action-primary); color: var(--dd-action-primary-text); }
+.btn-primary:not(:disabled):is(:hover, :active) { color: var(--dd-action-primary-interactive-text); background: var(--dd-orange-700); border-color: var(--dd-orange-700); }
 .btn:disabled { opacity: 0.55; cursor: default; }
 .link { padding: 0; border: 0; background: transparent; color: var(--dd-link); cursor: pointer; }
 
 .table {
+  font-variant-numeric: tabular-nums;
   max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--dd-line);

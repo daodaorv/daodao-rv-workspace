@@ -1,9 +1,11 @@
+import { salesFinance } from './fixtures/sales-staff.js'
 import { randomUUID } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { memoryOss } from './fixtures/oss-config-mock.js'
 import { createApp } from '../src/app.js'
 
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
+let finance: Awaited<ReturnType<typeof salesFinance>>
 let app: Awaited<ReturnType<typeof createApp>>
 let authorization: string, adminId: string
 const prefix = '/api/admin/v1/commission'
@@ -22,6 +24,7 @@ async function login(phone: string) {
 beforeAll(async () => {
   vi.stubEnv('COMMISSION_MANAGEMENT_ENABLED', 'true')
   app = await createApp()
+  finance = await salesFinance(app)
   const name = new URL(process.env.TEST_DATABASE_URL!).pathname.slice(1)
   expect(name).toMatch(/^daodao_test_run_[a-f0-9]{24}$/)
   const identity = await app.inject({ url: '/ready/identity', headers: { 'x-isolated-test-token': process.env.ISOLATED_TEST_TOKEN } })
@@ -32,7 +35,7 @@ beforeAll(async () => {
   adminId = (await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })).id
 })
 
-afterAll(async () => { vi.unstubAllEnvs(); await app?.close() })
+afterAll(async () => { vi.unstubAllEnvs(); await finance?.remove(); await app?.close() })
 
 afterEach(async () => {
   try {
@@ -76,7 +79,7 @@ afterEach(async () => {
 })
 
 async function post(url: string, payload: Record<string, unknown> = {}, token = authorization) {
-  const result = await app.inject({ method: 'POST', url, headers: { authorization: token }, payload })
+  const result = await app.inject({ method: 'POST', url, headers: { authorization: url.includes('/sales-orders/') && url.endsWith('/payment') ? finance.payment : token }, payload })
   const data = result.json().data
   console.info(url, result.statusCode, data?.status, data?.approvedAt, data?.reviewedAt)
   expect(result.statusCode, result.body).toBe(200)
@@ -196,7 +199,7 @@ it.each(['used_vehicle_sale', 'service'])('%s 正常计提的合作方经审批�
 })
 
 async function request(url: string, payload?: Record<string, unknown>, token = authorization) {
-  const response = await app.inject({ method: payload ? 'POST' : 'GET', url, headers: { authorization: token }, payload })
+  const response = await app.inject({ method: payload ? 'POST' : 'GET', url, headers: { authorization: url.includes('/sales-orders/') && url.endsWith('/refund') ? finance.refund : token }, payload })
   const { data, message } = response.json()
   console.info('请求', url, response.statusCode, message, data?.created)
   return { code: response.statusCode, data, message }

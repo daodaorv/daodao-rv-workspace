@@ -304,7 +304,7 @@ $text-sub: var(--dd-text-muted);
     height: 80rpx;
     line-height: 80rpx;
     background: var(--dd-action-primary);
-    color: var(--dd-surface);
+    color: var(--dd-action-primary-text);
     font-size: 28rpx;
     border-radius: 40rpx;
     font-weight: 600;
@@ -313,6 +313,11 @@ $text-sub: var(--dd-text-muted);
       opacity: 0.9;
       transform: scale(0.98);
     }
+  }
+  .browse-btn:not([disabled]):hover,
+  .browse-btn:not([disabled]):active {
+    color: var(--dd-action-primary-interactive-text);
+    background: var(--dd-orange-700);
   }
 }
 </style>

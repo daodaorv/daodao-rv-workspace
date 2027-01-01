@@ -646,7 +646,7 @@ const handleConfirm = () => {
 	line-height: 96rpx;
 	font-size: $uni-font-size-md;
 	background: $dd-orange-600;
-	color: $uni-text-color-inverse;
+	color: var(--dd-action-primary-text);
 	border-radius: $uni-radius-btn;
 	font-weight: 600;
 	border: none;
@@ -666,5 +666,10 @@ const handleConfirm = () => {
 		color: $dd-text-secondary;
 		box-shadow: none;
 	}
+}
+.confirm-btn:not([disabled]):hover,
+.confirm-btn:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 </style>

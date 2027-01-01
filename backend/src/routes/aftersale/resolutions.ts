@@ -12,7 +12,7 @@ import { createNotificationMessage } from '../../services/notification-service.j
 import { createRentalIncidentCorrection } from '../../services/rental-incident-correction.js'
 import { requireAftersaleStore } from './mobile-scope.js'
 import { refreshRentalIncidentCorrectionRefund, reviewUnifiedBusinessRefund } from '../../services/unified-business-payment-service.js'
-import { buildPagination, centsToYuan, createHttpError, ensureAdminStoreScope, ensurePcAdminUser, getAdminDataScope, toIsoString } from ".././admin-helpers.js";
+import { buildPagination, centsToYuan, createHttpError, ensureAdminStoreScope, ensurePcAdminUser, getAdminAuthorizationContext, getAdminDataScope, toIsoString } from ".././admin-helpers.js";
 import { createAdminAuditLog } from ".././admin-system.js";
 import { persistMultipartUpload } from '../../lib/upload-asset.js'
 import { productionChannelCallbackFields, normalizeJsonArray, toOrderSummary, toVehicleSummary, toStoreSummary, buildLatestChannelCallbackMap, findIncidentOrThrow, yuanToCents, normalizeStringArray, toProductionCallbackPayload, createRouteError, bindAftersalePrivateAssets } from './shared.js'
@@ -157,7 +157,7 @@ const incidentClaimCallbackSchema = z.object({
   claimStatus: z.enum(['submitted', 'approved', 'rejected', 'settled']),
   approvedClaimAmount: z.coerce.number().min(0),
   remark: z.string().trim().max(300).optional(),
-  callbackPayload: z.record(z.unknown()).optional()
+  callbackPayload: z.record(z.string(), z.unknown()).optional()
 })
 
 const productionIncidentClaimCallbackSchema = incidentClaimCallbackSchema.extend(productionChannelCallbackFields)
@@ -443,12 +443,14 @@ export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: F
   })
 
   app.post('/v1/orders/incidents/resolutions/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
+    const { dataScope } = await getAdminAuthorizationContext(app, request, 'orders.aftersale.resolutions.manage')
     ensurePcAdminUser(request)
+    if (dataScope.type !== 'platform') throw createHttpError(403, '请切换至总部工作区')
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const resolution = await app.prisma.orderIncidentResolutionLedger.findUnique({ where: { id }, select: { id: true } })
-    if (!resolution) throw createHttpError(404, 'incident resolution not found')
+    if (!resolution) throw createHttpError(404, '未找到理赔方案')
     return success(await persistMultipartUpload(app, request, `aftersale-resolution-${id}`, {
-      mediaOnly: false,
+      mediaOnly: true,
       maxBytes: 20 * 1024 * 1024,
       mediaDescriptor: { domain: 'aftersale', entityId: id, purpose: 'attachment', visibility: 'private' }
     }))

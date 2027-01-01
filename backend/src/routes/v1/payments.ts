@@ -7,7 +7,7 @@ import { prisma } from '../../lib/prisma.js'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 import { success } from '../../lib/response.js'
 import { rentalTransferBlock, lockRentalOrder, assertRentalPrimaryPaymentAllowed, assertRentalVehicleChangePaymentAllowed, isRentalVehicleChange, progressRentalPayment } from '../../services/rental-payment-progression-service.js'
-import { normalizeSystemSettingConfig } from '../../services/system-settings-service.js'
+import { normalizeSystemSettingConfig, openSystemConfig } from '../../services/system-settings-service.js'
 import { applyWalletOrderPayment, centsToYuan, refundWalletOrderPayment, yuanToCents } from '../../services/wallet-service.js'
 import { matchesMediaObjectKey } from '../../lib/media-key.js'
 import { resolveOssConfig } from '../../services/oss-config-service.js'
@@ -196,7 +196,7 @@ function resolvePaymentRequest(body: z.infer<typeof createPaymentSchema>) {
 
 async function transferRecipient() {
   const row = await prisma.systemConfig.findUnique({ where: { category: 'payment' } })
-  const config = normalizeSystemSettingConfig('payment', row?.value)
+  const config = normalizeSystemSettingConfig('payment', openSystemConfig('payment', row?.value))
   const enabled = Boolean(row && config.enabled && config.bankAccountName && config.bankAccountNo && config.bankName)
   return { enabled, bankAccountName: enabled ? config.bankAccountName : '', bankAccountNo: enabled ? config.bankAccountNo : '', bankName: enabled ? config.bankName : '' }
 }
@@ -414,7 +414,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     const proof = await prisma.$transaction(async (tx) => {
       const currentOrder = await lockRentalOrder(tx, orderId)
       const config = await tx.systemConfig.findUnique({ where: { category: 'payment' } })
-      const recipient = normalizeSystemSettingConfig('payment', config?.value)
+      const recipient = normalizeSystemSettingConfig('payment', openSystemConfig('payment', config?.value))
       if (!config || !recipient.enabled || !recipient.bankAccountName || !recipient.bankAccountNo || !recipient.bankName) throw new Error('平台暂未配置转账收款账户')
       const currentPayments = await tx.payment.findMany({ where: { orderId }, orderBy: { createdAt: 'desc' } })
       const currentRefunds = await tx.paymentRefund.findMany({ where: { orderId }, select: { status: true } })

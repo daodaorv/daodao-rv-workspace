@@ -70,7 +70,9 @@ export function fetchEnterpriseMasterOrderDetail(id: string) {
     totalAmount: number; actualAmount: number; paidAmount: number; guaranteeAmount: number
     canPay: boolean; canSubmitProof: boolean; settlementMethod: string | null; transferProofs: EnterpriseProofSummary[]
     subOrders: Array<{ isFree: boolean; id: string; subOrderNo: string; status: string; inventoryStatus: string; actualAmount: number; quoteAmount: number }>
-    guaranteeLedgers: Array<{ id: string; guaranteeNo: string; guaranteeType: string; status: string; amount: number; frozenAmount: number; deductedAmount: number; releasedAmount: number }>
+    guaranteeLedgers: import('./enterprise-guarantee').GuaranteeLedger[]
+    canCreateGuarantees?: boolean
+    guaranteeManualCases?: import('./enterprise-guarantee').GuaranteeManualCase[]
     invoices: Array<{ id: string; invoiceNo: string; amount: number; status: string }>
   }>(`/admin/v1/enterprise-master-orders/${encodeRequiredPathParam(id, 'id')}`)
 }

@@ -348,11 +348,16 @@ const handleClose = () => {
 
 .invite-action--primary {
   background: #FF8A1F;
-  color: #FFFFFF;
+  color: var(--dd-action-primary-text);
 
   &.invite-action--pressed {
     background: #E07010;
   }
+}
+.invite-action--primary:not([disabled]):hover,
+.invite-action--primary:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .invite-action--secondary {

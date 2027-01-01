@@ -1,3 +1,4 @@
+import { setAccessToken } from '@/api/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -5,7 +6,7 @@ vi.stubGlobal('fetch', fetchMock)
 const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ code: 0, message: 'success', data }) }) as Response
 
 describe('unified reception api', () => {
-  beforeEach(() => { fetchMock.mockReset(); localStorage.clear(); localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'reception-token' })) })
+  beforeEach(() => { fetchMock.mockReset(); localStorage.clear(); setAccessToken('reception-token') })
 
   it('maps list, detail, reply, inquiry and close to the admin conversation contract', async () => {
     const api = await import('@/api/conversations')

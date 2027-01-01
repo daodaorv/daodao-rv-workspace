@@ -22,6 +22,7 @@ export function useStaffIdentity({ loadOnShow = true } = {}) {
       const store = workspace.stores.find(item => item.id === workspace.currentStoreId)
       identity.value = {
         accountId: profile.id,
+        salesHeadquarters: workspace.scope === 'headquarters' && !workspace.currentStoreId,
         nickname: profile.nickname || '员工账号',
         roles: profile.roles.map(role => role.name).join('、') || '未配置角色',
         permissions: profile.permissions || [],

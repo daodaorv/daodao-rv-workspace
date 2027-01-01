@@ -1,11 +1,11 @@
+import { setAccessToken, accessToken } from '@/api/session'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { confirmMyConsent, getMyConsents } from '@/api/consents'
 
-const key = 'daodao-admin-auth'
 const fetchMock = vi.fn<typeof fetch>()
 const input = { businessType: 'user_agreement', version: 1, confirmed: true } as const
 const credentials = (id: string) => ({ token: id, refreshToken: `refresh-${id}`, profile: { id } })
-const login = (id: string) => localStorage.setItem(key, JSON.stringify(credentials(id)))
+const login = (id: string) => setAccessToken(id)
 const response = (status: number, data: unknown = {}) => new Response(JSON.stringify({ code: status === 200 ? 0 : status, data }), { status })
 function pendingResponse() {
   let resolve!: (value: Response) => void
@@ -28,7 +28,7 @@ it('A 确认后切换 B，迟到的 401 不能刷新或重发', async () => {
   original.resolve(response(401))
   await expect(result).rejects.toThrow('登录会话已切换')
   expect(fetchMock).toHaveBeenCalledTimes(1)
-  expect(JSON.parse(localStorage.getItem(key)!)).toEqual(credentials('B'))
+  expect(accessToken.value).toBe('B')
 })
 it.each([200, 401])('A 刷新期间换号，迟到的 %i 不能覆盖或清除 B，B 独立续期', async status => {
   const refresh = pendingResponse()
@@ -42,7 +42,7 @@ it.each([200, 401])('A 刷新期间换号，迟到的 %i 不能覆盖或清除 B
   await expect(result).rejects.toThrow('登录会话已切换')
   expect(fetchMock).toHaveBeenCalledTimes(5)
   expect(fetchMock.mock.calls.map(([, options]) => options?.body).filter(body => body === JSON.stringify(input))).toHaveLength(1)
-  expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ ...credentials('B2'), profile: { id: 'B' } })
+  expect(accessToken.value).toBe('B2')
 })
 it('同会话并发确认共用一次刷新，重试仍绑定原会话', async () => {
   fetchMock.mockResolvedValueOnce(response(401)).mockResolvedValueOnce(response(401))

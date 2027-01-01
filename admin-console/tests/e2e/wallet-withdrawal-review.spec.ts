@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { fundWalletFixture } from './rental-fixture'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -5,7 +6,6 @@ const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0
 const ADMIN_PHONE = '13900000000'
 const CUSTOMER_PHONE = '13800000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
-const AUTH_STORAGE_KEY = 'daodao-admin-auth'
 const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
 
 interface LoginPayload {
@@ -175,19 +175,7 @@ test('wallet withdrawal review page keeps rejected withdrawal visible after relo
   await fundWalletFixture(CUSTOMER_PHONE, 10000, true)
   const withdrawal = await createWithdrawal(customerSession.token)
 
-  await page.addInitScript(
-    ({ session, storageKey }) => {
-      localStorage.setItem(storageKey, JSON.stringify(session))
-    },
-    {
-      storageKey: AUTH_STORAGE_KEY,
-      session: {
-        token: adminSession.token,
-        refreshToken: adminSession.refreshToken,
-        profile: adminSession.user
-      }
-    }
-  )
+  await mockSessionRestore(page, adminSession.token)
 
   try {
     await page.goto('/wallet/withdrawals')
@@ -249,19 +237,7 @@ test('wallet withdrawal review page keeps approved withdrawal visible after relo
   const walletSummaryBeforeWithdrawal = await fetchWalletSummary(customerSession.token)
   const withdrawal = await createWithdrawal(customerSession.token)
 
-  await page.addInitScript(
-    ({ session, storageKey }) => {
-      localStorage.setItem(storageKey, JSON.stringify(session))
-    },
-    {
-      storageKey: AUTH_STORAGE_KEY,
-      session: {
-        token: adminSession.token,
-        refreshToken: adminSession.refreshToken,
-        profile: adminSession.user
-      }
-    }
-  )
+  await mockSessionRestore(page, adminSession.token)
 
   try {
     await page.goto('/wallet/withdrawals')

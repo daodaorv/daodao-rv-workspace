@@ -113,7 +113,12 @@ onShow(() => {
 .action-primary {
   border-color: var(--dd-action-primary);
   background: var(--dd-action-primary);
-  color: var(--dd-surface);
+  color: var(--dd-action-primary-text);
+}
+.action-primary:not([disabled]):hover,
+.action-primary:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 .action-primary:active {
   border-color: var(--dd-orange-700);

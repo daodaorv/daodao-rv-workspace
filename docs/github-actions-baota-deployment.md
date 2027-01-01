@@ -55,6 +55,14 @@
 | 部署目录用户 | `daodaorv-deploy`，保留已有 incoming/releases 目录归属 |
 | 固定发布入口 | `/usr/local/sbin/daodaorv-release`，root 所有，SSH 用户仅获该入口 sudo 规则 |
 
+### 容器可信代理与公开接口限流
+
+宝塔 Nginx 经宿主 `127.0.0.1:3101` 转到容器 `3001`。容器看到的 TCP 直连对端可能是网桥网关。后端默认只信任 `127.0.0.1`、`::1` 和等价的 IPv4 映射地址。若网桥未获信任，多个客户端会共用网桥地址的限流额度。生产切换前须经授权完成以下核验。
+
+1. 在现有网络上用 `docker inspect --format '{{json .NetworkSettings.Networks}}' <后端容器名>` 核对网关候选值。通过宝塔入口发起受控请求，在容器网络命名空间用 `ss -nt` 核对本地端口 3001 的实际对端。仅在确认该路径由受控代理独占、其他来源无法绕过代理以相同地址直连时授权。保留宿主环回端口绑定，不改网段。
+2. 在 `/opt/daodaorv-prod/.env` 设置 `TRUST_PROXY_CIDRS` 为实测直连 IP，优先单地址，多个地址用逗号分隔。仅专用可信代理网段可用非零前缀 CIDR。禁止通配、布尔值和全网前缀。空值仅信环回，非法值阻止启动。核实生产独立 Compose 的后端 `environment` 含 `TRUST_PROXY_CIDRS: "${TRUST_PROXY_CIDRS:-}"`。仓库 Compose 示例不会自动更新服务器私有配置。
+3. 核实 PC、H5 及站点主配置所有反代入口均以 `proxy_set_header X-Forwarded-For $remote_addr;` 覆盖来访头。后端仅对可信直连取最右客户端，忽略左侧历史，非可信连接按对端计数。经授权重建后端容器使环境生效，仅重启旧容器不会注入新值。网桥变化后重新核验。用两个独立客户端核对各自额度，确认就绪后再放量。回退时清空扩展并重建，注意网桥共桶风险。
+
 GitHub `production` Environment 保存 `DEPLOY_HOST`、`DEPLOY_PORT`、`DEPLOY_USER`、`DEPLOY_KEY`、`DEPLOY_KNOWN_HOSTS`、`DEPLOY_PATH`、`ADMIN_SITE_PATH`。数据库密码、JWT、支付及合同密钥仅留在服务器。固定入口使用内部固定生产路径；`ADMIN_SITE_PATH` 保留为原有配置，不允许远程参数改变生产根目录。
 
 **权限边界**：旧配置中两个部署用户仍属于 Docker 组，Docker 组本身具有很高的主机权限；固定 sudo 入口不等于已消除该既有权限。进一步收紧需单独检查其他运维依赖。

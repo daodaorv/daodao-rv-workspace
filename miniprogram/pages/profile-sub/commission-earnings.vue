@@ -65,5 +65,10 @@ onMounted(loadMore)
 .order, .meta { display: block; }
 .meta { margin-top: 8rpx; color: var(--dd-nav); font-size: 24rpx; }
 .amount { color: var(--dd-ink); font-weight: 700; }
-button { margin-top: 24rpx; background: var(--dd-action-primary); color: var(--dd-surface); }
+button { margin-top: 24rpx; background: var(--dd-action-primary); color: var(--dd-action-primary-text); }
+button:not([disabled]):hover,
+button:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
+}
 </style>

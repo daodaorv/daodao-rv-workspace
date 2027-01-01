@@ -34,7 +34,7 @@
           <el-option label="私有" value="private" />
         </el-select>
         <el-button type="primary" plain @click="openOssSettings">配置 OSS</el-button>
-        <el-button type="primary" plain @click="testConnection">测试连接</el-button>
+        <el-button v-if="canTestConnection" type="primary" plain @click="testConnection">测试连接</el-button>
         <el-button type="primary" plain @click="loadOss">查看 OSS 目录</el-button>
         <el-button type="primary" plain @click="resetFilters">清空业务筛选</el-button>
         <el-button type="primary" plain @click="inspectCleanup">检查过期草稿</el-button>
@@ -261,7 +261,7 @@
 
 <script setup lang="ts">
 import { RateLimitError } from '@/api/http'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ElButton,
@@ -303,7 +303,24 @@ import {
 } from '@/api/media-library'
 import MediaPromotionPanel from './MediaPromotionPanel.vue'
 const promotionsVisible = ref(false)
+import { fetchWorkspace } from '@/api/auth'
+import { useAuthStore } from '@/stores/auth'
+
 const router = useRouter()
+const auth = useAuthStore()
+const headquarters = ref(false)
+const hasSettingsAccess = computed(() =>
+  auth.isAuthenticated && !!auth.profile?.id && auth.hasPermission('system.settings.manage')
+)
+watch([() => auth.profile, hasSettingsAccess], async (_, __, onCleanup) => {
+  headquarters.value = false
+  if (!hasSettingsAccess.value) return
+  let active = true
+  onCleanup(() => { active = false })
+  const workspace = await fetchWorkspace().catch(() => null)
+  if (active) headquarters.value = workspace?.scope === 'headquarters' && workspace.currentStoreId === null
+}, { immediate: true, flush: 'sync' })
+const canTestConnection = computed(() => hasSettingsAccess.value && headquarters.value)
 const mediaDomains = [
   'media-library',
   'vehicle-models',
@@ -564,11 +581,18 @@ function openOssSettings() {
   void router.push({ path: '/system/settings', query: { tab: 'oss' } })
 }
 async function testConnection() {
+  if (!canTestConnection.value) return
+  error.value = ''
+  const failure = '连接失败，请稍后重试'
   try {
     const result = await testOssConnection()
-    ElMessage.success(`OSS 已连接：${result.bucket}`)
+    if (result?.ok === true) ElMessage.success('连接成功')
+    else error.value = failure
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'OSS 连接测试失败'
+    const status = (e as { statusCode?: number } | null)?.statusCode
+    if (status === 403) error.value = '没有系统设置管理权限'
+    else if (status === 409) error.value = '存储配置不可用，请检查系统设置'
+    else error.value = failure
   }
 }
 const waitForUpload = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))

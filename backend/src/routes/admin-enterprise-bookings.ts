@@ -9,15 +9,15 @@ import {
   toEnterpriseBookingRequestPayload,
   yuanToCents
 } from '../services/enterprise-booking-service.js'
-import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, ensurePlatformStaffPermission } from './admin-helpers.js'
+import { getAdminAuthorizationContext, buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, ensurePlatformStaffPermission } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import { customAlphabet } from 'nanoid'
 import { createUnifiedBusinessPayment } from '../services/unified-business-payment-service.js'
 import { fulfillEnterpriseSubOrder } from '../services/enterprise-onsite-service.js'
-import { payEnterpriseGuaranteeWithWallet } from '../services/enterprise-guarantee-wallet.js'
+import { guaranteeDetail } from '../services/enterprise-guarantees.js'
+import { registerPcGuarantees } from './enterprise-guarantees.js'
 
 const enterpriseOrderNo = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 10)
-const enterpriseGuaranteeNo = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 12)
 
 const listEnterpriseBookingQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -411,6 +411,7 @@ export const registerOpsEnterpriseBookingManagement = (app: FastifyInstance) => 
 
 export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance) {
   registerEnterpriseBookingManagement(app, false)
+  registerPcGuarantees(app)
   app.get('/v1/enterprise-master-orders', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = z.object({ keyword: z.string().trim().max(80).optional(), status: z.string().trim().optional(), accountId: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
@@ -435,7 +436,8 @@ export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance)
       }
     })
     if (!master) throw createHttpError(404, '企业主订单不存在')
-    return success({ ...master, ...await enterpriseDetail(app, master) })
+    const { permissions, dataScope } = await getAdminAuthorizationContext(app, request)
+    return success({ ...master, ...await enterpriseDetail(app, master), ...await guaranteeDetail(app.prisma, master, request.user.sub, dataScope.type === 'platform' ? permissions : []) })
   })
 
   app.post('/v1/enterprise-master-orders/:id/pay-online', { preHandler: [app.authenticate] }, async (request) => {
@@ -448,52 +450,6 @@ export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance)
     const payment = await createUnifiedBusinessPayment({ businessType: 'enterprise_master', businessId: master.id, accountId: master.accountId, provider: body.provider, amount: master.actualAmount, authCode: body.authCode })
     await app.prisma.enterpriseMasterOrder.update({ where: { id: master.id }, data: { status: 'pending_payment' } })
     return success({ paymentNo: payment.paymentNo, provider: payment.provider, amount: centsToYuan(payment.amount), paymentParams: payment.paymentParams })
-  })
-
-  app.get('/v1/enterprise-master-orders/:id/guarantees', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const master = await app.prisma.enterpriseMasterOrder.findUnique({ where: { id }, select: { id: true } })
-    if (!master) throw createHttpError(404, '企业主订单不存在')
-    return success(await app.prisma.enterpriseGuaranteeLedger.findMany({ where: { masterOrderId: id }, orderBy: { createdAt: 'asc' } }))
-  })
-
-  app.post('/v1/enterprise-guarantees/:id/pay-online', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const body = z.object({ provider: z.enum(['wechat', 'alipay']), authCode: z.string().trim().min(1) }).strict().parse(request.body)
-    const guarantee = await app.prisma.enterpriseGuaranteeLedger.findUnique({ where: { id } })
-    if (!guarantee) throw createHttpError(404, '企业保证金台账不存在')
-    if (guarantee.status !== 'pending' || guarantee.amount <= 0) throw createHttpError(409, '企业保证金当前不可支付')
-    const payment = await createUnifiedBusinessPayment({ businessType: 'enterprise_guarantee', businessId: guarantee.id, accountId: guarantee.accountId, provider: body.provider, amount: guarantee.amount, authCode: body.authCode })
-    return success({ paymentNo: payment.paymentNo, provider: payment.provider, amount: centsToYuan(payment.amount), paymentParams: payment.paymentParams })
-  })
-
-  app.post('/v1/enterprise-guarantees/:id/pay-wallet', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const result = await payEnterpriseGuaranteeWithWallet(app.prisma, id, request.user.sub)
-    return success({ guaranteeNo: result.guaranteeNo, status: result.status, amount: centsToYuan(result.amount), freezeNo: 'freezeNo' in result ? result.freezeNo : null })
-  })
-
-  app.post('/v1/enterprise-master-orders/:id/guarantees', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const body = z.object({ vehicleAmount: z.number().nonnegative().default(0), trafficAmount: z.number().nonnegative().default(0) }).strict().parse(request.body)
-    const result = await app.prisma.$transaction(async tx => {
-      const master = await tx.enterpriseMasterOrder.findUnique({ where: { id }, select: { id: true, accountId: true } })
-      if (!master) throw createHttpError(404, '企业主订单不存在')
-      await tx.enterpriseGuaranteeLedger.deleteMany({ where: { masterOrderId: id, status: 'pending' } })
-      const rows = []
-      for (const [guaranteeType, amount] of [['vehicle', body.vehicleAmount], ['traffic', body.trafficAmount]] as const) {
-        const cents = Math.round(amount * 100)
-        if (cents <= 0) continue
-        rows.push(await tx.enterpriseGuaranteeLedger.create({ data: { guaranteeNo: `EG${enterpriseGuaranteeNo()}`, masterOrderId: id, accountId: master.accountId, guaranteeType, status: 'pending', amount: cents, frozenAmount: 0, reason: '企业主订单共享保证金' } }))
-      }
-      await tx.enterpriseMasterOrder.update({ where: { id }, data: { guaranteeAmount: rows.reduce((sum, row) => sum + row.amount, 0) } })
-      return rows
-    })
-    return success(result.map(row => ({ ...row, amount: centsToYuan(row.amount) })))
   })
 
   app.post('/v1/enterprise-master-orders/:id/invoice', { preHandler: [app.authenticate] }, async (request) => {
@@ -556,31 +512,4 @@ export async function registerAdminEnterpriseBookingRoutes(app: FastifyInstance)
     return success({ id: result.id, subOrderNo: result.subOrderNo, status: result.status, inventoryStatus: result.inventoryStatus, vehicleId: result.vehicleId, refundAmount: centsToYuan(result.refundAmount) })
   })
 
-  app.post('/v1/enterprise-sub-orders/:id/deduct-guarantee', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const body = z.object({ amount: z.number().positive(), reason: z.string().trim().min(1).max(1000) }).strict().parse(request.body)
-    const result = await app.prisma.$transaction(async tx => {
-      const sub = await tx.enterpriseRentalSubOrder.findUnique({ where: { id }, select: { id: true, masterOrderId: true, status: true } })
-      if (!sub) throw createHttpError(404, '企业租赁子订单不存在')
-      const requested = Math.round(body.amount * 100)
-      const ledgers = await tx.enterpriseGuaranteeLedger.findMany({ where: { masterOrderId: sub.masterOrderId, status: { in: ['frozen', 'partially_deducted'] } }, orderBy: [{ guaranteeType: 'asc' }, { createdAt: 'asc' }] })
-      ledgers.sort((left, right) => (left.guaranteeType === 'vehicle' ? -1 : right.guaranteeType === 'vehicle' ? 1 : left.createdAt.getTime() - right.createdAt.getTime()))
-      let remaining = requested
-      const allocations: Array<{ guaranteeNo: string; guaranteeType: string; amount: number }> = []
-      for (const ledger of ledgers) {
-        if (remaining <= 0) break
-        const available = Math.max(0, ledger.frozenAmount - ledger.deductedAmount - ledger.releasedAmount)
-        const deduction = Math.min(remaining, available)
-        if (!deduction) continue
-        await tx.enterpriseGuaranteeLedger.update({ where: { id: ledger.id }, data: { deductedAmount: { increment: deduction }, status: deduction >= available ? 'deducted' : 'partially_deducted', operatedAt: new Date(), reason: body.reason } })
-        allocations.push({ guaranteeNo: ledger.guaranteeNo, guaranteeType: ledger.guaranteeType, amount: deduction })
-        remaining -= deduction
-      }
-      if (remaining > 0) throw createHttpError(409, '企业共享保证金余额不足')
-      const updated = await tx.enterpriseRentalSubOrder.update({ where: { id }, data: { status: 'suspended' } })
-      return { updated, allocations }
-    })
-    return success({ id: result.updated.id, subOrderNo: result.updated.subOrderNo, status: result.updated.status, allocations: result.allocations.map(item => ({ ...item, amount: centsToYuan(item.amount) })) })
-  })
 }

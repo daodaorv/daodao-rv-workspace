@@ -2,9 +2,10 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
+import { auditSalesConflict, ensureSalesAccess, ensureIndependentOperator } from './sales-access.js'
 import { success } from '../lib/response.js'
-import { createHttpError, ensurePlatformStaffPermission, getAdminDataScope } from './admin-helpers.js'
-import { persistMultipartUpload } from '../lib/upload-asset.js'
+import { createHttpError } from './admin-helpers.js'
+import { persistMultipartUpload, proofMimeTypes } from '../lib/upload-asset.js'
 import { resolveActiveCommissionPlan } from '../services/commission-plan-service.js'
 import { calculateExcludedFeeSummary, type CommissionFeeItem } from '../services/commission-calculation.js'
 import { applyCommissionRefundAdjustment, settleOrderCommission } from '../services/commission-settlement-service.js'
@@ -17,7 +18,7 @@ import { assertVinFreeJson } from '../services/fulfillment-service.js'
 const businessTypes = ['new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale'] as const
 const statuses = ['draft', 'pending_payment', 'paid', 'delivered', 'completed', 'cancelled', 'refunded'] as const
 const stockVehicleSelect = { id: true, name: true, licensePlate: true, store: { select: { name: true } } } as const
-const salesReceiptSchema = z.object({ reference: z.string().trim().min(3).max(120), amountCents: z.number().int().positive().max(2147483647), evidence: z.record(z.unknown()).default({}) }).strict()
+const salesReceiptSchema = z.object({ reference: z.string().trim().min(3).max(120), amountCents: z.number().int().positive().max(2147483647), evidence: z.record(z.string(), z.unknown()).default({}) }).strict()
 const salesReceipts = ['payment', 'refund'] as const
 
 // 退款只抵可分润收入，不改写订单冻结的收费项和排除项。
@@ -39,7 +40,7 @@ const mobileSalesOrderSelect = {
 const createSchema = z.object({
   saleMode: z.enum(['stock', 'preorder']).default('stock'), brandModelProfileId: z.string().trim().min(1).optional(), listingId: z.string().trim().min(1).optional(), quoteId: z.string().trim().min(1).optional(), consignmentMandateId: z.string().trim().min(1).optional(),
   businessType: z.enum(businessTypes), buyerAccountId: z.string().trim().optional(), ownerPartyId: z.string().trim().optional(), salesPartyId: z.string().trim().optional(), resourceId: z.string().trim().optional(),
-  resourceSnapshot: z.record(z.unknown()).default({}), feeSnapshot: z.array(z.object({ id: z.string().min(1), feeType: z.string().min(1), name: z.string().min(1), amountCents: z.number().int().nonnegative(), excludeFromCommission: z.boolean().default(false) }).strict()).min(1).max(100), attributionSnapshot: z.record(z.unknown()).optional(), supplierSettlementSnapshot: z.union([z.record(z.unknown()), z.array(z.object({ supplierId: z.string().min(1), feeType: z.string().min(1).optional(), quotedCents: z.number().int().positive(), ruleVersion: z.number().int().positive().optional() }).strict())]).optional(), totalAmountCents: z.number().int().nonnegative().max(2147483647)
+  resourceSnapshot: z.record(z.string(), z.unknown()).default({}), feeSnapshot: z.array(z.object({ id: z.string().min(1), feeType: z.string().min(1), name: z.string().min(1), amountCents: z.number().int().nonnegative(), excludeFromCommission: z.boolean().default(false) }).strict()).min(1).max(100), attributionSnapshot: z.record(z.string(), z.unknown()).optional(), supplierSettlementSnapshot: z.union([z.record(z.string(), z.unknown()), z.array(z.object({ supplierId: z.string().min(1), feeType: z.string().min(1).optional(), quotedCents: z.number().int().positive(), ruleVersion: z.number().int().positive().optional() }).strict())]).optional(), totalAmountCents: z.number().int().nonnegative().max(2147483647)
 }).strict()
 function parseCreate(value: unknown) {
   const parsed = createSchema.safeParse(value)
@@ -48,25 +49,22 @@ function parseCreate(value: unknown) {
   return parsed.data
 }
 
-async function platformOnly(app: FastifyInstance, request: FastifyRequest) {
-  const scope = await getAdminDataScope(app, request)
-  if (scope.type !== 'platform') throw createHttpError(403, '销售交易订单由平台授权人员管理')
-}
 
 export const registerAdminSalesOrderRoutes = (app: FastifyInstance) => registerSalesOrderRoutes(app, false)
 export const registerOpsSalesOrderRoutes = (app: FastifyInstance) => registerSalesOrderRoutes(app, true)
 
 function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
-  const authorize = (request: FastifyRequest) => mobile
-    ? ensurePlatformStaffPermission(app, request, 'finance.view')
-    : platformOnly(app, request)
+  // PC 由管理端动作钩子统一鉴权，移动端复用同一总部校验和拒绝审计。
+  const authorize = (request: FastifyRequest, action = 'sales_orders.manage') => mobile
+    ? ensureSalesAccess(app, request, action) : undefined
   if (mobile) {
     app.post('/v1/sales-orders/buyer', { preHandler: [app.authenticate] }, async request => {
       await authorize(request)
       const { phone } = z.object({ phone: z.string().trim().regex(/^1[3-9]\d{9}$/) }).strict().parse(request.body)
       const buyer = await app.prisma.account.findFirst({ where: { phone, status: 'active', userType: 'customer' }, select: { id: true, nickname: true } })
       if (!buyer) throw createHttpError(404, '未找到该手机号对应的在用客户')
-      return success(buyer)
+      await app.prisma.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.buyer.lookup', actorId: request.user.sub, targetType: 'account', targetId: buyer.id } })
+      return success({ id: buyer.id, nickname: buyer.nickname.replace(/1[3-9]\d{9}/g, value => value.slice(0, 3) + '****' + value.slice(-4)), maskedPhone: phone.slice(0, 3) + '****' + phone.slice(-4) })
     })
     app.get('/v1/sales-orders/options', { preHandler: [app.authenticate] }, async request => {
       await authorize(request)
@@ -88,14 +86,14 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
     })
   }
   app.get('/v1/sales-orders', { preHandler: [app.authenticate] }, async request => {
-    await authorize(request)
+    await authorize(request, 'sales_orders.view')
     const query = z.object({ businessType: z.enum(businessTypes).optional(), status: z.enum(statuses).optional(), keyword: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).parse(request.query)
     const where: Prisma.SalesTransactionOrderWhereInput = { ...(query.businessType ? { businessType: query.businessType } : {}), ...(query.status ? { status: query.status } : {}), ...(query.keyword ? { OR: [{ orderNo: { contains: query.keyword } }, { resourceId: { contains: query.keyword } }] } : {}) }
     const [items, total] = await Promise.all([app.prisma.salesTransactionOrder.findMany({ where, select: mobile ? mobileSalesOrderSelect : undefined, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }), app.prisma.salesTransactionOrder.count({ where })])
     return success({ items, total, page: query.page, pageSize: query.pageSize })
   })
   app.get('/v1/sales-orders/:id', { preHandler: [app.authenticate] }, async request => {
-    await authorize(request)
+    await authorize(request, 'sales_orders.view')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const order = await app.prisma.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] }, select: mobile ? mobileSalesOrderSelect : undefined })
     if (!order) throw createHttpError(404, '销售交易订单不存在')
@@ -287,7 +285,8 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
     return success(result)
   })
   if (mobile) app.get('/v1/sales-orders/:id/financial-events', { preHandler: [app.authenticate] }, async request => {
-    await authorize(request)
+    await authorize(request, 'sales_orders.view')
+    await authorize(request, 'finance.view')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const { page } = z.object({ page: z.coerce.number().int().min(1).max(1000).default(1) }).parse(request.query)
     const order = await app.prisma.salesTransactionOrder.findUnique({ where: { id }, select: { id: true } })
@@ -296,7 +295,7 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
     return success({ items: rows.slice(0, 20), page, hasMore: rows.length > 20 })
   })
   app.post('/v1/sales-orders/:id/payment', { preHandler: [app.authenticate] }, async request => {
-    await authorize(request)
+    await authorize(request, 'sales_orders.payment')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = salesReceiptSchema.parse(request.body)
     assertVinFreeJson(body.evidence)
@@ -304,6 +303,7 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
       await tx.$queryRaw`SELECT \`id\` FROM \`SalesTransactionOrder\` WHERE \`id\` = ${id} OR \`orderNo\` = ${id} ORDER BY \`id\` FOR UPDATE`
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
+      await ensureIndependentOperator(tx, request, order, 'sales_orders.payment')
       if (await tx.salesTransactionFinancialEvent.findUnique({ where: { orderId_eventType_reference: { orderId: order.id, eventType: 'payment', reference: body.reference } }, select: { id: true } })) throw createHttpError(409, '支付流水号已登记')
       if (!['pending_payment', 'paid'].includes(order.status)) throw createHttpError(409, '销售订单当前不可登记支付')
       if (order.paidAmountCents + body.amountCents > order.totalAmountCents) throw createHttpError(400, '支付金额超过订单应收金额')
@@ -319,11 +319,11 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
       }
       await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.payment.record', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, reason: body.reference, after: { amountCents: body.amountCents, paidAmountCents: paid } } })
       return updated
-    })
+    }).catch(error => auditSalesConflict(app, request, error))
     return success(result)
   })
   app.post('/v1/sales-orders/:id/refund', { preHandler: [app.authenticate] }, async request => {
-    await authorize(request)
+    await authorize(request, 'sales_orders.refund')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = salesReceiptSchema.parse(request.body)
     assertVinFreeJson(body.evidence)
@@ -334,6 +334,7 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
       await tx.$queryRaw`SELECT \`id\` FROM \`SalesTransactionOrder\` WHERE \`id\` = ${linkedOrder.id} FOR UPDATE`
       const order = await tx.salesTransactionOrder.findUnique({ where: { id: linkedOrder.id } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
+      await ensureIndependentOperator(tx, request, order, 'sales_orders.refund')
       if (await tx.salesTransactionFinancialEvent.findUnique({ where: { orderId_eventType_reference: { orderId: order.id, eventType: 'refund', reference: body.reference } }, select: { id: true } })) throw createHttpError(409, '退款流水号已登记')
       if (!['pending_payment', 'paid', 'delivered', 'completed'].includes(order.status) || order.paidAmountCents <= 0) throw createHttpError(409, '销售订单当前不可登记退款')
       if (order.refundedAmountCents + body.amountCents > order.paidAmountCents) throw createHttpError(400, '退款金额超过已支付金额')
@@ -381,7 +382,7 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
       }
       await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.refund.record', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, reason: body.reference, after: { amountCents: body.amountCents, refundedAmountCents: refunded } } })
       return updated
-    }, { isolationLevel: 'ReadCommitted' })
+    }, { isolationLevel: 'ReadCommitted' }).catch(error => auditSalesConflict(app, request, error))
     return success(result)
   })
   app.post('/v1/sales-orders/:id/transfer-evidence', { preHandler: [app.authenticate] }, async request => {
@@ -408,14 +409,18 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
     const order = await app.prisma.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] }, select: { id: true, status: true, businessType: true } })
     if (!order) throw createHttpError(404, '销售交易订单不存在')
     if (!['used_vehicle_sale', 'consignment_sale'].includes(order.businessType) || !['paid', 'delivered'].includes(order.status)) throw createHttpError(409, '销售订单当前不允许上传过户凭证')
-    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${order.id}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: order.id, purpose: 'transfer-proof', visibility: 'private' } })
-    await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'sales_transaction_order', ownerId: order.id, field: 'transferEvidence', purpose: 'transfer-proof', visibility: 'private' } })
+    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${order.id}`, { mediaOnly: false, allowedMimeTypes: proofMimeTypes, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: order.id, purpose: 'transfer-proof', visibility: 'private' } })
+    await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM SalesTransactionOrder WHERE id = ${order.id} FOR UPDATE`
+      await tx.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'sales_transaction_order', ownerId: order.id, field: 'transferEvidence', purpose: 'transfer-proof', visibility: 'private' } })
+      await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.transfer_evidence.upload', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, after: { assetId: uploaded.id } } })
+    })
     return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })
   app.post('/v1/sales-orders/:id/delivery', { preHandler: [app.authenticate] }, async request => {
     await authorize(request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = z.object({ reference: z.string().trim().min(3).max(120), evidence: z.record(z.unknown()).default({}) }).strict().parse(request.body)
+    const body = z.object({ reference: z.string().trim().min(3).max(120), evidence: z.record(z.string(), z.unknown()).default({}) }).strict().parse(request.body)
     assertVinFreeJson(body.evidence)
     const linkedOrder = await app.prisma.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] }, select: { id: true, consignmentMandateId: true } })
     if (!linkedOrder) throw createHttpError(404, '销售交易订单不存在')
@@ -449,14 +454,15 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
     return success(result)
   })
   app.post('/v1/sales-orders/:id/complete', { preHandler: [app.authenticate] }, async request => {
-    await authorize(request)
+    await authorize(request, 'sales_orders.complete')
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const body = z.object({ reference: z.string().trim().min(3).max(120), evidence: z.record(z.unknown()).default({}) }).strict().parse(request.body)
+    const body = z.object({ reference: z.string().trim().min(3).max(120), evidence: z.record(z.string(), z.unknown()).default({}) }).strict().parse(request.body)
     assertVinFreeJson(body.evidence)
     const result = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT \`id\` FROM \`SalesTransactionOrder\` WHERE \`id\` = ${id} OR \`orderNo\` = ${id} ORDER BY \`id\` FOR UPDATE`
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
+      await ensureIndependentOperator(tx, request, order, 'sales_orders.complete')
       if (order.status !== 'delivered') throw createHttpError(409, '订单必须先完成交付登记')
       try { await tx.salesTransactionFinancialEvent.create({ data: { orderId: order.id, eventType: 'completion', reference: body.reference, amountCents: 0, evidence: body.evidence as Prisma.InputJsonValue, createdById: request.user.sub } }) } catch (error) { if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw createHttpError(409, '完成凭据已登记'); throw error }
       const updated = await tx.salesTransactionOrder.update({ where: { id: order.id }, data: { status: 'completed' }, select: mobile ? mobileSalesOrderSelect : undefined })
@@ -491,7 +497,7 @@ function registerSalesOrderRoutes(app: FastifyInstance, mobile: boolean) {
       }
       await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.completion.record', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, reason: body.reference, after: { status: 'completed' } } })
       return updated
-    })
+    }).catch(error => auditSalesConflict(app, request, error))
     return success(result)
   })
 }

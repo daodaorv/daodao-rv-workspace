@@ -404,7 +404,12 @@ const formatDateTime = (value?: string) => {
 
 .primary-btn {
   background: $dd-orange-600;
-  color: $uni-text-color-inverse;
+  color: var(--dd-action-primary-text);
+}
+.primary-btn:not([disabled]):hover,
+.primary-btn:not([disabled]):active {
+  color: var(--dd-action-primary-interactive-text);
+  background: var(--dd-orange-700);
 }
 
 .ghost-btn {

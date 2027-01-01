@@ -1,3 +1,4 @@
+import { mockSessionRestore } from './session-restore'
 import { expect, test } from '@playwright/test'
 
 test('增值费用按日封顶保存回显，删除取消不生效且确认后真实删除', async ({ page, request }) => {
@@ -9,7 +10,7 @@ test('增值费用按日封顶保存回显，删除取消不生效且确认后�
   })
   expect(login.ok(), await login.text()).toBeTruthy()
   const auth = (await login.json()).data
-  await page.addInitScript(value => localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: value.token, refreshToken: value.refreshToken, profile: value.user })), auth)
+  await mockSessionRestore(page, auth.token)
   await page.goto('/value-fees')
   await page.waitForLoadState('networkidle')
   if (await page.getByRole('button', { name: '进入工作台', exact: true }).isVisible().catch(() => false)) {

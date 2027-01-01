@@ -284,22 +284,6 @@ export async function applyWalletOrderPayment(
     paymentId?: string
   }
 ) {
-  const availability = await getWalletAvailability(tx, input.accountId)
-  const account = availability
-    ? {
-        balance: availability.balance
-      }
-    : null
-  const availableBalance = availability?.availableBalance ?? 0
-
-  if (!account) {
-    throw new Error('用户不存在')
-  }
-
-  if (availableBalance < input.amount) {
-    throw new Error('钱包余额不足')
-  }
-
   const consumed = await consumeWalletFunds(tx, {
     accountId: input.accountId,
     amount: input.amount,
@@ -341,22 +325,6 @@ export async function applyWalletCampsiteBookingPayment(
     amount: number
   }
 ) {
-  const availability = await getWalletAvailability(tx, input.accountId)
-  const account = availability
-    ? {
-        balance: availability.balance
-      }
-    : null
-  const availableBalance = availability?.availableBalance ?? 0
-
-  if (!account) {
-    throw new Error('用户不存在')
-  }
-
-  if (availableBalance < input.amount) {
-    throw new Error('钱包余额不足')
-  }
-
   const consumed = await consumeWalletFunds(tx, {
     accountId: input.accountId,
     amount: input.amount,
@@ -390,22 +358,6 @@ export async function applyWalletTourBookingPayment(
     amount: number
   }
 ) {
-  const availability = await getWalletAvailability(tx, input.accountId)
-  const account = availability
-    ? {
-        balance: availability.balance
-      }
-    : null
-  const availableBalance = availability?.availableBalance ?? 0
-
-  if (!account) {
-    throw new Error('用户不存在')
-  }
-
-  if (availableBalance < input.amount) {
-    throw new Error('钱包余额不足')
-  }
-
   const consumed = await consumeWalletFunds(tx, {
     accountId: input.accountId,
     amount: input.amount,
@@ -518,7 +470,7 @@ export async function approveWalletWithdrawal(
   const reviewedAt = new Date()
 
   const updatedWithdrawal = await tx.walletWithdrawal.update({
-    where: { id: input.withdrawalId },
+    where: { id: input.withdrawalId, status: 'pending' },
     data: {
       status: 'approved',
       reviewRemark: input.reviewRemark ?? null,
@@ -578,7 +530,7 @@ export async function rejectWalletWithdrawal(
   const balanceAfter = (await tx.account.findUniqueOrThrow({ where: { id: withdrawal.accountId }, select: { balance: true } })).balance
 
   const updatedWithdrawal = await tx.walletWithdrawal.update({
-    where: { id: input.withdrawalId },
+    where: { id: input.withdrawalId, status: 'pending' },
     data: {
       status: 'rejected',
       reviewRemark: input.reviewRemark ?? null,

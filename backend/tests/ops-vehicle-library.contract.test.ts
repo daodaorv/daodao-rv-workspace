@@ -1,5 +1,8 @@
+import { assertIsolatedContractApp } from './helpers/isolated-contract-app.js'
 import { hashPassword } from '../src/lib/auth.js'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import sharp from 'sharp'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
@@ -15,9 +18,33 @@ function get(path = '', userType = 'staff') {
   return app.inject({ method: 'GET', url: root + path, headers: { authorization: `Bearer ${token}` } })
 }
 
+async function expectRevoked(request: () => PromiseLike<{ statusCode: number; body: string }>, state?: () => Promise<unknown>) {
+  await prisma.adminRolePermission.update({ where: { roleCode: role.code }, data: { permissions: [] } })
+  try {
+    const before = await state?.()
+    const denied = await request()
+    expect(denied.statusCode, denied.body).toBe(403)
+    if (state) expect(await state()).toEqual(before)
+  } finally {
+    await prisma.adminRolePermission.update({ where: { roleCode: role.code }, data: { permissions: ['vehicles.manage'] } })
+  }
+}
+
+async function vehicleState(id: string) {
+  return {
+    vehicle: await prisma.vehicle.findUniqueOrThrow({ where: { id } }),
+    audits: await prisma.adminAuditLog.count({ where: { targetId: id } }),
+    bindings: await prisma.hostingVehicleBinding.count({ where: { vehicleId: id } }),
+    transfers: await prisma.vehicleTransferRecord.count({ where: { vehicleId: id } }),
+    references: await prisma.fileAssetReference.findMany({ where: { ownerType: 'vehicle', ownerId: id }, orderBy: { id: 'asc' } }),
+    locks: await prisma.vehicleLock.findMany({ where: { vehicleId: id }, orderBy: { id: 'asc' } }),
+  }
+}
+
 describe('微信员工车辆档案', () => {
   beforeAll(async () => {
     app = await createApp()
+    await assertIsolatedContractApp(app)
     await prisma.adminRolePermission.create({ data: { roleCode: role.code, roleName: role.name, permissions: ['vehicles.manage'] } })
     await prisma.account.create({ data: { id: staffId, phone: '13900889943', nickname: '车辆管理员', passwordHash: await hashPassword('Passw0rd!'), userType: 'staff', roles: [role], staffScope: 'store', staffStores: { create: { storeId: 'store_sh_001' } } } })
     const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900889943', password: 'Passw0rd!' } })
@@ -45,7 +72,10 @@ describe('微信员工车辆档案', () => {
       licensePlate: id, businessForms: ['rental'], reason: '门店验收入库'
     } })
     try {
-      expect((await get('/intake-stores')).json().data.stores.map((row: { id: string }) => row.id)).toEqual(['store_sh_001'])
+      await expectRevoked(() => get('/intake-stores'))
+      const stores = await get('/intake-stores')
+      expect(stores.statusCode, stores.body).toBe(200)
+      expect(stores.json().data.stores.map((row: { id: string }) => row.id)).toEqual(['store_sh_001'])
       expect((await create('store_hz_001')).statusCode).toBe(403)
       const response = await create('store_sh_001')
       expect(response.statusCode, response.body).toBe(200)
@@ -63,6 +93,20 @@ describe('微信员工车辆档案', () => {
     const url = '/api/v1/media-upload-sessions'
     expect((await app.inject({ method: 'POST', url: `${root}/${prefix}-c/assets/upload?purpose=cover`, headers })).statusCode).toBe(404)
     expect((await app.inject({ method: 'POST', url: `${root}/${prefix}-a/assets/upload?purpose=video`, headers })).statusCode).toBe(400)
+    const vehicleId = prefix + '-a'
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#234567' } }).png().toBuffer()
+    const upload = await app.inject({ method: 'POST', url: root + '/' + vehicleId + '/assets/upload?purpose=cover',
+      headers: { ...headers, 'content-type': 'multipart/form-data; boundary=vehicle-cover' },
+      payload: Buffer.concat([Buffer.from('--vehicle-cover\r\nContent-Disposition: form-data; name="file"; filename="cover.png"\r\nContent-Type: image/png\r\n\r\n'), png, Buffer.from('\r\n--vehicle-cover--\r\n')]) })
+    expect(upload.statusCode, upload.body).toBe(200)
+    const cover = upload.json().data
+    try {
+      expect(cover).toMatchObject({ purpose: 'cover', url: expect.stringMatching(/^https:\/\/media\.test\//), vehicle: { image: cover.url, images: [cover.url] } })
+      expect(await prisma.fileAssetReference.findFirst({ where: { assetId: cover.assetId, ownerId: vehicleId, ownerType: 'vehicle', purpose: 'cover', visibility: 'public' } })).toBeTruthy()
+    } finally {
+      await prisma.vehicle.update({ where: { id: vehicleId }, data: { image: '', images: [] } })
+      await prisma.fileAsset.delete({ where: { id: cover.assetId } })
+    }
     const payload = { domain: 'vehicles', purpose: 'detail' }
     expect((await app.inject({ method: 'POST', url, headers, payload: { ...payload, ownerType: 'vehicle', ownerId: `${prefix}-c` } })).statusCode).toBe(403)
     const draft = await app.inject({ method: 'POST', url, headers, payload })
@@ -95,14 +139,41 @@ describe('微信员工车辆档案', () => {
       expect((await app.inject({ method: 'GET', url, headers })).json().data.canManage).toBe(true)
       expect((await app.inject({ method: 'GET', url: pricingRules, headers })).statusCode).toBe(200)
       const directory = await app.inject({ method: 'GET', url: pricingLocations, headers })
+      expect(directory.statusCode, directory.body).toBe(200)
+      const rule = { name: '移动端停用城市系数', kind: 'city_factor', startDate: null, endDate: null, factorBasisPoints: 11000,
+        amountCents: null, active: false, reason: '隔离契约测试', targets: [{ cityId: '310000' }] }
+      const added = await app.inject({ method: 'POST', url: pricingRules, headers, payload: rule })
+      expect(added.statusCode, added.body).toBe(200)
+      const ruleId = added.json().data.id
+      try {
+        expect(added.json().data).toMatchObject(rule)
+        expect(await prisma.vehicleRentalPriceRule.findUniqueOrThrow({ where: { id: ruleId }, include: { targets: true } })).toMatchObject({ ...rule, createdById: staffId })
+      } finally {
+        await prisma.vehicleRentalPriceRule.delete({ where: { id: ruleId } })
+      }
       expect(directory.json().data.stores).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'store_sh_001' })]))
       const session = await createSession()
       expect(session.statusCode, session.body).toBe(200)
       const created = await app.inject({ method: 'POST', url, headers, payload })
       expect(created.statusCode, created.body).toBe(200)
+      const models = await app.inject({ method: 'GET', url: url + '?keyword=' + prefix, headers })
+      expect(models.statusCode, models.body).toBe(200)
+      expect(models.json().data.items).toContainEqual(expect.objectContaining({ id: created.json().data.id, ...payload }))
       const itemUrl = `${url}/${created.json().data.id}`
-      expect((await app.inject({ method: 'PATCH', url: itemUrl, headers, payload: { status: 'disabled' } })).json().data).toMatchObject({ ...payload, status: 'disabled' })
+      const disabled = await app.inject({ method: 'PATCH', url: itemUrl, headers, payload: { status: 'disabled' } })
+      expect(disabled.statusCode, disabled.body).toBe(200)
+      expect(disabled.json().data).toMatchObject({ id: created.json().data.id, ...payload, status: 'disabled' })
+      await prisma.account.update({ where: { id: staffId }, data: { roles: [] } })
+      expect((await app.inject({ method: 'PATCH', url: itemUrl, headers, payload: { status: 'active' } })).statusCode).toBe(403)
+      expect(await prisma.brandModelProfile.findUniqueOrThrow({ where: { id: created.json().data.id } })).toMatchObject({ status: 'disabled' })
+      const profile = () => prisma.brandModelProfile.findUniqueOrThrow({ where: { id: created.json().data.id } })
+      const beforeDelete = await profile()
+      const deniedDelete = await app.inject({ method: 'DELETE', url: itemUrl, headers })
+      expect(deniedDelete.statusCode, deniedDelete.body).toBe(403)
+      expect(await profile()).toEqual(beforeDelete)
+      await prisma.account.update({ where: { id: staffId }, data: { roles: [platform] } })
       expect((await app.inject({ method: 'DELETE', url: itemUrl, headers })).statusCode).toBe(200)
+      expect(await prisma.brandModelProfile.findUnique({ where: { id: beforeDelete.id } })).toBeNull()
       await prisma.account.update({ where: { id: staffId }, data: { roles: [] } })
       expect((await app.inject({ method: 'POST', url: `/api/v1/media-upload-sessions/${session.json().data.sessionId}/assets`, headers })).statusCode).toBe(403)
       expect((await app.inject({ method: 'GET', url, headers })).statusCode).toBe(403)
@@ -142,8 +213,13 @@ describe('微信员工车辆档案', () => {
       expect((await app.inject({ method: 'POST', url: `${root}/${prefix}-c/locks`, headers, payload })).statusCode).toBe(404)
       const locks = await Promise.all([1, 2].map(() => app.inject({ method: 'POST', url, headers, payload })))
       expect(locks.map(result => result.statusCode).sort()).toEqual([200, 409])
-      const active = (await app.inject({ method: 'GET', url, headers })).json().data.items
+      const listLocks = () => app.inject({ method: 'GET', url, headers })
+      await expectRevoked(listLocks)
+      const listed = await listLocks()
+      expect(listed.statusCode, listed.body).toBe(200)
+      const active = listed.json().data.items
       expect(active).toHaveLength(1)
+      await expectRevoked(() => app.inject({ method: 'PATCH', url: url + '/' + active[0].id + '/release', headers, payload: { reason: '检修完成' } }), () => vehicleState(vehicleId))
       for (let i = 0; i < 2; i++) expect((await app.inject({ method: 'PATCH', url: `${url}/${active[0].id}/release`, headers, payload: { reason: '检修完成' } })).statusCode).toBe(200)
       expect(await prisma.adminAuditLog.count({ where: { actorId: staffId, targetId: vehicleId, action: 'vehicles.lock.release' } })).toBe(1)
       expect((await app.inject({ method: 'GET', url, headers })).json().data.items).toEqual([])
@@ -161,7 +237,11 @@ describe('微信员工车辆档案', () => {
       expect((await app.inject({ method: 'POST', url, headers, payload: { ...payload, assetIds: ['missing-ops-asset'] } })).statusCode).toBe(400)
       const saved = await app.inject({ method: 'POST', url, headers, payload })
       expect(saved.statusCode, saved.body).toBe(200)
-      expect((await get(`/${vehicleId}/operation-records`)).json().data.items).toEqual([expect.objectContaining({ ...payload, createdById: staffId })])
+      const records = () => get('/' + vehicleId + '/operation-records')
+      await expectRevoked(records)
+      const listed = await records()
+      expect(listed.statusCode, listed.body).toBe(200)
+      expect(listed.json().data.items).toEqual([expect.objectContaining({ ...payload, createdById: staffId })])
       expect(await prisma.adminAuditLog.count({ where: { actorId: staffId, targetId: vehicleId, action: 'vehicles.operation_record.create' } })).toBe(1)
     } finally {
       await prisma.vehicleOperationRecord.deleteMany({ where: { vehicleId, createdById: staffId } })
@@ -194,7 +274,9 @@ describe('微信员工车辆档案', () => {
       expect((await save({ operationCertificateNo: '临时证号', source: { type: 'partner', ownerId: '无效来源' } })).statusCode).toBe(400)
       expect((await get(path)).json().data).toEqual(original)
       expect((await save({ source: { type: 'hosting', ownerId: staffId } })).statusCode).toBe(400)
-      const saved = await save({ operationCertificateNo: '证号一', source: { type: 'hosting', ownerId: owner.id }, businessForms: ['hosting'] })
+      const registration = { operationCertificateNo: '证号一', source: { type: 'hosting', ownerId: owner.id }, businessForms: ['hosting'] }
+      await expectRevoked(() => save(registration), () => vehicleState(id))
+      const saved = await save(registration)
       expect(saved.statusCode, saved.body).toBe(200)
       expect(await prisma.hostingVehicleBinding.count({ where: { vehicleId: id, accountId: owner.id, status: 'active' } })).toBe(1)
       expect((await save({ licensePlate: '沪测001' })).statusCode).toBe(409)
@@ -214,6 +296,7 @@ describe('微信员工车辆档案', () => {
       await prisma.fileAssetReference.create({ data: { assetId: asset.id, ownerType: 'vehicle', ownerId: id, field: 'images', purpose: 'gallery', sort: 1 } })
       const patch = (image: string) => app.inject({ method: 'PATCH', url: `${root}/${id}/gallery`, headers, payload: { previous, changes: { image, images: [second, first] } } })
       expect((await patch('/vehicle/unknown')).statusCode).toBe(400)
+      await expectRevoked(() => patch(second), () => vehicleState(id))
       expect((await patch(second)).statusCode).toBe(200)
       expect((await patch(first)).statusCode).toBe(409)
       expect((await get(`/${id}`)).json().data).toMatchObject({ image: second, images: [second, first] })
@@ -233,10 +316,62 @@ describe('微信员工车辆档案', () => {
     const patch = (lengthMm: number) => app.inject({ method: 'PATCH', url: root + path, headers, payload: { previous, changes: { ...changes, dimensions: { lengthMm } } } })
     try {
       expect((await patch(-1)).statusCode).toBe(400)
+      await expectRevoked(() => patch(5990), () => vehicleState(id))
       expect((await patch(5990)).statusCode).toBe(200)
       expect((await patch(5000)).statusCode).toBe(409)
       expect((await get(path)).json().data).toEqual(changes)
     } finally {
+      await prisma.adminAuditLog.deleteMany({ where: { actorId: staffId, targetId: id, action: 'vehicles.profile.update' } })
+    }
+  })
+  it('员工按详情接口原值保存旧排版时不误报冲突，新正文仍执行清洗', async () => {
+    const id = prefix + '-a'
+    const original = (await get('/' + id)).json().data.richContent
+    const legacy = { ...original, nodes: [{ type: 'paragraph', html: '<p class="old">原说明</p>' }] }
+    try {
+      await prisma.vehicle.update({ where: { id }, data: { richContent: legacy } })
+      const previous = (await get('/' + id)).json().data.richContent
+      expect(previous).toEqual(legacy)
+      const richContent = { ...previous, nodes: [{ type: 'paragraph', html: '<p class="note">新说明</p>' }] }
+      const response = await app.inject({ method: 'PATCH', url: root + '/' + id + '/description',
+        headers: { authorization: 'Bearer ' + staffToken }, payload: { previous, richContent } })
+      expect(response.statusCode, response.body).toBe(200)
+      expect((await get('/' + id)).json().data.richContent.nodes).toEqual([{ type: 'paragraph', html: '<p>新说明</p>' }])
+    } finally {
+      await prisma.vehicle.update({ where: { id }, data: { richContent: original } })
+      await prisma.adminAuditLog.deleteMany({ where: { actorId: staffId, targetId: id, action: 'vehicles.profile.update' } })
+    }
+  })
+  it('仅清洗会移除的排版属性发生变化也应拒绝旧原值，且不写审计', async () => {
+    const id = prefix + '-a'
+    const original = (await get('/' + id)).json().data.richContent
+    const legacy = (name: string) => ({ ...original, nodes: [{ type: 'paragraph', html: '<p class="' + name + '">说明</p>' }] })
+    try {
+      await prisma.vehicle.update({ where: { id }, data: { richContent: legacy('first') } })
+      const previous = (await get('/' + id)).json().data.richContent
+      await prisma.vehicle.update({ where: { id }, data: { richContent: legacy('second') } })
+      const response = await app.inject({ method: 'PATCH', url: root + '/' + id + '/description',
+        headers: { authorization: 'Bearer ' + staffToken }, payload: { previous, richContent: original } })
+      expect(response.statusCode).toBe(409)
+      expect((await get('/' + id)).json().data.richContent).toEqual(legacy('second'))
+      expect(await prisma.adminAuditLog.count({ where: { actorId: staffId, targetId: id, action: 'vehicles.profile.update' } })).toBe(0)
+    } finally {
+      await prisma.vehicle.update({ where: { id }, data: { richContent: original } })
+      await prisma.adminAuditLog.deleteMany({ where: { actorId: staffId, targetId: id, action: 'vehicles.profile.update' } })
+    }
+  })
+  it('同一详情原值并发保存只能成功一次，冲突请求不得覆盖正文或新增审计', async () => {
+    const id = prefix + '-a'
+    const previous = (await get('/' + id)).json().data.richContent
+    const versions = ['第一版', '第二版'].map(text => ({ ...previous, nodes: [{ type: 'text', text }] }))
+    try {
+      const results = await Promise.all(versions.map(richContent => app.inject({ method: 'PATCH', url: root + '/' + id + '/description',
+        headers: { authorization: 'Bearer ' + staffToken }, payload: { previous, richContent } })))
+      expect(results.map(r => r.statusCode).sort()).toEqual([200, 409])
+      expect((await get('/' + id)).json().data.richContent).toEqual(versions[results.findIndex(r => r.statusCode === 200)])
+      expect(await prisma.adminAuditLog.count({ where: { actorId: staffId, targetId: id, action: 'vehicles.profile.update' } })).toBe(1)
+    } finally {
+      await prisma.vehicle.update({ where: { id }, data: { richContent: previous } })
       await prisma.adminAuditLog.deleteMany({ where: { actorId: staffId, targetId: id, action: 'vehicles.profile.update' } })
     }
   })
@@ -313,6 +448,7 @@ describe('微信员工车辆档案', () => {
     const vehicleId = `${prefix}-a`, url = `${root}/${vehicleId}/transfers`
     const payload = { fromStoreId: 'store_sh_001', toStoreId: 'store_hz_001', statusAfterTransfer: 'cleaning', reason: '车源调拨' }
     try {
+      await expectRevoked(() => app.inject({ method: 'POST', url, headers, payload }), () => vehicleState(vehicleId))
       const results = await Promise.all([1, 2].map(() => app.inject({ method: 'POST', url, headers, payload })))
       expect(results.map(result => result.statusCode).sort()).toEqual([200, 404])
       expect(await prisma.vehicle.findUnique({ where: { id: vehicleId } })).toMatchObject({ storeId: 'store_hz_001', status: 'cleaning' })
