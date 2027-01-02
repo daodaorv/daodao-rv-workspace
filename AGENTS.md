@@ -8,13 +8,17 @@
 
 This workspace is an active four-end implementation repository, not a documentation-only repo.
 
-## 2026-10-21 当前本地开发入口
+## 任务入口
+- 技术门禁按上方硬规则，具体执行见 `.agents/skills/daodaorv-verify/SKILL.md`。真实业务验收及证据格式见 `.agents/skills/daodaorv-acceptance/SKILL.md`。两者按需选用，复用同版证据，不重复执行。
+- 产品、设计、安全、契约、验收来源见 `docs/Codex项目协作手册.md` 第 2 节。工具与周检见 `.agents/skills/daodaorv-workflow/health.md`。只读巡检不触发业务写入或交付门禁。
+
+## 当前本地开发入口
 
 - 本地开发使用 Windows MySQL 8.4 与宿主机 Node.js 后端，后端默认监听 39217、PC 管理端监听 5183；开发库为本地 MySQL `daodao_dev`。
 - `npm run dev:all` / `dev:refresh` / `dev:status` 不依赖 Docker。后端修改后通过本地热更新和相关验证验收，不再强制 `docker:up`。
 - 原 PostgreSQL 迁移归档至 `backend/prisma/postgresql-migrations`，原 Docker 文件及数据库卷保留作恢复参考。禁止用原 PostgreSQL Compose 启动当前 MySQL 后端。
 - 写入型自动测试继续仅使用按次创建并精确清理的 MySQL `daodao_test_run_*`；`dev:refresh` 现在仅只读检查迁移，不自动修改开发库。
-- 本节覆盖本文件下方及历史文档中旧 PostgreSQL/Docker 开发流程要求；生产发布仍须单独授权及数据库迁移设计。
+- 现行环境细节以 `docs/development-environment.md` 为准；生产发布仍须单独授权及数据库迁移设计。
 
 ## 专业 Agent 调用规则
 
@@ -67,4 +71,3 @@ Do not reintroduce the old public `node:24-alpine` Docker default. The backend b
 
 - OpenAI API、Codex、插件和 MCP 问题优先使用 `openaiDeveloperDocs` MCP。
 - 本项目已有精选专业 Agent 入口于 `.codex/agents/`；按任务选择一名主责 Agent，跨端任务再追加协作 Agent，并明确文件边界。优先角色：`engineering-codebase-onboarding-engineer`、`engineering-software-architect`、`engineering-backend-architect`、`engineering-frontend-developer`、`engineering-wechat-mini-program-developer`、`engineering-database-optimizer`、`testing-api-tester`、`testing-test-automation-engineer`、`security-architect`、`security-secrets-credential-engineer`、`engineering-devops-automator`、`engineering-code-reviewer`、`testing-reality-checker`。
-- 每次交付报告记录实际使用的 Agent、采纳结论、验证证据和未覆盖边界；没有实际调用的 Agent 不得声称已调用。
