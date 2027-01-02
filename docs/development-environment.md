@@ -16,7 +16,20 @@ npm.cmd run dev:status
 - `npm.cmd run dev:refresh` 与 `dev:all` 共用[启动器](../scripts/start-dev-all.mjs)。它先只读核对连接与迁移，复用响应成功的服务，按需启动缺失进程。启动新进程后保留该终端，另开终端检查状态。配置更新后需要重启对应进程，启动器不会自动替换存活进程。探针 HTTP 成功不代表代码版本或业务可用性已经核实。
 - 数据库检查失败时，确认本机 MySQL 进程、私有连接、目标库与迁移状态。MySQL 可能由后台进程运行，无系统服务记录不足以判定数据库不可用。启动器不会迁移、播种或清表。
 - 可单独运行 `npm.cmd run dev:backend` 或 `npm.cmd run dev:admin`。PC 单独启动时在 `admin-console/.env` 或当前会话核对 `VITE_API_BASE_URL`，默认本机 API 基址为 `http://127.0.0.1:39217/api`。后端单独启动使用其 `PORT` 配置，联合启动器才从 `BACKEND_PORT` 传入端口。
-- 端口被占用、探针成功但页面内容不符时，用 `Get-NetTCPConnection -State Listen -LocalPort <端口>` 查看 `OwningProcess`，再用 `Get-Process -Id <PID>` 核对进程，结合其启动终端和 `dev:status` 的版本、源码时间确认工作副本。先确认进程归属，再从目标副本重启相应服务。
+- 端口被占用、探针成功但页面内容不符，或准备复用已运行服务时，先按实际端口列出所有监听进程。以下以默认后端和 PC 端口为例，按每个 `OwningProcess` 读取完整命令行：
+
+  ```powershell
+  $ports = 39217, 5183
+  $listeners = Get-NetTCPConnection -LocalPort $ports -State Listen
+  foreach ($listener in $listeners) {
+      $ownerId = $listener.OwningProcess
+      $process = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $ownerId"
+      "端口 $($listener.LocalPort)，进程 $ownerId"
+      $process.CommandLine
+  }
+  ```
+
+  逐条查看未截断的 `CommandLine`，将实际加载的源码绝对根路径与 `git rev-parse --show-toplevel` 返回的目标根目录比对。`Get-Process`、`npm run dev:status` 和探针成功均不能证明监听进程来自当前工作副本。命令行为空、只含相对路径或无法确认实际源码根路径时，标记为“未知来源”并暂停验收。确认进程归属并处理冲突后，再从目标副本启动，重新核对监听进程、源码路径与探针。
 
 | 组件 | 默认地址与检查位置 |
 | --- | --- |
